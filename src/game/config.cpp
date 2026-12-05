@@ -1,12 +1,15 @@
-// The settings: RecompFrontend's General, Controls, Graphics, Sound and Mods tabs, with its default bindings, and the
-// game's own enhancements on the Graphics tab. Each enhancement has an Original value that plays as the console does
-// (README, Modern enhancements). RecompFrontend's own Graphics options carry the rest: Resolution and MS Anti-Aliasing
-// (high resolution), Framerate (interpolation to the display's rate, which starts at Original here: see the end of
-// init_config), Aspect Ratio and HUD Placement (widescreen, patches/widescreen.c). Hi-res Font is
-// src/game/hires_font.cpp, the one enhancement that defaults to Original (the game's own pixel art), with On on the
-// menu.
+// The settings: RecompFrontend's General, Controls, Graphics, Sound and Mods tabs, with its default bindings, and two
+// options of this program's own on the Graphics tab, Hi-res Font and Copy Frames to RAM, each with an Original value
+// that plays as the console does. RecompFrontend's own Graphics options carry the rest: Resolution and MS
+// Anti-Aliasing (high resolution), Framerate (interpolation to the display's rate, which starts at Original here: see
+// the end of init_config) and Aspect Ratio (under Expand RT64 widens the game's 3D by itself; the game's 2D, its pause
+// shade and title backdrop among it, stays 4:3 in the middle).
+//
+// Only options that work are offered. Those whose work was done by sm64-recomp's patches, which this program no longer
+// has (NOTES.md, "No patches"), are left out or hidden: Input Lag, Level of Detail, Draw Distance, HUD Placement,
+// Rumble Strength, Gyro Sensitivity and Mouse Sensitivity (NOTES.md, "Options left out", says what each did and what
+// bringing it back would take). Hi-res Font is src/game/hires_font.cpp, Original by default (the game's own pixel art).
 
-#include <atomic>
 #include <filesystem>
 
 #include "librecomp/files.hpp"
@@ -18,41 +21,6 @@
 #include "sm64.h"
 
 namespace {
-    enum class InputLag {
-        Reduced,
-        Original,
-        OptionCount
-    };
-    const std::vector<recomp::config::ConfigOptionEnumOption> input_lag_options = {
-        {InputLag::Reduced, "Reduced", "Reduced"},
-        {InputLag::Original, "Original", "Original"},
-    };
-    const std::string input_lag_option = "input_lag";
-
-    enum class LevelOfDetail {
-        Original,
-        High,
-        Highest,
-        OptionCount
-    };
-    const std::vector<recomp::config::ConfigOptionEnumOption> level_of_detail_options = {
-        {LevelOfDetail::Original, "Original", "Original"},
-        {LevelOfDetail::High, "High", "High"},
-        {LevelOfDetail::Highest, "Highest", "Highest"},
-    };
-    const std::string level_of_detail_option = "level_of_detail";
-
-    enum class DrawDistance {
-        Original,
-        High,
-        OptionCount
-    };
-    const std::vector<recomp::config::ConfigOptionEnumOption> draw_distance_options = {
-        {DrawDistance::Original, "Original", "Original"},
-        {DrawDistance::High, "High", "High"},
-    };
-    const std::string draw_distance_option = "draw_distance";
-
     enum class HiresFont {
         On,
         Original,
@@ -74,38 +42,6 @@ namespace {
         {CopyFramesToRam::Original, "Original", "Original"},
     };
     const std::string copy_frames_to_ram_option = "copy_frames_to_ram";
-
-    // Read on the game thread every frame (src/game/recomp_api.cpp).
-    std::atomic<bool> reduced_input_lag_setting{ true };
-    std::atomic<uint32_t> level_of_detail_setting{ static_cast<uint32_t>(LevelOfDetail::High) };
-    std::atomic<uint32_t> draw_distance_setting{ static_cast<uint32_t>(DrawDistance::High) };
-}
-
-bool sm64::reduced_input_lag() {
-    return reduced_input_lag_setting.load(std::memory_order_relaxed);
-}
-
-uint32_t sm64::level_of_detail_divisor() {
-    // The distance a level-of-detail switch compares is divided by this: High picks each model at 4 times the game's
-    // distance, Highest always the nearest one (a distance of 0 is inside every closest range the game draws).
-    switch (static_cast<LevelOfDetail>(level_of_detail_setting.load(std::memory_order_relaxed))) {
-        case LevelOfDetail::High:
-            return 4;
-        case LevelOfDetail::Highest:
-            return 0;
-        default:
-            return 1;
-    }
-}
-
-uint32_t sm64::draw_distance_scale() {
-    // High draws an object the game hides for its distance out to 4 times that distance (patches/draw_distance.c).
-    switch (static_cast<DrawDistance>(draw_distance_setting.load(std::memory_order_relaxed))) {
-        case DrawDistance::High:
-            return 4;
-        default:
-            return 1;
-    }
 }
 
 void sm64::init_config() {
@@ -115,60 +51,20 @@ void sm64::init_config() {
     }
 
     recompui::config::GeneralTabOptions general_options{};
-    // Rumble Strength drives Shindou's rumble (patches/rumble.c), 0 keeping the gamepad still as the USA release does.
-    general_options.has_rumble_strength = true;
-    general_options.has_gyro_sensitivity = true;
-    general_options.has_mouse_sensitivity = true;
+    // None of the three has anything to drive: A2AE has no rumble code (no osMotor call), and nothing reads the gyro's
+    // or the mouse's movement (RecompFrontend's get_gyro_deltas and get_mouse_deltas are called by no one). A Mouse
+    // Sensitivity above 0 would even capture the cursor while the game runs, for nothing.
+    general_options.has_rumble_strength = false;
+    general_options.has_gyro_sensitivity = false;
+    general_options.has_mouse_sensitivity = false;
     recompui::config::create_general_tab(general_options);
     recompui::config::create_controls_tab();
 
     recomp::config::Config& graphics = recompui::config::create_graphics_tab();
-    graphics.add_enum_option(
-        input_lag_option,
-        "Input Lag",
-        "<b>Reduced:</b> each frame is shown at the first refresh after the game has drawn it, so what you press shows "
-        "on screen one frame (33 ms) sooner."
-        "<br/>"
-        "<b>Original:</b> each frame is shown a frame later, as on the console, which keeps one frame drawn ahead.",
-        input_lag_options,
-        InputLag::Reduced
-    );
-    // Called on load too, and while the menu previews a change.
-    graphics.add_option_change_callback(input_lag_option,
-        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
-            reduced_input_lag_setting = static_cast<InputLag>(std::get<uint32_t>(cur_value)) == InputLag::Reduced;
-        });
-
-    graphics.add_enum_option(
-        level_of_detail_option,
-        "Level of Detail",
-        "How far away Mario and the other models switch to their less detailed versions."
-        "<br/>"
-        "<b>High:</b> 4 times as far as the game's own distances. <b>Highest:</b> always the most detailed. "
-        "<b>Original:</b> the game's own distances.",
-        level_of_detail_options,
-        LevelOfDetail::High
-    );
-    graphics.add_option_change_callback(level_of_detail_option,
-        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
-            level_of_detail_setting = std::get<uint32_t>(cur_value);
-        });
-
-    graphics.add_enum_option(
-        draw_distance_option,
-        "Draw Distance",
-        "How far from Mario objects are drawn. The game hides an object further away than its own distance, 4000 "
-        "units for most; out there it still moves and acts as the game has it, and only what is drawn changes."
-        "<br/>"
-        "<b>High:</b> 4 times as far as the game's own distances. <b>Original:</b> the game's own distances.",
-        draw_distance_options,
-        DrawDistance::High
-    );
-    graphics.add_option_change_callback(draw_distance_option,
-        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
-            draw_distance_setting = std::get<uint32_t>(cur_value);
-        });
-
+    // HUD Placement only tells RT64 how far out to put rectangles the game aligns to an edge with RT64's extended
+    // display list commands, which the game's own code never issues, so it changes nothing. RecompFrontend always adds
+    // it; hidden, it stays in graphics.json and on RT64 as it was.
+    graphics.update_option_hidden(recompui::config::graphics::options::hr_option, true);
     sm64::init_hires_font();
     graphics.add_enum_option(
         hires_font_option,

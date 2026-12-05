@@ -7,9 +7,10 @@
 // What the ahead-of-time recompiler takes from a2ae-mp.toml is taken here too: the renames of libultra's functions to
 // the runtime's, the stubs, the ignored functions and the instruction patches. Its hooks are C text, which only the
 // ahead-of-time build can compile: main_func's (the code segments, read out of its text), func_807F1C00's and
-// display_and_vsync's (the frame times), and those that call src/game/hooks.cpp (wait_for_audio_frames's, and the
-// matrix groups around render_menus_and_dialogs and render_screen_transition) are carried out here instead, a hook
-// before a function's one return as a hook at its return; the others, checks for tests, are left out.
+// display_and_vsync's (the frame times), and those that call src/game/hooks.cpp (wait_for_audio_frames's, the matrix
+// groups around render_menus_and_dialogs and render_screen_transition, and Hi-res Font's at create_gfx_task_structure's
+// return) are carried out here instead, a hook before a function's one return as a hook at its return; the others,
+// checks for tests, are left out.
 
 #include <algorithm>
 #include <atomic>
@@ -52,6 +53,7 @@ extern "C" void a2ae_menus_begin(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_menus_end(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_transition_begin(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_transition_end(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_frame_list_done(uint8_t* rdram, recomp_context* ctx);
 
 // The natives the game's code may call, by name (live_links.cmake).
 extern "C" void a2ae_live_missing_native(uint8_t*, recomp_context*) {
@@ -260,7 +262,9 @@ namespace {
     };
     std::vector<Segment> boot_segments;
 
-    enum Hook : size_t { MainFunc, FrameStart, FrameEnd, AudioWait, MenusBegin, MenusEnd, TransitionBegin, TransitionEnd, Traced };
+    enum Hook : size_t {
+        MainFunc, FrameStart, FrameEnd, AudioWait, MenusBegin, MenusEnd, TransitionBegin, TransitionEnd, FrameListDone, Traced
+    };
 
     // The configuration's hooks that call src/game/hooks.cpp, by the function hooked and whether before its return.
     struct NativeHook {
@@ -274,6 +278,7 @@ namespace {
         { "render_menus_and_dialogs", true, MenusEnd },
         { "render_screen_transition", false, TransitionBegin },
         { "render_screen_transition", true, TransitionEnd },
+        { "create_gfx_task_structure", true, FrameListDone },
     };
 
     // A2AE_LIVE_TRACE: every function's entry, kept in a ring with its thread, and printed when the game's frame count
@@ -342,6 +347,9 @@ namespace {
                 break;
             case TransitionEnd:
                 a2ae_transition_end(rdram, ctx);
+                break;
+            case FrameListDone:
+                a2ae_frame_list_done(rdram, ctx);
                 break;
             case MainFunc:
                 for (const Segment& segment : boot_segments) {

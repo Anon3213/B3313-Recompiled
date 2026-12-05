@@ -68,6 +68,14 @@ func = "render_screen_transition"
 before_vram = 0x802CCDC0
 text = "{ extern void a2ae_transition_end(uint8_t*, recomp_context*); a2ae_transition_end(rdram, ctx); }"
 
+# Hi-res Font reads each frame's finished display list (src/game/hooks.cpp, hires_font.cpp):
+# before create_gfx_task_structure's one return (its jr $ra), when the frame's graphics task
+# holds where the list starts. The load-time build runs the same function at the return.
+[[patches.hook]]
+func = "create_gfx_task_structure"
+before_vram = 0x80247CC4
+text = "{ extern void a2ae_frame_list_done(uint8_t*, recomp_context*); a2ae_frame_list_done(rdram, ctx); }"
+
 # The game's frame rate, printed every 5 s: display_and_vsync ends each frame. With it the
 # longest frame and the frames longer than 45 ms (a 30 fps game's frame is 33 ms), which
 # interpolation can't smooth: the picture stands still until the late frame comes. Each of

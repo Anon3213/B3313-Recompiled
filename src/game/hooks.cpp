@@ -8,6 +8,8 @@
 // RT64's extended display list commands (RT64's own header, which needs nothing of the game's).
 #include "rt64_extended_gbi.h"
 
+#include "sm64.h"
+
 extern "C" void yield_self_1ms(uint8_t* rdram);
 
 // The game's variables these read, by their addresses in A2AE (syms/a2ae.datasyms.toml gives their names).
@@ -20,6 +22,7 @@ namespace {
     constexpr int32_t menu_line = (int32_t)0x80331490;           // s8: the line the menu's cursor is on
     constexpr int32_t dialog_page = (int32_t)0x8033148C;         // s16: where the dialog's page starts in its text
     constexpr int32_t dialog_scroll = (int32_t)0x8033147C;       // s16: how far the dialog's text has scrolled
+    constexpr int32_t gfx_sp_task = (int32_t)0x8033B068;         // the frame's graphics task, an OSTask first
 }
 
 // wait_for_audio_frames (0x80317914) takes a number of audio frames, zeroes the count of audio frames the sound
@@ -122,4 +125,17 @@ extern "C" void a2ae_transition_begin(uint8_t* rdram, recomp_context*) {
 
 extern "C" void a2ae_transition_end(uint8_t* rdram, recomp_context*) {
     close_group(rdram);
+}
+
+// Hi-res Font (src/game/hires_font.cpp) reads each frame's display list once the game has finished it.
+// create_gfx_task_structure (0x80247B3C) is called after the frame's last command, its end, is written, and fills in
+// the frame's graphics task; before its return the task's data_ptr (libultra's OSTask, 0x30 bytes in) is where the
+// list starts.
+namespace {
+    constexpr int32_t task_data_ptr = 0x30;
+}
+
+extern "C" void a2ae_frame_list_done(uint8_t* rdram, recomp_context*) {
+    int32_t task = MEM_W(0, gfx_sp_task);
+    sm64::scan_hires_font(rdram, (uint32_t)MEM_W(task_data_ptr, task));
 }

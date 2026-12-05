@@ -2,10 +2,11 @@
 // textures. Each is a little picture (a HUD glyph is 16x16 texels, a dialog letter 16x8) drawn texel by texel, so at 4K
 // a texel is a block of about 9x9 pixels. RT64 can replace a texture with a bigger one from a texture pack, keyed by a
 // hash of what the texture loads into TMEM, but the textures come from the user's ROM, so no pack can ship in this
-// repo. The game makes its own instead, as Rush 2049: Recompiled does for its fonts: as each frame's graphics task is
-// built (create_gfx_task_structure, patches/interpolation.c), its display list is walked with the TMEM loads RT64
-// makes, and every texture drawn between the game's own text and HUD set-up lists (text_lists below) is hashed the way
-// RT64 hashes it. A hash not seen before is upscaled 4x with xBRZ (lib/xbrz) and written to hires_font/ in the app folder, which is registered with
+// repo. The game makes its own instead, as Rush 2049: Recompiled does for its fonts: once each frame's graphics task is
+// built (a hook at create_gfx_task_structure's return, src/game/hooks.cpp, which reads the task's display list), the
+// list is walked with the TMEM loads RT64 makes, and every texture drawn between the game's own text and HUD set-up
+// lists (text_lists below) is hashed the way RT64 hashes it. A hash not seen before is upscaled 4x with xBRZ (lib/xbrz)
+// and written to hires_font/ in the app folder, which is registered with
 // RT64 as a built-in pack below any texture packs the user enables (runtime-patches/RecompFrontend-0001). Only the
 // first frame that draws a new letter shows the original; after that the pack already has it, across restarts too.
 //
@@ -21,7 +22,8 @@
 // the HUD's counters and camera icon (dl_hud_img_begin), the menus' HUD-font titles (dl_rgba16_text_begin), the dialog
 // font of the dialogs, the pause screen and the act select (dl_ia_text_begin), the file select's small font
 // (dl_menu_ia8_text_begin) and the power meter (dl_power_meter_base up to its health segments' end). The display list is
-// the game's: the lists are called by their segmented addresses, as syms/sm64.us.datasyms.toml has them.
+// the game's: the lists are called by their segmented addresses, as syms/sm64.us.datasyms.toml has them, and A2AE's
+// code calls them at the same addresses.
 //
 // RT64 samples a replaced texture with a linear filter, and the game's text tiles wrap (the dialog font's mirror as
 // well, which RT64 then draws as a wrap): at a letter's edge the filter reaches past it and blends in the opposite edge,
@@ -44,7 +46,6 @@
 
 #include "recomp.h"
 #include "librecomp/addresses.hpp"
-#include "librecomp/helpers.hpp"
 #include "recompui/renderer.h"
 #include "util/file.h"
 #include "sm64.h"
@@ -549,8 +550,7 @@ void sm64::set_hires_font(bool on) {
     register_pack();
 }
 
-// recomp_hires_font_scan(list): the frame's display list is complete (patches/interpolation.c, create_gfx_task_structure).
-extern "C" void recomp_hires_font_scan(uint8_t* rdram, recomp_context* ctx) {
+void sm64::scan_hires_font(uint8_t* rdram, uint32_t display_list) {
     static Rdp rdp;
     rdp.rdram = rdram;
     if (!enabled.load(std::memory_order_relaxed) || pack_dir.empty()) {
@@ -568,7 +568,7 @@ extern "C" void recomp_hires_font_scan(uint8_t* rdram, recomp_context* ctx) {
     rdp.texture_on = false;
     rdp.budget = 1000000;
     std::fill(std::begin(rdp.tmem_known), std::end(rdp.tmem_known), false);
-    rdp.walk(_arg<0, PTR(void)>(rdram, ctx), 0);
+    rdp.walk(display_list, 0);
     size_t made = 0;
     for (const auto& [hash, texture] : rdp.pending) {
         made += make_texture(hash, texture);

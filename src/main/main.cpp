@@ -106,7 +106,9 @@ ultramodern::input::connected_device_info_t get_connected_device_info(int contro
     if (recompinput::players::is_single_player_mode() || recompinput::players::get_player_is_assigned(controller_num)) {
         return ultramodern::input::connected_device_info_t{
             .connected_device = ultramodern::input::Device::Controller,
-            // A Rumble Pak, so that Shindou's rumble (patches/rumble.c) finds one with osMotorInit.
+            // A Rumble Pak, as sm64-recomp reports for Shindou's rumble (its patches/rumble.c, not in this program). A2AE
+            // has no rumble code (no osMotor call), so nothing uses it; it is left as it was rather than change the
+            // pak status osContInit reports to the game.
             .connected_pak = ultramodern::input::Pak::RumblePak,
         };
     }

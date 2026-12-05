@@ -16,8 +16,9 @@ void sm64::register_overlays() {
 
 #include "librecomp/overlays.hpp"
 
-// main, engine and goddard, from N64Recomp's section table. The runtime maps main at boot; engine and goddard are
-// mapped when the game DMAs them in (patches/overlays.c).
+// The game's code sections, from N64Recomp's section table. The runtime maps the main segment at boot, and a2ae.toml's
+// hook on main_func loads the others (the engine's, Troll Engine's and the multiplayer code's) right after, as they sit
+// at fixed addresses.
 void sm64::register_overlays() {
     recomp::overlays::overlay_section_table_data_t sections {
         .code_sections = section_table,
