@@ -1,0 +1,121 @@
+# N64Recomp's configuration for B3313 A2AE (unshifted, SHA-1 781ea1eff362728d9a5bad361c3e050caeeff4c5): the
+# game's code read out of the ROM by the functions C:/b3313-recomp/tools/find_funcs.py found.
+[input]
+entrypoint = 0x80246000
+symbols_file_path = "syms/a2ae.syms.toml"
+rom_file_path = "roms/a2ae.z64"
+output_func_path = "RecompiledFuncs"
+use_absolute_symbols = true
+
+[patches]
+stubs = [
+    # Troll Engine's clock read, by raw joybus commands the runtime does not have: empty, the
+    # game takes the clock for absent (an hour of 80), as on a cartridge without one.
+    "func_8036EE90",
+    "process_command_memory",
+    "process_command_register",
+    "__osSyncPutChars",
+    "unused_get_elapsed_time",
+]
+
+ignored = [
+    "counter",
+    "cart",
+    "rcp",
+    "prenmi",
+    "sw2",
+    "sw1",
+    "redispatch",
+    "panic",
+]
+
+# Troll Engine's code segments are at fixed addresses, so the runtime is told of every code
+# segment at boot rather than when the game's own DMA function (which Troll Engine rewrote)
+# brings each in. The last is the multiplayer ROM's code segment (a2ae-mp.toml, NOTES.md), just
+# past A2AE's 48 MB; the plain ROM has no section there, and the call loads nothing.
+[[patches.hook]]
+func = "main_func"
+text = "{ extern void load_overlays(unsigned int, int, unsigned int); load_overlays(0xF5580, (int)0x80378800, 0x13490); load_overlays(0x10C280, (int)0x80367460, 0x113A0); load_overlays(0x193440, (int)0x807EB000, 0x9000); load_overlays(0x21F4C0, (int)0x8016F000, 0x4A9E0); load_overlays(0x3D0DC0, (int)0x80560000, 0x10000); load_overlays(0x1200000, (int)0x80400000, 0x10000); load_overlays(0x7D7800, (int)0x807F7800, 0x8800); load_overlays(0x3000000, (int)0x807C56C0, 0x6940); }"
+
+# wait_for_audio_frames spins until the sound thread has made some audio frames, which under
+# ultramodern (one game thread at a time, none interrupted) would never end: the hook waits at its
+# entry, giving the other threads their turns, and leaves the game's code nothing to wait for
+# (src/game/hooks.cpp; the load-time build runs the same function at the entry).
+[[patches.hook]]
+func = "wait_for_audio_frames"
+text = "{ extern void a2ae_wait_for_audio_frames(uint8_t*, recomp_context*); a2ae_wait_for_audio_frames(rdram, ctx); }"
+
+# RT64's matrix groups around the dialogs and menus and around the screen transitions, so that
+# RT64 blends each letter with itself between two game frames (src/game/hooks.cpp). Each at the
+# function's entry and before its one return (its jr $ra, whose delay slot is a nop); the
+# load-time build runs the same functions at the entry and at the return.
+[[patches.hook]]
+func = "render_menus_and_dialogs"
+text = "{ extern void a2ae_menus_begin(uint8_t*, recomp_context*); a2ae_menus_begin(rdram, ctx); }"
+
+[[patches.hook]]
+func = "render_menus_and_dialogs"
+before_vram = 0x802DDDE4
+text = "{ extern void a2ae_menus_end(uint8_t*, recomp_context*); a2ae_menus_end(rdram, ctx); }"
+
+[[patches.hook]]
+func = "render_screen_transition"
+text = "{ extern void a2ae_transition_begin(uint8_t*, recomp_context*); a2ae_transition_begin(rdram, ctx); }"
+
+[[patches.hook]]
+func = "render_screen_transition"
+before_vram = 0x802CCDC0
+text = "{ extern void a2ae_transition_end(uint8_t*, recomp_context*); a2ae_transition_end(rdram, ctx); }"
+
+# The game's frame rate, printed every 5 s: display_and_vsync ends each frame. With it the
+# longest frame and the frames longer than 45 ms (a 30 fps game's frame is 33 ms), which
+# interpolation can't smooth: the picture stands still until the late frame comes. Each of
+# those is printed too, with how much of it the game's own work took (from select_gfx_pool's
+# call of func_807F1C00, the frame's start) and the level and area it was in; the rest is the
+# wait for the frame before to be drawn.
+#
+# For tests, in the same hook: A2AE_START_LEVEL=<level> has the game start that level afresh 60
+# frames after it first enters a level (as the multiplayer bridge's start_level does: no warp,
+# D_80339EE0 and sCurrPlayMode set to change level), so a test reaches a level with no route
+# walked to it.
+[[patches.hook]]
+func = "func_807F1C00"
+text = "{ extern long clock(void); extern long a2ae_frame_start; a2ae_frame_start = clock(); } { extern char *getenv(const char *); extern int atoi(const char *); static int started, frames; if (!started) { const char *level = getenv(\"A2AE_START_LEVEL\"); if (level == NULL) started = 1; else if (MEM_H(0, (int32_t)0x8032DDF8) > 1 && ++frames > 60) { MEM_B(0, (int32_t)0x8033B248) = 0; MEM_H(0, (int32_t)0x8033B250) = atoi(level); MEM_H(0, (int32_t)0x8033B238) = 4; started = 1; } } }"
+
+[[patches.hook]]
+func = "display_and_vsync"
+text = "{ extern long clock(void); extern long a2ae_frame_start; extern int printf(const char*, ...); extern int fflush(void*); static long first, last, prev; static int frames, late; static long longest; frames++; long now = clock(); if (first == 0) first = now; if (prev != 0) { long took = now - prev; if (took > longest) longest = took; if (took > 45) { late++; printf(\"slow frame at %.2f s: %ld ms, the game's work %ld ms, level %d area %d\\n\", (now - first) / 1000.0, took, now - a2ae_frame_start, MEM_H(0, (int32_t)0x8032DDF8), MEM_H(0, (int32_t)0x8033BACA)); } } prev = now; if (now - last >= 5000) { printf(\"game frames per second: %.1f, longest %ld ms, %d over 45 ms\\n\", frames * 1000.0 / (now - last), longest, late); fflush(NULL); last = now; frames = 0; late = 0; longest = 0; } }"
+
+# A check around each object's update in update_objects_starting_at: the stack pointer and the
+# loop's object pointer at 0x24($sp) must be as they were, or the object's behavior broke them.
+# The first hook's statics are in the function's own block, so the second sees them.
+[[patches.hook]]
+func = "update_objects_starting_at"
+before_vram = 0x8029CB78
+text = '''static uint64_t check_sp; static uint32_t check_slot, check_obj; check_sp = ctx->r29; check_slot = MEM_W(0x24, ctx->r29); check_obj = MEM_W(0x1160, (int32_t)0x80360000);'''
+
+[[patches.hook]]
+func = "update_objects_starting_at"
+before_vram = 0x8029CB80
+text = '''{ extern int printf(const char*, ...); extern int fflush(void*); if (ctx->r29 != check_sp || MEM_W(0x24, ctx->r29) != check_slot) { printf("object update broke the stack: object %08X behavior %08X, sp %08X -> %08X, slot %08X -> %08X\n", check_obj, MEM_W(0x20C, (int32_t)check_obj), (uint32_t)check_sp, (uint32_t)ctx->r29, check_slot, MEM_W(0x24, ctx->r29)); fflush(NULL); } }'''
+
+# Where snow falls (envfx_update_snowflake_count is called only by the snow, each frame it
+# falls), printed once for each level and area, for a test to find a level that has it.
+[[patches.hook]]
+func = "envfx_update_snowflake_count"
+text = "{ extern int printf(const char*, ...); extern int fflush(void*); static int last = -1; int here = MEM_H(0, (int32_t)0x8032DDF8) * 256 + MEM_H(0, (int32_t)0x8033BACA); if (here != last) { printf(\"snow falls in level %d area %d\\n\", here / 256, here % 256); fflush(NULL); last = here; } }"
+
+# The sky's scroll wrapping (calculate_skybox_scaled_x's result, at its return, jumping by more
+# than half the sky's width of 0x500), with the wall clock (a2ae_wall_seconds in main.cpp), for a
+# test to find the captures where it happens: RT64 blending across it would slide the whole sky.
+[[patches.hook]]
+func = "calculate_skybox_scaled_x"
+before_vram = 0x802CF694
+text = "{ extern int printf(const char*, ...); extern int fflush(void*); extern double a2ae_wall_seconds(void); static int32_t last = -1; int32_t x = (int32_t)ctx->r2; if (last >= 0 && (x - last > 0x280 || last - x > 0x280)) { printf(\"sky wraps at %.4f: x %d -> %d\\n\", a2ae_wall_seconds(), last, x); fflush(NULL); } last = x; }"
+
+# BEGIN returns through a copy of $ra (tools/ra_returns.py)
+[[patches.instruction]]
+func = "func_802DB18C"
+vram = 0x802DB1C8
+value = 0x03E00008
+# END returns through a copy of $ra

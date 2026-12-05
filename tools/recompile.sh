@@ -14,7 +14,7 @@ trap 'rm -rf "$old"' EXIT
 mkdir -p RecompiledFuncs
 mv RecompiledFuncs "$old/"
 mkdir RecompiledFuncs
-build/n64recomp/N64Recomp us.toml > recomp.log 2>&1 || { tail -20 recomp.log; exit 1; }
+build/n64recomp/N64Recomp a2ae.toml > recomp.log 2>&1 || { tail -20 recomp.log; exit 1; }
 build/n64recomp/RSPRecomp aspMain.us.toml >> recomp.log 2>&1 || { tail -20 recomp.log; exit 1; }
 for f in RecompiledFuncs/*; do
     prev="$old/$f"

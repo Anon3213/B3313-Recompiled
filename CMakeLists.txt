@@ -1,5 +1,6 @@
-# Super Mario 64: Recompiled: the recompiled game (RecompiledFuncs/, from tools/recompile.sh), the patches over it
-# (patches/, PatchesLib), and RecompFrontend's launcher and menus on RT64. The desktop program, and with Emscripten
+# Super Mario 64: Recompiled: the recompiled game (RecompiledFuncs/, from tools/recompile.sh), with a2ae.toml's hooks
+# in it (src/game/hooks.cpp), and RecompFrontend's launcher and menus on RT64. No patches replace any of the game's
+# functions (NOTES.md, "No patches"). The desktop program, and with Emscripten
 # (emcmake cmake; tools/build_web.sh) the page, SuperMario64Recompiled.html, through lib/N64Recomp-browser/frontend
 # (docs/web.md).
 cmake_minimum_required(VERSION 3.20)
@@ -121,8 +122,35 @@ endif()
 
 target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
 
+# A2AE_MULTIPLAYER builds for B3313 Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE (NOTES.md, "The
+# multiplayer build"): its code from RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
+option(A2AE_MULTIPLAYER "Build for the multiplayer ROM (a2ae-mp.toml)" OFF)
+# A2AE_LIVE is the multiplayer build with none of the game's code in it (NOTES.md, "Recompiling at load time"): it
+# recompiles the code from the player's ROM when the game starts (src/main/live_recomp.cpp), with N64Recomp's live
+# recompiler, from a2ae-mp.toml and its syms file, which the program reads from its working directory.
+option(A2AE_LIVE "Build the multiplayer ROM's program that recompiles its code at load time" OFF)
+# A2AE_LIVE runs the audio microcode from RDRAM, where the game loaded it from the ROM, with an interpreter of its own
+# (src/main/rsp_interpreter.cpp; NOTES.md, "Running the audio microcode from the ROM"), so RSPRecomp's translation of it
+# is not built in either. A2AE_RSP_CHECK builds it with that translation beside the interpreter, to compare the two:
+# run with A2AE_RSP_CHECK=1 in the environment, every audio task runs both ways and the first byte that differs is
+# reported. A test program only, never one to give out. Build it in a build directory of its own.
+option(A2AE_RSP_CHECK "Build the load-time program with RSPRecomp's audio microcode beside the interpreter" OFF)
+if (A2AE_RSP_CHECK)
+    set(A2AE_LIVE ON)
+endif()
+if (A2AE_LIVE)
+    set(A2AE_MULTIPLAYER ON)
+endif()
+if (A2AE_MULTIPLAYER)
+    set(A2AE_FUNCS_DIR ${CMAKE_SOURCE_DIR}/RecompiledFuncsMP)
+else()
+    set(A2AE_FUNCS_DIR ${CMAKE_SOURCE_DIR}/RecompiledFuncs)
+endif()
+
 # RecompiledFuncs: the game's code, from N64Recomp us.toml, and its audio microcode, from RSPRecomp aspMain.us.toml
-# (tools/recompile.sh)
+# (tools/recompile.sh). A2AE_LIVE builds neither (A2AE_RSP_CHECK builds the microcode through
+# src/main/rsp_check_recompiled.cpp).
+if (NOT A2AE_LIVE)
 add_library(RecompiledFuncs STATIC)
 
 target_compile_options(RecompiledFuncs PRIVATE
@@ -147,73 +175,13 @@ target_include_directories(RecompiledFuncs PRIVATE
     ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/include
 )
 
-file(GLOB FUNC_C_SOURCES ${CMAKE_SOURCE_DIR}/RecompiledFuncs/*.c)
-file(GLOB FUNC_CXX_SOURCES ${CMAKE_SOURCE_DIR}/RecompiledFuncs/*.cpp)
+file(GLOB FUNC_C_SOURCES ${A2AE_FUNCS_DIR}/*.c)
+file(GLOB FUNC_CXX_SOURCES ${A2AE_FUNCS_DIR}/*.cpp)
 target_sources(RecompiledFuncs PRIVATE ${FUNC_C_SOURCES} ${FUNC_CXX_SOURCES})
-
-# PatchesLib: the patches (patches/), compiled for MIPS by patches/Makefile and recompiled by N64Recomp patches.toml
-# (the runtime's own N64Recomp, target N64RecompCLI). Needs a clang with a MIPS backend and ld.lld
-# (PATCHES_C_COMPILER, PATCHES_LD; on Windows tools/env.sh's MIPS_CC and MIPS_LD). SM64_PATCHES=OFF is for CI only,
-# which stops before linking: the game needs the patches to load its engine and menu code.
-option(SM64_PATCHES "Build the patches library (the game needs it)" ON)
-set(PATCHES_C_COMPILER clang CACHE STRING "clang with a MIPS backend, for patches/")
-set(PATCHES_LD ld.lld CACHE STRING "ld.lld, for patches/")
-
-if (SM64_PATCHES)
-    add_library(PatchesLib STATIC)
-
-    target_compile_options(PatchesLib PRIVATE
-        -fno-strict-aliasing
-        -Wno-unused-variable
-        -Wno-implicit-function-declaration
-    )
-
-    target_include_directories(PatchesLib PRIVATE
-        ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/ultramodern/include
-        ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/librecomp/include
-        ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/include
-    )
-
-    target_sources(PatchesLib PRIVATE
-        ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches.c
-        ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.c
-    )
-
-    # make is incremental, so this runs every build and relinks only when a patch source changed.
-    add_custom_target(PatchesBin
-        COMMAND ${CMAKE_COMMAND} -E env CC=${PATCHES_C_COMPILER} LD=${PATCHES_LD} make
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/patches
-        BYPRODUCTS ${CMAKE_SOURCE_DIR}/patches/patches.elf
-    )
-
-    # The recompiler runs where the build does: for the page that is tools/recompile.sh's native N64Recomp, not the
-    # runtime's target, which Emscripten would build for the browser.
-    if (EMSCRIPTEN)
-        set(SM64_N64RECOMP ${CMAKE_SOURCE_DIR}/build/n64recomp/N64Recomp)
-        # The patches call the game's functions: undeclared, a call links to a trap in WebAssembly.
-        target_compile_options(PatchesLib PRIVATE -Werror=implicit-function-declaration
-            "SHELL:-include ${CMAKE_SOURCE_DIR}/RecompiledFuncs/funcs.h")
-    else()
-        set(SM64_N64RECOMP N64RecompCLI)
-    endif()
-
-    add_custom_command(OUTPUT
-            ${CMAKE_SOURCE_DIR}/patches/patches.bin
-            ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches.c
-            ${CMAKE_SOURCE_DIR}/RecompiledPatches/recomp_overlays.inl
-            ${CMAKE_SOURCE_DIR}/RecompiledPatches/funcs.h
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/RecompiledPatches
-        COMMAND ${SM64_N64RECOMP} patches.toml
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        DEPENDS ${CMAKE_SOURCE_DIR}/patches/patches.elf ${CMAKE_SOURCE_DIR}/patches.toml
-    )
-
-    add_custom_command(OUTPUT ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.c ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.h
-        COMMAND file_to_c ${CMAKE_SOURCE_DIR}/patches/patches.bin sm64_patches_bin
-            ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.c ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.h
-        DEPENDS ${CMAKE_SOURCE_DIR}/patches/patches.bin
-    )
+# The audio microcode is vanilla's in both builds, and aspMain.us.toml writes it into RecompiledFuncs only.
+if (A2AE_MULTIPLAYER)
+    target_sources(RecompiledFuncs PRIVATE ${CMAKE_SOURCE_DIR}/RecompiledFuncs/aspMain_rsp.cpp)
+endif()
 endif()
 
 add_executable(SuperMario64Recompiled)
@@ -223,15 +191,53 @@ target_sources(SuperMario64Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/main/register_overlays.cpp
     ${CMAKE_SOURCE_DIR}/src/game/config.cpp
     ${CMAKE_SOURCE_DIR}/src/game/recomp_api.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/hooks.cpp
     ${CMAKE_SOURCE_DIR}/src/game/hires_font.cpp
     ${CMAKE_SOURCE_DIR}/lib/xbrz/xbrz.cpp
 )
-if (SM64_PATCHES)
-    target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/main/register_patches.cpp)
-    # register_patches.cpp includes the patches' section table, which the command above writes in the middle of a
-    # build: without this edge an incremental build after a patch moved kept the old table.
-    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/main/register_patches.cpp PROPERTIES
-        OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/RecompiledPatches/recomp_overlays.inl)
+if (A2AE_MULTIPLAYER)
+    target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MULTIPLAYER)
+    set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313MultiplayerRecompiled)
+endif()
+if (A2AE_LIVE)
+    # The recompiler, N64Recomp's configuration reader (built only into its command line otherwise), and the names the
+    # recompiled code is linked to by (live_links.cmake).
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/live_links.inl
+        COMMAND ${CMAKE_COMMAND}
+            -DSYMBOL_LISTS=${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src/symbol_lists.cpp
+            -DOUT=${CMAKE_BINARY_DIR}/live_links.inl
+            -P ${CMAKE_SOURCE_DIR}/live_links.cmake
+        DEPENDS ${CMAKE_SOURCE_DIR}/live_links.cmake
+            ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src/symbol_lists.cpp
+    )
+    target_sources(SuperMario64Recompiled PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/main/live_recomp.cpp
+        ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src/config.cpp
+        ${CMAKE_BINARY_DIR}/live_links.inl
+    )
+    target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src
+        ${CMAKE_BINARY_DIR})
+    target_link_libraries(SuperMario64Recompiled PRIVATE LiveRecomp N64Recomp fmt tomlplusplus::tomlplusplus)
+    target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)
+    set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313LiveRecompiled)
+    # The audio microcode's interpreter, which calls librecomp's vector unit (rsp_vu_impl.hpp) as the recompiled
+    # microcode does, so it is built for SSE4.1 as RecompiledFuncs is.
+    target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/main/rsp_interpreter.cpp)
+    target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_RSP_INTERPRETER)
+    if (CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+        set_source_files_properties(${CMAKE_SOURCE_DIR}/src/main/rsp_interpreter.cpp PROPERTIES
+            COMPILE_OPTIONS -march=nehalem)
+    endif()
+    if (A2AE_RSP_CHECK)
+        # RSPRecomp's translation of the vanilla ROM's aspMain, to compare the interpreter with
+        target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/main/rsp_check_recompiled.cpp)
+        if (CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64")
+            set_source_files_properties(${CMAKE_SOURCE_DIR}/src/main/rsp_check_recompiled.cpp PROPERTIES
+                COMPILE_OPTIONS -march=nehalem)
+        endif()
+        target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_RSP_CHECK)
+        set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313LiveRspCheck)
+    endif()
 endif()
 
 target_include_directories(SuperMario64Recompiled PRIVATE
@@ -318,7 +324,8 @@ if (WIN32)
     )
 
     target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/icons/app.rc)
-    target_link_libraries(SuperMario64Recompiled PRIVATE SDL2 Winmm.lib)
+    # Dbghelp: the crash dump (catch_crashes in src/main/main.cpp).
+    target_link_libraries(SuperMario64Recompiled PRIVATE SDL2 Winmm.lib Dbghelp.lib)
     add_compile_definitions(NOMINMAX)
 endif()
 
@@ -382,11 +389,10 @@ set(RECOMP_FRONTEND_N64MODERNRUNTIME_PATH ${CMAKE_SOURCE_DIR}/lib/N64ModernRunti
 set(RECOMP_FRONTEND_RT64_PATH ${CMAKE_SOURCE_DIR}/lib/rt64)
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/RecompFrontend)
 
-if (SM64_PATCHES)
-    target_link_libraries(SuperMario64Recompiled PRIVATE PatchesLib)
+if (TARGET RecompiledFuncs)
+    target_link_libraries(SuperMario64Recompiled PRIVATE RecompiledFuncs)
 endif()
 target_link_libraries(SuperMario64Recompiled PRIVATE
-    RecompiledFuncs
     recompui
     recompinput
     librecomp

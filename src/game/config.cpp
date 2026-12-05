@@ -1,15 +1,19 @@
 // The settings: RecompFrontend's General, Controls, Graphics, Sound and Mods tabs, with its default bindings, and the
 // game's own enhancements on the Graphics tab. Each enhancement has an Original value that plays as the console does
 // (README, Modern enhancements). RecompFrontend's own Graphics options carry the rest: Resolution and MS Anti-Aliasing
-// (high resolution), Framerate (interpolation to the display's rate), Aspect Ratio and HUD Placement (widescreen,
-// patches/widescreen.c). Hi-res Font is src/game/hires_font.cpp, the one enhancement that defaults to Original (the
-// game's own pixel art), with On on the menu.
+// (high resolution), Framerate (interpolation to the display's rate, which starts at Original here: see the end of
+// init_config), Aspect Ratio and HUD Placement (widescreen, patches/widescreen.c). Hi-res Font is
+// src/game/hires_font.cpp, the one enhancement that defaults to Original (the game's own pixel art), with On on the
+// menu.
 
 #include <atomic>
 #include <filesystem>
 
+#include "librecomp/files.hpp"
+#include "librecomp/game.hpp"
 #include "recompui/config.h"
 #include "recompui/renderer.h"
+#include "ultramodern/config.hpp"
 #include "util/file.h"
 #include "sm64.h"
 
@@ -208,5 +212,27 @@ void sm64::init_config() {
 
     recompui::config::create_sound_tab();
     recompui::config::create_mods_tab();
+
+    // Framerate starts at Original, the game's own 30 frames a second, where RecompFrontend's default is Display:
+    // drawing frames between the game's needs the scene tagged for RT64's interpolation, which the game's own code
+    // does not do (NOTES.md, "No patches"), so between frames Mario's parts, the sky's wrap and snow may jump. A
+    // player may still choose Display or Manual. RecompFrontend's default can only be set where it adds the option,
+    // so it is set here instead, on a first start alone: with no graphics.json (nor its backup), loading saves the
+    // defaults, and this saves Original over them, which applies it to the renderer (the tab's save callback).
+    // Afterwards the saved file is the player's choice.
+    const std::filesystem::path graphics_file =
+        recomp::get_config_path() / (recompui::config::graphics::id + ".json");
+    const bool first_start =
+        !std::filesystem::exists(graphics_file) && !recomp::open_input_backup_file(graphics_file).good();
+
     recompui::config::finalize();
+
+    if (first_start) {
+        // Asked for again: `graphics` above is an element of RecompFrontend's vector of tabs, which adding the Sound
+        // and Mods tabs may have moved, so it may point at freed memory now.
+        recomp::config::Config& loaded_graphics = recompui::config::get_graphics_config();
+        loaded_graphics.set_option_value(recompui::config::graphics::options::rr_option,
+            static_cast<uint32_t>(ultramodern::renderer::RefreshRate::Original));
+        loaded_graphics.save_config();
+    }
 }

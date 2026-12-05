@@ -8,9 +8,8 @@ namespace sm64 {
     inline constexpr std::u8string_view program_id = u8"SuperMario64Recompiled";
     inline constexpr std::string_view program_name = "Super Mario 64: Recompiled";
 
-    // The game's code sections (register_overlays.cpp) and the patches over it (register_patches.cpp).
+    // The game's code sections (register_overlays.cpp).
     void register_overlays();
-    void register_patches();
 
     // The settings (config.cpp): RecompFrontend's tabs, with the game's enhancements on the Graphics tab.
     void init_config();

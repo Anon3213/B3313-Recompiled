@@ -1,5 +1,5 @@
 // Super Mario 64: Recompiled on RecompFrontend: its launcher (Load ROM, Start Game), settings menus, input and RT64
-// render context. The natives the patches call are recomp_api.cpp, the settings config.cpp.
+// render context. The natives the game calls are recomp_api.cpp, its hooks hooks.cpp, the settings config.cpp.
 
 #include <cstdio>
 #include <cstring>
@@ -9,6 +9,7 @@
 #include <string>
 #include <stdexcept>
 #include <cinttypes>
+#include <chrono>
 #include <filesystem>
 
 #ifndef __EMSCRIPTEN__
@@ -43,6 +44,7 @@
 #include "recompinput/input_events.h"
 #include "recompinput/recompinput.h"
 #include "recompinput/profiles.h"
+#include "recompinput/input_mapping.h"
 
 #include "sm64.h"
 #include "librecomp/game.hpp"
@@ -53,10 +55,18 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <timeapi.h>
+#include <DbgHelp.h>
+#include <shellapi.h>
 #include "SDL_syswm.h"
 #endif
 
 #include "icon_bytes.h"
+#ifdef A2AE_MULTIPLAYER
+#include "../../RecompiledFuncsMP/rom_hash.h"
+#ifdef A2AE_LIVE
+#include "live_recomp.hpp"
+#endif
+#endif
 #if defined(__linux__)
 #include "window_icon_bmp.h"
 #endif
@@ -316,13 +326,22 @@ void reset_audio(uint32_t output_freq) {
     update_audio_converter();
 }
 
+#ifdef A2AE_RSP_INTERPRETER
+// The audio microcode, run from RDRAM by an interpreter (rsp_interpreter.cpp). Graphics tasks go to RT64.
+#include "rsp_interpreter.hpp"
+#else
 // The audio microcode, recompiled by RSPRecomp from aspMain.us.toml (tools/recompile.sh). Graphics tasks go to RT64.
 extern RspUcodeFunc aspMain_run;
+#endif
 
 RspUcodeFunc* get_rsp_microcode(const OSTask* task) {
     switch (task->t.type) {
     case M_AUDTASK:
+#ifdef A2AE_RSP_INTERPRETER
+        return a2ae_rsp::run;
+#else
         return aspMain_run;
+#endif
     default:
         fprintf(stderr, "Unknown task: %" PRIu32 "\n", task->t.type);
         return nullptr;
@@ -332,21 +351,56 @@ RspUcodeFunc* get_rsp_microcode(const OSTask* task) {
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 gpr get_entrypoint_address();
 
+// When the game began its frame (clock(), set by a hook on func_807F1C00 in a2ae.toml), so the hook on
+// display_and_vsync can tell a long frame's own work from its wait for the frame before to be drawn.
+extern "C" long a2ae_frame_start = 0;
+
+// The wall clock in seconds since 1970, as Python's time.time() gives it, so a hook's printed moment
+// can be matched with tools/motion.py's captures (its start.txt).
+extern "C" double a2ae_wall_seconds() {
+    using namespace std::chrono;
+    return duration<double>(system_clock::now().time_since_epoch()).count();
+}
+
+// One game a program: the plain build's or, built with A2AE_MULTIPLAYER, the multiplayer ROM's, whose code is
+// recompiled from that ROM (NOTES.md).
 std::vector<recomp::GameEntry> supported_games = {
+#ifdef A2AE_MULTIPLAYER
     {
-        // XXH3 of Super Mario 64 (USA), SHA-1 9bef1128717f958171a4afac3ed78ee2bb4e86ce. Its code is stored
-        // uncompressed.
-        .rom_hash = 0x8a90daa33e09a265ULL,
-        .internal_name = "SUPER MARIO 64",
-        .display_name = "Super Mario 64",
-        .game_id = u8"sm64.n64.us.1.0",
-        .mod_game_id = "sm64",
+        // B3313 Multiplayer's a2ae-multiplayer.z64: A2AE with the multiplayer code. Its XXH3 is written by
+        // tools/recomp_a2ae.sh mp beside the code recompiled from it, so the two never differ. Its own game id keeps
+        // its stored ROM and its save apart from plain A2AE's.
+        .rom_hash = A2AE_MP_ROM_HASH,
+        .internal_name = "BUILD 3313",
+        .display_name = "B3313 A2AE Multiplayer",
+        .game_id = u8"b3313.a2ae.mp",
+        .mod_game_id = "b3313a2aemp",
+        .save_type = recomp::SaveType::Eep4k,
+        .thumbnail_bytes = std::span<const char>(icon_bytes),
+        .is_enabled = true,
+        .entrypoint_address = get_entrypoint_address(),
+        .entrypoint = recomp_entrypoint,
+#ifdef A2AE_LIVE
+        // The code is recompiled from the ROM here, before the game starts (live_recomp.cpp).
+        .on_init_callback = a2ae_live::on_init,
+#endif
+    },
+#else
+    {
+        // XXH3 of B3313 A2AE, unshifted (the multiplayer project's Bee/a2ae.z64), SHA-1
+        // 781ea1eff362728d9a5bad361c3e050caeeff4c5.
+        .rom_hash = 0x5b61275304d2ab88ULL,
+        .internal_name = "BUILD 3313",
+        .display_name = "B3313 A2AE",
+        .game_id = u8"b3313.a2ae",
+        .mod_game_id = "b3313a2ae",
         .save_type = recomp::SaveType::Eep4k,
         .thumbnail_bytes = std::span<const char>(icon_bytes),
         .is_enabled = true,
         .entrypoint_address = get_entrypoint_address(),
         .entrypoint = recomp_entrypoint,
     },
+#endif
 };
 
 // The game's threads (src/game/main.c) and libultra's managers.
@@ -395,8 +449,44 @@ static std::string game_thread_name(const OSThread* t) {
 }
 
 // --boot (development): start the game on the launcher's first frame, as its Start Game option does, so a run
-// needs nobody at the window. Needs the ROM already stored.
+// needs nobody at the window. Needs the ROM already stored, which --rom does first.
 static bool autoboot = false;
+
+// --rom <path>: store that ROM as this program's game (checked as the launcher checks one), then boot it as --boot
+// does, so another program (the multiplayer panel) can start the game on a given ROM.
+static int rom_argument = 0;
+
+static const char* rom_error_text(recomp::RomValidationError error) {
+    switch (error) {
+        case recomp::RomValidationError::FailedToOpen:
+            return "the file could not be read";
+        case recomp::RomValidationError::NotARom:
+            return "the file is not an N64 ROM";
+        case recomp::RomValidationError::IncorrectRom:
+            return "the ROM is not this program's game";
+        case recomp::RomValidationError::NotYet:
+            return "the ROM's game is not supported yet";
+        case recomp::RomValidationError::IncorrectVersion:
+            return "the ROM is another version of this program's game (its hash differs)";
+        default:
+            return "the ROM could not be stored";
+    }
+}
+
+// The command line's argument `index` as a path. On Windows argv is in the ANSI code page, which cannot hold every
+// path, so it is read again from the wide command line.
+static std::filesystem::path argument_path(int index, const char* argument) {
+#ifdef _WIN32
+    int count = 0;
+    LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::filesystem::path path = (wide != nullptr && index < count) ? std::filesystem::path{ wide[index] }
+                                                                     : std::filesystem::path{ argument };
+    LocalFree(wide);
+    return path;
+#else
+    return std::filesystem::path{ argument };
+#endif
+}
 
 void on_launcher_update(recompui::LauncherMenu*) {
     static bool done = false;
@@ -431,10 +521,67 @@ void reorder_texture_pack(recomp::mods::ModContext&) {
     recompui::renderer::trigger_texture_pack_update();
 }
 
+// The gamepad's default layout, the player's own on an Xbox controller: Y jumps (N64 A), B attacks
+// (N64 B), the left trigger crouches (Z), the right stick is the C buttons, the shoulders are L
+// and R. Xbox A, X, the right trigger and the stick clicks are left free. Only the defaults:
+// bindings changed in the Controls menu are saved and win.
+static void set_xbox_layout() {
+    using recompinput::GameInput;
+    using recompinput::InputField;
+    auto button = [](SDL_GameControllerButton b) { return InputField::controller_digital(b); };
+    auto axis = [](SDL_GameControllerAxis a, bool positive) { return InputField::controller_analog(a, positive); };
+    recompinput::set_default_mapping_for_controller(GameInput::A, { button(SDL_CONTROLLER_BUTTON_Y) });
+    recompinput::set_default_mapping_for_controller(GameInput::B, { button(SDL_CONTROLLER_BUTTON_B) });
+    recompinput::set_default_mapping_for_controller(GameInput::Z, { axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, true) });
+    recompinput::set_default_mapping_for_controller(GameInput::L, { button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) });
+    recompinput::set_default_mapping_for_controller(GameInput::R, { button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) });
+    recompinput::set_default_mapping_for_controller(GameInput::START, { button(SDL_CONTROLLER_BUTTON_START) });
+    recompinput::set_default_mapping_for_controller(GameInput::C_LEFT, { axis(SDL_CONTROLLER_AXIS_RIGHTX, false) });
+    recompinput::set_default_mapping_for_controller(GameInput::C_RIGHT, { axis(SDL_CONTROLLER_AXIS_RIGHTX, true) });
+    recompinput::set_default_mapping_for_controller(GameInput::C_UP, { axis(SDL_CONTROLLER_AXIS_RIGHTY, false) });
+    recompinput::set_default_mapping_for_controller(GameInput::C_DOWN, { axis(SDL_CONTROLLER_AXIS_RIGHTY, true) });
+}
+
+#ifdef _WIN32
+// A crash's minidump, written to the file A2AE_CRASH_DUMP names (tools/playtest.ps1 names one), which
+// `lldb -c <dump> <exe>` opens with the program's symbols. It stands in for running the game under
+// lldb, which slowed RT64 (frames of up to 700 ms while areas loaded) where the game alone has none.
+static wchar_t crash_dump_path[MAX_PATH];
+
+static LONG WINAPI write_crash_dump(EXCEPTION_POINTERS* exception) {
+    HANDLE file = CreateFileW(crash_dump_path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION info{ GetCurrentThreadId(), exception, FALSE };
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpWithThreadInfo, &info, nullptr,
+            nullptr);
+        CloseHandle(file);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void catch_crashes() {
+    DWORD length = GetEnvironmentVariableW(L"A2AE_CRASH_DUMP", crash_dump_path, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        return;
+    }
+    SetUnhandledExceptionFilter(write_crash_dump);
+    // A2AE_CRASH_TEST crashes on purpose, to check that a dump is written and lldb reads it.
+    if (GetEnvironmentVariableW(L"A2AE_CRASH_TEST", nullptr, 0) != 0) {
+        *(volatile int*)nullptr = 0;
+    }
+}
+#endif
+
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    catch_crashes();
+#endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--boot") == 0) {
             autoboot = true;
+        }
+        else if (strcmp(argv[i], "--rom") == 0 && i + 1 < argc) {
+            rom_argument = ++i;
         }
         else if (strcmp(argv[i], "--window") == 0 && i + 1 < argc) {
             sscanf(argv[++i], "%dx%d", &window_width, &window_height);
@@ -494,13 +641,23 @@ int main(int argc, char** argv) {
         recomp::register_game(game);
     }
 
+    if (rom_argument != 0) {
+        recomp::RomValidationError error = recomp::select_rom(argument_path(rom_argument, argv[rom_argument]),
+            supported_games[0].game_id);
+        if (error != recomp::RomValidationError::Good) {
+            fprintf(stderr, "--rom %s: %s\n", argv[rom_argument], rom_error_text(error));
+            return EXIT_FAILURE;
+        }
+        autoboot = true;
+    }
+
     recompui::register_ui_exports();
 
     sm64::register_overlays();
-    sm64::register_patches();
 
     recompinput::players::set_single_player_mode(true);
 
+    set_xbox_layout();
     sm64::init_config();
 
     recompui::register_launcher_init_callback(on_launcher_init);

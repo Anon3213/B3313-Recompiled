@@ -1,5 +1,18 @@
 #include "sm64.h"
+// The load-time build has no section table until it has recompiled the player's ROM (live_recomp.cpp); the
+// multiplayer build's code is recompiled from its own ROM (CMakeLists.txt's A2AE_MULTIPLAYER).
+#ifdef A2AE_LIVE
+#include "live_recomp.hpp"
+
+void sm64::register_overlays() {
+    a2ae_live::register_sections();
+}
+#else
+#ifdef A2AE_MULTIPLAYER
+#include "../../RecompiledFuncsMP/recomp_overlays.inl"
+#else
 #include "../../RecompiledFuncs/recomp_overlays.inl"
+#endif
 
 #include "librecomp/overlays.hpp"
 
@@ -19,3 +32,4 @@ void sm64::register_overlays() {
 
     recomp::overlays::register_overlays(sections, overlays);
 }
+#endif
