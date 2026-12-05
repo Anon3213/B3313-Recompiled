@@ -5,8 +5,10 @@
 #include <string_view>
 
 namespace sm64 {
-    inline constexpr std::u8string_view program_id = u8"SuperMario64Recompiled";
-    inline constexpr std::string_view program_name = "Super Mario 64: Recompiled";
+    // This fork's own name, not upstream's: the id names the folder its settings and saves are kept in when there is no
+    // portable.txt (%LOCALAPPDATA%\B3313Recompiled on Windows), and the name is its window's title and its boxes'.
+    inline constexpr std::u8string_view program_id = u8"B3313Recompiled";
+    inline constexpr std::string_view program_name = "B3313 Recompiled";
 
     // The game's code sections (register_overlays.cpp).
     void register_overlays();

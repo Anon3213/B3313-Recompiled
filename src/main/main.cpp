@@ -1,4 +1,4 @@
-// Super Mario 64: Recompiled on RecompFrontend: its launcher (Load ROM, Start Game), settings menus, input and RT64
+// B3313 Recompiled on RecompFrontend: its launcher (Load ROM, Start Game), settings menus, input and RT64
 // render context. The natives the game calls are recomp_api.cpp, its hooks hooks.cpp, the settings config.cpp.
 
 #include <cstdio>

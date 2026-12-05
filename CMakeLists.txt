@@ -1,8 +1,9 @@
-# Super Mario 64: Recompiled: the recompiled game (RecompiledFuncs/, from tools/recompile.sh), with a2ae.toml's hooks
-# in it (src/game/hooks.cpp), and RecompFrontend's launcher and menus on RT64. No patches replace any of the game's
-# functions (NOTES.md, "No patches"). The desktop program, and with Emscripten
-# (emcmake cmake; tools/build_web.sh) the page, SuperMario64Recompiled.html, through lib/N64Recomp-browser/frontend
-# (docs/web.md).
+# B3313 Recompiled, a fork of sm64-recomp for B3313 A2AE: the recompiled game (RecompiledFuncs/ or RecompiledFuncsMP/,
+# from tools/recomp_a2ae.sh), or with A2AE_LIVE none of it, recompiled from the player's ROM at load time; with
+# a2ae.toml's hooks in it (src/game/hooks.cpp), and RecompFrontend's launcher and menus on RT64. No patches replace any
+# of the game's functions. The target keeps upstream's name, SuperMario64Recompiled; the programs are named below
+# (B3313LiveRecompiled and the others). Upstream's web build (emcmake cmake; tools/build_web.sh, docs/web.md) is not
+# kept up for this fork.
 cmake_minimum_required(VERSION 3.20)
 
 if (APPLE)
