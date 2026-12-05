@@ -15,6 +15,7 @@
 # Build output
 /build/
 /build-*/
+/dist/
 /out/
 /patches/*.o
 /patches/*.d

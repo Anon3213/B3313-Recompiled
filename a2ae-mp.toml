@@ -1,6 +1,6 @@
 # Written by tools/recomp_a2ae.sh mp from a2ae.toml, for the multiplayer ROM: edit that.
 # N64Recomp's configuration for B3313 A2AE (unshifted, SHA-1 781ea1eff362728d9a5bad361c3e050caeeff4c5): the
-# game's code read out of the ROM by the functions C:/b3313-recomp/tools/find_funcs.py found.
+# game's code read out of the ROM by the functions tools/find_funcs.py found.
 [input]
 entrypoint = 0x80246000
 symbols_file_path = "syms/a2ae-mp.syms.toml"

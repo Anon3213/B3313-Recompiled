@@ -1,0 +1,3 @@
+# Scripts run by bash keep LF, and cmd's CRLF, whatever core.autocrlf says.
+*.sh text eol=lf
+*.bat text eol=crlf
