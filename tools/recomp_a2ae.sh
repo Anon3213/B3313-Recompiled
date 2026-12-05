@@ -4,15 +4,14 @@
 #   recomp_a2ae.sh        plain A2AE (roms/a2ae.z64, unshifted) into syms/a2ae.syms.toml and RecompiledFuncs/
 #   recomp_a2ae.sh mp     the multiplayer ROM: copies B3313 Extended Multiplayer's Bee/a2ae-multiplayer.z64 to
 #                         roms/a2ae-mp.z64, finds its functions into syms/a2ae-mp.syms.toml, writes a2ae-mp.toml from
-#                         a2ae.toml (edit that, never the -mp one), recompiles into RecompiledFuncsMP/ and writes
-#                         RecompiledFuncsMP/rom_hash.h, the ROM's XXH3
-#   recomp_a2ae.sh live   the same as mp but for the recompiling: what the load-time program needs (the two .toml
-#                         files and rom_hash.h), with no N64Recomp
+#                         a2ae.toml (edit that, never the -mp one) and recompiles into RecompiledFuncsMP/
+#   recomp_a2ae.sh live   the same as mp but for the recompiling: what the load-time program needs, the two .toml
+#                         files, with no N64Recomp
 #
 # Run mp or live again whenever the multiplayer ROM is built again: the programs play only the ROM their files were
-# made from. find_funcs.py writes the ROM's hashes into the syms file's [rom] table, which is copied into a2ae-mp.toml
-# and is where rom_hash.h's comes from, so the three cannot disagree; the load-time program refuses files made for
-# another ROM than the one it was built for.
+# made from. find_funcs.py writes the ROM's hashes into the syms file's [rom] table, which is copied into a2ae-mp.toml,
+# where CMakeLists.txt takes the program's game from, so the three cannot disagree; the load-time program refuses files
+# made for another ROM than the one it was built for.
 #
 # What it reads, by the environment where named:
 #   roms/sm64.us.z64            Super Mario 64 (USA), and syms/sm64.us.syms.toml, the decomp's symbols for it
@@ -85,12 +84,5 @@ if [[ $mode != live ]]; then
     status=$?
     grep -vE "^\[Info\]|^Tail call" "$log" | tail -8
     echo "N64Recomp exit $status"
-fi
-if [[ $status == 0 && -n $mode ]]; then
-    hash=$(sed -n 's/^xxh3 = "\([0-9a-f]\{16\}\)"$/0x\1ULL/p' "$syms")
-    [[ $hash == 0x*ULL ]] || { echo "$syms has no [rom] table with its xxh3"; exit 1; }
-    printf '%s\n#define A2AE_MP_ROM_HASH %s\n' \
-        "// XXH3 of roms/a2ae-mp.z64, the ROM RecompiledFuncsMP was recompiled from (tools/recomp_a2ae.sh mp)." \
-        "$hash" > "$funcs/rom_hash.h"
 fi
 exit $status

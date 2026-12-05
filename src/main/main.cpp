@@ -61,11 +61,8 @@
 #endif
 
 #include "icon_bytes.h"
-#ifdef A2AE_MULTIPLAYER
-#include "../../RecompiledFuncsMP/rom_hash.h"
 #ifdef A2AE_LIVE
 #include "live_recomp.hpp"
-#endif
 #endif
 #if defined(__linux__)
 #include "window_icon_bmp.h"
@@ -369,9 +366,9 @@ extern "C" double a2ae_wall_seconds() {
 std::vector<recomp::GameEntry> supported_games = {
 #ifdef A2AE_MULTIPLAYER
     {
-        // B3313 Multiplayer's a2ae-multiplayer.z64: A2AE with the multiplayer code. Its XXH3 is written by
-        // tools/recomp_a2ae.sh mp beside the code recompiled from it, so the two never differ. Its own game id keeps
-        // its stored ROM and its save apart from plain A2AE's.
+        // B3313 Multiplayer's a2ae-multiplayer.z64: A2AE with the multiplayer code. Its XXH3, A2AE_MP_ROM_HASH, is
+        // a2ae-mp.toml's (CMakeLists.txt), which tools/recomp_a2ae.sh mp writes along with the code recompiled from
+        // the ROM, so the two never differ. Its own game id keeps its stored ROM and its save apart from plain A2AE's.
         .rom_hash = A2AE_MP_ROM_HASH,
         .internal_name = "BUILD 3313",
         .display_name = "B3313 A2AE Multiplayer",

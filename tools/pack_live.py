@@ -10,9 +10,8 @@ Writes, into the output folder (dist/ in this repository unless named):
   <name>.zip         the program, its DLLs, assets, controller mappings, portable.txt, the two .toml files it
                      recompiles the game by, COPYING, THIRD-PARTY-NOTICES.txt and SHA256SUMS.txt of those
   <name>-source.zip  this repository at its commit (its build scripts in tools/ included), less the files taken from
-                     the decomp it does not need (SOURCE_LEFT_OUT), RecompiledFuncsMP/rom_hash.h, the lib trees as the
-                     program was built from them (patched) less binaries the build does not use (LIB_LEFT_OUT), and
-                     BUILDING.txt
+                     the decomp it does not need (SOURCE_LEFT_OUT), the lib trees as the program was built from them
+                     (patched) less binaries the build does not use (LIB_LEFT_OUT), and BUILDING.txt
   SHA256SUMS.txt     of the two zips
 It refuses to finish if a file it packed names the home folder, and lists what the source lacks: the sources of the
 prebuilt libraries the program carries (MISSING_SOURCES).
@@ -282,8 +281,8 @@ as it configures. The program runs from a2ae-recomp/, where its assets/ and its 
 
 The two .toml files, a2ae-mp.toml and syms/a2ae-mp.syms.toml, are made from the multiplayer ROM by
 tools/recomp_a2ae.sh live (find_funcs.py), which also needs vanilla Super Mario 64's ROM and the decomp's symbols; they
-name the ROM they were made for, and the program refuses others. RecompiledFuncsMP/rom_hash.h is the ROM's hash it
-writes, the one file of RecompiledFuncsMP this build reads.
+name the ROM they were made for, and the program refuses others. CMake takes the ROM the program plays from
+a2ae-mp.toml's [rom] table.
 
 Not in this source: the prebuilt libraries' sources,
 {missing}
@@ -298,7 +297,6 @@ def source_archive(pack: Pack, top: str, commit: str) -> None:
                 handle = tar.extractfile(member)
                 if handle is not None:
                     pack.add(f"{top}/a2ae-recomp/{member.name}", handle.read())
-    pack.add(f"{top}/a2ae-recomp/RecompiledFuncsMP/rom_hash.h", (REPO / "RecompiledFuncsMP" / "rom_hash.h").read_bytes())
 
     pins = {}
     for project in LIB_PROJECTS:

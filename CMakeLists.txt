@@ -225,6 +225,16 @@ target_sources(SuperMario64Recompiled PRIVATE
 )
 if (A2AE_MULTIPLAYER)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MULTIPLAYER)
+    # The multiplayer ROM's XXH3, the program's one game, from a2ae-mp.toml's [rom] table, which tools/recomp_a2ae.sh mp
+    # writes from the ROM along with the code recompiled from it; the load-time build refuses .toml files of another.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml)
+    file(STRINGS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml A2AE_MP_XXH3 REGEX "^xxh3 = \"[0-9a-f]+\"$")
+    string(REGEX REPLACE "^xxh3 = \"([0-9a-f]+)\"$" "\\1" A2AE_MP_XXH3 "${A2AE_MP_XXH3}")
+    string(LENGTH "${A2AE_MP_XXH3}" length)
+    if (NOT length EQUAL 16)
+        message(FATAL_ERROR "a2ae-mp.toml has no [rom] table with one xxh3 (tools/recomp_a2ae.sh mp writes it)")
+    endif()
+    target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MP_ROM_HASH=0x${A2AE_MP_XXH3}ULL)
     set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313MultiplayerRecompiled)
 endif()
 if (A2AE_LIVE)
