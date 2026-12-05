@@ -1,0 +1,65 @@
+diff --git a/src/analysis.cpp b/src/analysis.cpp
+index 4564ec7..cd1cab1 100644
+--- a/src/analysis.cpp
++++ b/src/analysis.cpp
+@@ -350,9 +350,32 @@ bool N64Recomp::analyze_function(const N64Recomp::Context& context, const N64Rec
+             }
+ 
+             // Check if the entry is a valid address in the current function
+-            if (jtbl_word < func.vram || jtbl_word >= func.vram + func.words.size() * sizeof(func.words[0])) {
+-                // If it's not then this is the end of the jump table
+-                break;
++            auto in_func = [&](uint32_t word) {
++                return word >= func.vram && word < func.vram + func.words.size() * sizeof(func.words[0]);
++            };
++            if (!in_func(jtbl_word)) {
++                // A few bad entries with good ones after them are a hole: a ROM hack (B3313's
++                // Troll Engine) kept data there, in cases its game never takes. A hole is entry 0
++                // and gets no case, so taking it is a switch error, as it would crash a console.
++                constexpr uint32_t max_hole_words = 4;
++                bool resumes = false;
++                for (uint32_t ahead = 1; ahead <= max_hole_words && vram + ahead * 4 < end_address; ahead++) {
++                    uint32_t ahead_rom = rom_addr + ahead * 4;
++                    if (cur_jtbl.got_offset.has_value() || ahead_rom + sizeof(uint32_t) > context.rom.size()) {
++                        break;
++                    }
++                    if (in_func(byteswap(*reinterpret_cast<const uint32_t*>(&context.rom[ahead_rom])))) {
++                        resumes = true;
++                        break;
++                    }
++                }
++                if (!resumes) {
++                    // If it's not then this is the end of the jump table
++                    break;
++                }
++                cur_jtbl.entries.push_back(0);
++                vram += 4;
++                continue;
+             }
+             cur_jtbl.entries.push_back(jtbl_word);
+             vram += 4;
+diff --git a/src/recompilation.cpp b/src/recompilation.cpp
+index b00d143..022200a 100644
+--- a/src/recompilation.cpp
++++ b/src/recompilation.cpp
+@@ -547,6 +547,9 @@ bool process_instruction(GeneratorType& generator, const N64Recomp::Context& con
+                 print_indent();
+                 generator.emit_switch(context, cur_jtbl, rs);
+                 for (size_t entry_index = 0; entry_index < cur_jtbl.entries.size(); entry_index++) {
++                    if (cur_jtbl.entries[entry_index] == 0) {
++                        continue; // a hole: see analysis.cpp
++                    }
+                     print_indent();
+                     print_indent();
+                     generator.emit_case(entry_index, fmt::format("L_{:08X}", cur_jtbl.entries[entry_index]));
+@@ -818,7 +821,9 @@ bool recompile_function_impl(GeneratorType& generator, const N64Recomp::Context&
+         for (const auto& jtbl : stats.jump_tables) {
+             jtbl_lw_instructions.insert(jtbl.lw_vram);
+             for (uint32_t jtbl_entry : jtbl.entries) {
+-                branch_labels.insert(jtbl_entry);
++                if (jtbl_entry != 0) {
++                    branch_labels.insert(jtbl_entry);
++                }
+             }
+         }
+ 

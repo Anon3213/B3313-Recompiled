@@ -1,0 +1,76 @@
+diff --git a/recompinput/src/profiles.cpp b/recompinput/src/profiles.cpp
+index 24d499f..2269078 100644
+--- a/recompinput/src/profiles.cpp
++++ b/recompinput/src/profiles.cpp
+@@ -1,7 +1,10 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <iomanip>
++#include <chrono>
++#include <cstdlib>
+ #include <string>
++#include <vector>
+ #include "recompinput/profiles.h"
+ #include "./json.h"
+ #include "xxHash/xxh3.h"
+@@ -457,10 +460,60 @@ namespace recompinput {
+ #endif
+     }
+ 
++    // A controller played from a file for testing with nobody at the keyboard: RECOMP_INPUT_SCRIPT
++    // names a file of lines "<seconds> <buttons, hex> <stick x> <stick y>", each holding from that
++    // many seconds after the game first reads player 1 until the next line.
++    struct ScriptedInput {
++        double seconds;
++        uint16_t buttons;
++        float x;
++        float y;
++    };
++
++    static const std::vector<ScriptedInput>& input_script() {
++        static const std::vector<ScriptedInput> script = [] {
++            std::vector<ScriptedInput> lines;
++            const char* path = std::getenv("RECOMP_INPUT_SCRIPT");
++            if (path == nullptr) {
++                return lines;
++            }
++            std::ifstream file{path};
++            ScriptedInput line{};
++            while (file >> line.seconds >> std::hex >> line.buttons >> std::dec >> line.x >> line.y) {
++                lines.push_back(line);
++            }
++            return lines;
++        }();
++        return script;
++    }
++
++    static void add_scripted_input(uint16_t* buttons, float* x, float* y) {
++        const std::vector<ScriptedInput>& script = input_script();
++        if (script.empty()) {
++            return;
++        }
++        static const auto start = std::chrono::steady_clock::now();
++        double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
++        const ScriptedInput* held = nullptr;
++        for (const ScriptedInput& line : script) {
++            if (line.seconds <= now) {
++                held = &line;
++            }
++        }
++        if (held != nullptr) {
++            *buttons |= held->buttons;
++            *x += held->x;
++            *y += held->y;
++        }
++    }
++
+     bool profiles::get_n64_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
+         uint16_t cur_buttons = 0;
+         float cur_x = 0.0f;
+         float cur_y = 0.0f;
++        if (player_index == 0) {
++            add_scripted_input(&cur_buttons, &cur_x, &cur_y);
++        }
+         if (!recompinput::game_input_disabled()) {
+             auto check_buttons = [&](int profile_index) {
+                 if (profile_index < 0) {

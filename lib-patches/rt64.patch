@@ -1,0 +1,128 @@
+diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
+index ec0ee19..d9702e5 100644
+--- a/src/hle/rt64_game_frame.cpp
++++ b/src/hle/rt64_game_frame.cpp
+@@ -3,6 +3,7 @@
+ //
+ 
+ #include <algorithm>
++#include <cstring>
+ 
+ #include "common/rt64_math.h"
+ 
+@@ -1157,6 +1158,64 @@ namespace RT64 {
+             matchRectScrolls(workloadQueue.workloads[drawnPair.first], workloadQueue.workloads[drawnPair.second], frameMap.workloads[drawnPair.first], tileInterpolationUsed);
+         }
+ #endif
++
++        // RT64_FRAME_STATS: every 150 frames, the share of the world transforms paired with one of the frame before
++        // (and so drawn between the frames), and how many of them were paired by the id a game tagged them with.
++        // RT64_FRAME_STATS=groups also lists the groups with transforms left unpaired, most first: each group's id
++        // (AUTO for RT64's guess, IGNORE for none) and its transforms a frame, all and paired.
++        static const char *frameStatsAsked = std::getenv("RT64_FRAME_STATS");
++        if (frameStatsAsked != nullptr) {
++            struct GroupStats {
++                uint64_t transforms = 0;
++                uint64_t mapped = 0;
++            };
++            static const bool groupsAsked = (strcmp(frameStatsAsked, "groups") == 0);
++            static uint64_t statsTransforms = 0, statsMapped = 0, statsTagged = 0, statsFrames = 0;
++            static std::unordered_map<uint32_t, GroupStats> statsGroups;
++            for (const std::pair<uint32_t, uint32_t> &drawnPair : drawnPairs) {
++                const Workload &workload = workloadQueue.workloads[drawnPair.first];
++                const GameFrameMap::WorkloadMap &workloadMap = frameMap.workloads[drawnPair.first];
++                for (uint32_t t = 0; t < workloadMap.transforms.size(); t++) {
++                    const TransformGroup &group = workload.drawData.transformGroups[workload.drawData.worldTransformGroups[t]];
++                    const bool mapped = workloadMap.transforms[t].mapped;
++                    statsTransforms++;
++                    if (mapped) {
++                        statsMapped++;
++                        statsTagged += (group.matrixId != G_EX_ID_AUTO) && (group.matrixId != G_EX_ID_IGNORE);
++                    }
++                    if (groupsAsked) {
++                        GroupStats &groupStats = statsGroups[group.matrixId];
++                        groupStats.transforms++;
++                        groupStats.mapped += mapped;
++                    }
++                }
++            }
++
++            if (++statsFrames == 150) {
++                printf("RT64: %.1f world transforms a frame, %.1f%% paired, %.1f%% by tag\n", double(statsTransforms) / statsFrames,
++                    statsTransforms ? 100.0 * statsMapped / statsTransforms : 0.0, statsTransforms ? 100.0 * statsTagged / statsTransforms : 0.0);
++                if (groupsAsked) {
++                    std::vector<std::pair<uint32_t, GroupStats>> unpaired;
++                    for (const auto &it : statsGroups) {
++                        if (it.second.mapped < it.second.transforms) {
++                            unpaired.emplace_back(it);
++                        }
++                    }
++                    std::sort(unpaired.begin(), unpaired.end(), [](const auto &a, const auto &b) {
++                        return (a.second.transforms - a.second.mapped) > (b.second.transforms - b.second.mapped);
++                    });
++                    for (size_t i = 0; i < unpaired.size() && i < 8; i++) {
++                        const uint32_t id = unpaired[i].first;
++                        const char *name = (id == G_EX_ID_AUTO) ? "AUTO" : (id == G_EX_ID_IGNORE) ? "IGNORE" : nullptr;
++                        printf("RT64:   group %08X%s%s: %.1f transforms a frame, %.1f paired\n", id, name ? " " : "", name ? name : "",
++                            double(unpaired[i].second.transforms) / statsFrames, double(unpaired[i].second.mapped) / statsFrames);
++                    }
++                    statsGroups.clear();
++                }
++                fflush(stdout);
++                statsTransforms = statsMapped = statsTagged = statsFrames = 0;
++            }
++        }
+     }
+ 
+     void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
+diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
+index 23d9cb7..0a84a64 100644
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -1667,13 +1667,14 @@ namespace RT64 {
+ 
+                 threadConfigurationValidate();
+ 
+-#           if defined(__EMSCRIPTEN__)
+-                // present-stats: every 5 s or so, how many game frames a second came and how many frames were drawn for them.
++                // present-stats (natively, RT64_FRAME_STATS in the environment): every 5 s or so, how many game frames a
++                // second came and how many frames were drawn for them.
+                 // A game slower than the rate it reports (viOriginalRate) is its own frames falling behind, on the CPU, where
+                 // presents short of the display's rate can be either: Rush 2049's race on a phone reported 30 and came at
+                 // 19-25, while RT64 drew 46 frames a second for them. The clock is read every 16th frame: on a phone each
+                 // read is a trip out of wasm that costs.
+-                if (ext.presentQueue->presentStats) {
++                static const bool frameStatsAsked = (std::getenv("RT64_FRAME_STATS") != nullptr);
++                if (ext.presentQueue->presentStats || frameStatsAsked) {
+                     if ((statsGameFrames == 0) && (statsFramesDrawn == 0)) {
+                         statsStart = Timer::current();
+                     }
+@@ -1687,10 +1688,10 @@ namespace RT64 {
+                                 lastWorkload.viOriginalRate, statsFramesDrawn / seconds);
+                             statsGameFrames = 0;
+                             statsFramesDrawn = 0;
++                            fflush(stdout);
+                         }
+                     }
+                 }
+-#           endif
+ 
+                 // The frame is the next one's frame before: the writer stops short of its first workload.
+                 if (!workload.paused) {
+diff --git a/src/hle/rt64_workload_queue.h b/src/hle/rt64_workload_queue.h
+index 0e8ed59..4921490 100644
+--- a/src/hle/rt64_workload_queue.h
++++ b/src/hle/rt64_workload_queue.h
+@@ -183,12 +183,10 @@ namespace RT64 {
+ #   if RT64_WGSL
+         DummyDepthTargets dummyDepthTargets;
+ #   endif
+-#   if defined(__EMSCRIPTEN__)
+         // present-stats: the game frames since statsStart, and the frames drawn for them (renderThreadLoop()).
+         uint32_t statsGameFrames = 0;
+         uint32_t statsFramesDrawn = 0;
+         Timestamp statsStart;
+-#   endif
+         std::unique_ptr<RenderQueryPool> queryPool;
+         FramebufferChangePool scratchFbChangePool;
+         ProfilingTimer rendererCPUProfiler = ProfilingTimer(120);

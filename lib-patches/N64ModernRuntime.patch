@@ -1,0 +1,27 @@
+diff --git a/librecomp/src/pi.cpp b/librecomp/src/pi.cpp
+index 71ee4d9..ec0d97f 100644
+--- a/librecomp/src/pi.cpp
++++ b/librecomp/src/pi.cpp
+@@ -1,5 +1,6 @@
+ #include <memory>
+ #include <fstream>
++#include <algorithm>
+ #include <array>
+ #include <cstring>
+ #include <string>
+@@ -67,7 +68,14 @@ void recomp::do_rom_read(uint8_t* rdram, gpr ram_address, uint32_t physical_addr
+     // TODO handle misaligned DMA
+     assert((physical_addr & 0x1) == 0 && "Only PI DMA from aligned ROM addresses is currently supported");
+     assert((ram_address & 0x7) == 0 && "Only PI DMA to aligned RDRAM addresses is currently supported");
+-    uint8_t* rom_addr = rom.data() + physical_addr - recomp::rom_base;
++    // A DMA past the ROM's end copies only what the ROM has, as ParallelN64 does: B3313 A2AE
++    // reads the last 64 KB of a 64 MB cartridge from its 48 MB one at boot.
++    size_t offset = physical_addr - recomp::rom_base;
++    if (offset >= rom.size()) {
++        return;
++    }
++    num_bytes = std::min(num_bytes, rom.size() - offset);
++    uint8_t* rom_addr = rom.data() + offset;
+     for (size_t i = 0; i < num_bytes; i++) {
+         MEM_B(i, ram_address) = *rom_addr;
+         rom_addr++;
