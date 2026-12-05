@@ -139,8 +139,8 @@ belong together. Edit `a2ae.toml`, never `a2ae-mp.toml`, which is written from i
 ### What else is here
 
 `tools/` also holds upstream's scripts (`recompile.sh`, `release.sh`, `build_web.sh` and others), which are for
-vanilla Super Mario 64 and are not kept up for this fork. The same goes for upstream's web build and its GitHub
-workflow.
+vanilla Super Mario 64 and are not kept up for this fork. The same goes for upstream's web build. Upstream's GitHub
+workflow, which builds vanilla's program, is left out, as nothing here builds that program any more.
 
 ## Fonts
 
