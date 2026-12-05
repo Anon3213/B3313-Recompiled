@@ -362,7 +362,7 @@ extern "C" double a2ae_wall_seconds() {
 }
 
 // One game a program: the plain build's or, built with A2AE_MULTIPLAYER, the multiplayer ROM's, whose code is
-// recompiled from that ROM (NOTES.md).
+// recompiled from that ROM.
 std::vector<recomp::GameEntry> supported_games = {
 #ifdef A2AE_MULTIPLAYER
     {

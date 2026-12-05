@@ -1,9 +1,9 @@
 // The libultra functions the game calls that N64Recomp leaves out and the runtime doesn't have, and two natives
 // sm64-recomp's patches called (by a dummy address in their syms.ld that N64Recomp turned into a call by name). This
-// program builds no patches (NOTES.md, "No patches"), so nothing calls those two (recomp_load_overlays, recomp_yield);
+// program builds no patches, so nothing calls those two (recomp_load_overlays, recomp_yield);
 // they are kept for a hook that may need them, and do no harm unused. The natives that only fed options of the patches
-// (widescreen's aspect ratios and screen border, Input Lag, Level of Detail, Draw Distance) are gone with those options
-// (NOTES.md, "Options left out").
+// (widescreen's aspect ratios and screen border, Input Lag, Level of Detail, Draw Distance) are gone with those
+// options.
 
 #include "recomp.h"
 #include "librecomp/addresses.hpp"

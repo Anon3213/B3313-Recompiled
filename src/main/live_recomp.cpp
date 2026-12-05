@@ -1,4 +1,4 @@
-// The load-time build (CMakeLists.txt's A2AE_LIVE, NOTES.md "Recompiling at load time"): the program carries none of
+// The load-time build (CMakeLists.txt's A2AE_LIVE): the program carries none of
 // the game's code. When the game starts, the code is recompiled from the player's ROM with N64Recomp's live recompiler
 // (LiveRecomp, sljit), from the same function list and configuration N64Recomp is given ahead of time (a2ae-mp.toml
 // and its syms file), and put where the ahead-of-time build's functions are: the runtime's section table, which

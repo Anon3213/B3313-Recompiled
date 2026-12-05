@@ -1,5 +1,5 @@
 // RSPRecomp's translation of the vanilla ROM's aspMain (RecompiledFuncs/aspMain_rsp.cpp, from aspMain.us.toml), built
-// into the checking program alone (CMake A2AE_RSP_CHECK; NOTES.md, "Running the audio microcode from the ROM"), as it
+// into the checking program alone (CMake A2AE_RSP_CHECK), as it
 // is but for its DMAs, which go through the same functions after being noted for the check (rsp_interpreter.cpp).
 
 #include "librecomp/rsp.hpp"

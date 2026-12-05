@@ -31,7 +31,7 @@ ignored = [
 
 # Troll Engine's code segments are at fixed addresses, so the runtime is told of every code
 # segment at boot rather than when the game's own DMA function (which Troll Engine rewrote)
-# brings each in. The last is the multiplayer ROM's code segment (a2ae-mp.toml, NOTES.md), just
+# brings each in. The last is the multiplayer ROM's code segment (a2ae-mp.toml), just
 # past A2AE's 48 MB; the plain ROM has no section there, and the call loads nothing.
 [[patches.hook]]
 func = "main_func"

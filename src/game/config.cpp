@@ -6,9 +6,9 @@
 // shade and title backdrop among it, stays 4:3 in the middle).
 //
 // Only options that work are offered. Those whose work was done by sm64-recomp's patches, which this program no longer
-// has (NOTES.md, "No patches"), are left out or hidden: Input Lag, Level of Detail, Draw Distance, HUD Placement,
-// Rumble Strength, Gyro Sensitivity and Mouse Sensitivity (NOTES.md, "Options left out", says what each did and what
-// bringing it back would take). Hi-res Font is src/game/hires_font.cpp, Original by default (the game's own pixel art).
+// has, are left out or hidden: Input Lag, Level of Detail, Draw Distance, HUD Placement, Rumble Strength, Gyro
+// Sensitivity and Mouse Sensitivity. Hi-res Font is src/game/hires_font.cpp, Original by default (the game's own pixel
+// art).
 
 #include <filesystem>
 
@@ -111,7 +111,7 @@ void sm64::init_config() {
 
     // Framerate starts at Original, the game's own 30 frames a second, where RecompFrontend's default is Display:
     // drawing frames between the game's needs the scene tagged for RT64's interpolation, which the game's own code
-    // does not do (NOTES.md, "No patches"), so between frames Mario's parts, the sky's wrap and snow may jump. A
+    // does not do, so between frames Mario's parts, the sky's wrap and snow may jump. A
     // player may still choose Display or Manual. RecompFrontend's default can only be set where it adds the option,
     // so it is set here instead, on a first start alone: with no graphics.json (nor its backup), loading saves the
     // defaults, and this saves Original over them, which applies it to the renderer (the tab's save callback).

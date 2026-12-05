@@ -150,15 +150,14 @@ endif()
 
 target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
 
-# A2AE_MULTIPLAYER builds for B3313 Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE (NOTES.md, "The
-# multiplayer build"): its code from RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
+# A2AE_MULTIPLAYER builds for B3313 Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE: its code from RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
 option(A2AE_MULTIPLAYER "Build for the multiplayer ROM (a2ae-mp.toml)" OFF)
-# A2AE_LIVE is the multiplayer build with none of the game's code in it (NOTES.md, "Recompiling at load time"): it
+# A2AE_LIVE is the multiplayer build with none of the game's code in it: it
 # recompiles the code from the player's ROM when the game starts (src/main/live_recomp.cpp), with N64Recomp's live
 # recompiler, from a2ae-mp.toml and its syms file, which the program reads from its working directory.
 option(A2AE_LIVE "Build the multiplayer ROM's program that recompiles its code at load time" OFF)
 # A2AE_LIVE runs the audio microcode from RDRAM, where the game loaded it from the ROM, with an interpreter of its own
-# (src/main/rsp_interpreter.cpp; NOTES.md, "Running the audio microcode from the ROM"), so RSPRecomp's translation of it
+# (src/main/rsp_interpreter.cpp), so RSPRecomp's translation of it
 # is not built in either. A2AE_RSP_CHECK builds it with that translation beside the interpreter, to compare the two:
 # run with A2AE_RSP_CHECK=1 in the environment, every audio task runs both ways and the first byte that differs is
 # reported. A test program only, never one to give out. Build it in a build directory of its own.

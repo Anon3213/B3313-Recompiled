@@ -1,5 +1,4 @@
-// The RSP's audio microcode, run from RDRAM, where the game loaded it from the player's ROM (NOTES.md, "Running the
-// audio microcode from the ROM"), in place of RSPRecomp's translation of the vanilla ROM's aspMain compiled into the
+// The RSP's audio microcode, run from RDRAM, where the game loaded it from the player's ROM, in place of RSPRecomp's translation of the vanilla ROM's aspMain compiled into the
 // program. It is an interpreter of this project's own: each instruction is decoded by hand when the microcode is
 // loaded and does what RSPRecomp's output does for it (N64Recomp's RSPRecomp/src/rsp_recomp.cpp: the same scalar
 // arithmetic, DMEM access, DMA and SP registers, delay slots and end of a task), and the vector unit is librecomp's own
