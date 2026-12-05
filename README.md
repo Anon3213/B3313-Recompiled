@@ -1,158 +1,173 @@
-# Super Mario 64: Recompiled
+# B3313 Recompiled
 
-> **Made with AI.** Almost all of the code, documentation and tests in this repo were written by AI agents
-> (Claude), directed and play-tested by a person. None of it is offered to the upstream projects it builds on, which
-> don't take AI-written code.
+> **Made with AI.** This fork's changes, its code, scripts and documents, were written by AI agents (Claude),
+> directed and play-tested by a person, as was the upstream project it starts from. None of it is offered to the
+> projects it builds on, several of which don't take AI-written code.
 
-A native PC port of the N64 *Super Mario 64* (USA), made by static recompilation
-([N64Recomp](https://github.com/N64Recomp/N64Recomp) + [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime) +
-[RT64](https://github.com/rt64/rt64), with [RecompFrontend](https://github.com/N64Recomp/RecompFrontend)'s launcher
-and menus): the game's own MIPS code translated to C and run natively, with RT64 drawing it. The symbols come from the
-[n64decomp/sm64](https://github.com/n64decomp/sm64) decompilation. It is not an emulator.
+An optional way to play the A2AE version of [B3313 Extended Multiplayer](https://github.com/Anon3213/B3313-Extended-Multiplayer)
+as a native Windows program instead of in an emulator. The emulator stays the main way to play; this is an
+alternative for whoever wants it.
 
-The repo holds no ROM, no asset from the game and no data extracted from it: you supply your own ROM, and nothing in
-git or CI is made from one except the symbol names and addresses in `syms/`.
+The program holds none of the game. When it starts it reads the game's machine code out of your own multiplayer ROM
+and recompiles it to native code in memory, with [N64Recomp](https://github.com/N64Recomp/N64Recomp)'s live
+recompiler, then runs it on [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime) with
+[RT64](https://github.com/rt64/rt64) drawing it. This takes about half a second. The game's audio microcode is
+likewise run from the copy the game loads from your ROM.
 
-**Status:** the desktop build plays: sound (the audio microcode recompiled), saves (EEPROM, kept across restarts) and
-keyboard and gamepad input, drawn at the display's rate (the game runs at 30 and RT64 interpolates the frames between,
-with nothing smeared at camera cuts, warps or spawns). Bob-omb Battlefield has been played from the file select
-through King Bob-omb's star and back to the castle. It also builds into a web page (Chrome and Firefox, through WebGPU)
-that plays the same.
+It is a fork of [n64hub/super-mario-64-recomp](https://github.com/n64hub/super-mario-64-recomp), a recompilation of
+vanilla Super Mario 64, pointed at B3313 A2AE. Upstream's README is kept as
+[`docs/UPSTREAM-README.md`](docs/UPSTREAM-README.md).
 
-**The web page plays at [n64hub.com/super-mario-64](https://n64hub.com/super-mario-64/)**,
-from your own ROM through its Load ROM ([docs/web.md](docs/web.md)).
+## What it needs from you
 
-## Modern enhancements
+This repository holds no Nintendo code or assets, no ROM and nothing extracted from one. To play you need:
 
-Every one of these is an option on the settings menu's Graphics tab (rumble's is on its General tab), and every option
-has an Original value that runs the game as it shipped.
+- your own **Super Mario 64 (USA)** ROM;
+- the **B3313 patch** for *Unabandoned A2 Anniversary Edition* (from romhacking.com);
+- **B3313 Extended Multiplayer**'s panel, which builds the multiplayer ROM from those two.
 
-- **High resolution**: renders at the window's size, up to 4K and beyond, instead of 320×240, with 2× MSAA. The 3D,
-  the fades and the wipes are sharp at any size.
-- **Hi-res text**, off by default (Hi-res Font On turns it on): the HUD's numbers and icons, the power meter, and the
-  letters of the dialogs, the pause screen, the act select and the file select are drawn smooth at any size instead of
-  as the game's own pixel art, where at 4K each texel is a block of about 9×9 pixels. Nothing is shipped for it: the
-  game upscales each of these textures four times from your ROM (with xBRZ, a pixel-art scaler) the first time it draws
-  it, and keeps the result in a `hires_font` folder beside its settings, so a new letter shows as the original for one
-  frame, once.
-- **Smooth motion at the display's rate**: RT64 interpolates between the game's frames up to the monitor's refresh
-  rate, 60 on a 60 Hz screen and more on a faster one, or at a rate set by hand. The game logic stays at 30, as on the
-  console: Mario, the camera and every object move 30 times a second, and only what is drawn between is new.
-- **Lower input lag**: the game shows each frame at the first screen refresh after it has drawn it, instead of a frame
-  later, so what you press shows on screen one frame (33 ms) sooner.
-- **Widescreen**: the view widens to the window's aspect ratio (the same height of the world, more of it at the
-  sides), and the game keeps up at the sides: objects there are drawn instead of culled as off screen, the sky has
-  enough columns, the HUD's lives, stars, timer and camera icon move out to the window's edges, the fades, the pause
-  screen's shade and the cannon's black cover the whole window, the star and circle wipes start and end beyond its
-  corners, and the title screen's tiled backdrop reaches its edges. The black lines the game keeps at the top and the
-  bottom of the screen (8 of its 240, hidden on a television by its overscan) are gone, so the picture fills the
-  window from top to bottom; Original keeps them. The dialogs, the menus and the coin counter stay
-  centred, as the game centres them. The file select keeps its 4:3 box.
-- **Model detail**: models keep their detailed versions four times as far out. Mario switches to a plainer model at
-  600 and 1600 units while he moves, which at the camera's usual distance means the middle one: with this, it is the
-  full one.
-- **Draw distance**: objects are drawn four times as far from Mario as the game draws them. The game hides most
-  objects more than 4000 units from Mario, so across a course they appeared only as he came near: the bars in front of
-  the star behind Chain Chomp's gate show from Bob-omb Battlefield's start, 10,000 units away. Only what is drawn
-  changes: out there an object moves and acts as the game has it, its sounds stay the game's, and its animation plays
-  for the picture alone, so nothing an object does waits on being drawn. A ring, line or arrow of coins, which the game
-  makes only within 2000 units of Mario, is drawn as far out as a single coin, 16,000 units, without being made any
-  sooner. A group of Goombas, which the game also makes only near Mario, still appears where it did.
-- **No frame copies to RAM**: each frame stays on the GPU instead of also being drawn again at 320×240 and copied back
-  into the console's memory, which the game never reads.
-- **Rumble**: a gamepad rumbles as a Rumble Pak does in the Japanese *Shindou* edition, the later release that added
-  it (the USA release has no rumble at all): a ground pound, a long or triple jump's landing, a hit, a star, a coin
-  worth more than one, the cannon, a pipe, Bowser's throw, nearly drowning, the menus' choices and the rest, about 130
-  places, each with Shindou's own timing and strength. It is Shindou's rumble code, run beside the USA game's, at the
-  General tab's Rumble Strength; 0 turns it off. On the web page it rumbles through the browser's Gamepad API.
+The program plays exactly one ROM: the A2AE multiplayer ROM that Extended Multiplayer 0.5.2's panel builds, SHA-256
+`96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d`. It refuses any other ROM, and it refuses its
+configuration files (`a2ae-mp.toml` and `syms/a2ae-mp.syms.toml`) if they were made for another ROM. When the
+multiplayer ROM changes in a later version of Extended Multiplayer, those two files must be made again
+(["Making the configuration files"](#making-the-configuration-files)).
 
-Settings are saved as JSON in `%LOCALAPPDATA%\SuperMario64Recompiled\` (`~/.config/SuperMario64Recompiled/` on
-Linux), or in the working directory when it holds a `portable.txt`, so they can also be edited by hand while the game
-is closed. For the game exactly as it shipped, set every Original value:
+## Playing
 
-| Enhancement | Option | Key | Default | Original |
-|---|---|---|---|---|
-| Smooth motion | Framerate | `graphics.json` `rr_option` | `"Display"` (the monitor's refresh rate; `"Manual"` sets one) | `"Original"` (30 fps) |
-| Lower input lag | Input Lag | `graphics.json` `input_lag` | `"Reduced"` | `"Original"` |
-| Widescreen | Aspect Ratio | `graphics.json` `ar_option` | `"Expand"` (the window's) | `"Original"` (4:3) |
-| Widescreen HUD | HUD Placement | `graphics.json` `hr_option` | `"Clamp16x9"` (out to 16:9's edges; `"Expand"`: the window's) | `"Original"` (4:3's edges) |
-| Rendering resolution | Resolution | `graphics.json` `res_option` | `"Auto"` (the window's size) | `"Original"` (320×240) |
-| Hi-res text | Hi-res Font | `graphics.json` `hires_font` | `"Original"` (the game's pixel art; `"On"`: smooth) | `"Original"` |
-| Anti-aliasing | MS Anti-Aliasing | `graphics.json` `msaa_option` | `"MSAA2X"` | `"None"` |
-| Model detail | Level of Detail | `graphics.json` `level_of_detail` | `"High"` (4× the distances; `"Highest"`: always the most detailed) | `"Original"` |
-| Draw distance | Draw Distance | `graphics.json` `draw_distance` | `"High"` (4× the distances) | `"Original"` |
-| No frame copies to RAM | Copy Frames to RAM | `graphics.json` `copy_frames_to_ram` | `"Off"` (takes effect on the next start) | `"Original"` (every frame copied) |
-| Rumble | Rumble Strength | `general.json` `rumble_strength` | `25` (percent) | `0` (none) |
+From Extended Multiplayer's panel: on the **Play** page, choose the program under **Recompiled game**, and Join starts
+it with your multiplayer ROM. The command line's equivalent is `b3313-bridge play --recomp <program>`. Both are in
+Extended Multiplayer's releases after 0.5.2, not in 0.5.2 itself.
 
-Left out:
+On its own, from the folder that holds its `assets` folder and its two `.toml` files:
 
-- **60 fps game logic**, because it would change how the game plays. The game's movement, physics, timers and
-  animations are all counted in its 30 frames a second; running them at 60 is a port of every one of them, not an
-  option.
-- **Cheats.** None are built in; a code mod (Mods, below) can add them.
+```
+B3313LiveRecompiled.exe --rom "<the multiplayer ROM>"
+```
 
-Not options, because they don't change the game: the keyboard and gamepad layouts (Controls), which are RecompFrontend's
-defaults: WASD or the left stick for the stick, the arrows or the right stick for the C buttons.
+The panel keeps the ROM it builds in `%APPDATA%\B3313 Extended Multiplayer\game\B3313 Extended Multiplayer.z64`.
+Started without `--rom`, the program opens its launcher, where **Load ROM** picks the ROM and **Start Game** starts it.
 
-## Mods
+Settings and saves are kept beside the program when a `portable.txt` is there, and otherwise in
+`%LOCALAPPDATA%\B3313Recompiled`.
 
-The Mods tab lists what is in the `mods` folder in the settings' folder (above), and turns each on or off. It takes
-two kinds:
+## Status and limits
 
-- **Texture packs** made for RT64 (`.rtz`, a zip holding an `rt64.json`): RT64 finds a texture by a hash of what the
-  game loads, so a pack made with RT64's texture tools for this ROM works. Packs for other kinds of renderer do not
-  load: the PC ports' (sm64ex, Render96, which replace the PNG files of their build by name) and GLideN64's or Rice's
-  (`.hts`, `.htc`, folders of PNGs named by their hashes).
-- **Code mods** (`.nrm`) built for this recomp with N64Recomp's mod tool against `syms/`, for the game ID `sm64`. A
-  mod made for another recomp (Zelda64Recomp's, BanjoRecomp's) is another game's and doesn't load.
-
-The web page takes no mods (docs/web.md).
-
-## Getting it
-
-Releases for Windows (a zip: unzip it and run `SuperMario64Recompiled.exe` from that folder) and Linux on x86-64 (a
-`.tar.gz`: extract it and run `SuperMario64Recompiled` in that folder) are on the
-[Releases page](https://github.com/n64hub/super-mario-64-recomp/releases), without the ROM: pick yours with Load ROM.
-The Linux build needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later), a Vulkan driver, and GTK 3 and FreeType,
-which desktop distributions have; it brings its own SDL2. Or build it as below.
+- **Only A2AE.** The other versions Extended Multiplayer plays (1.0.2 hotfix 3, with and without the Unabandoned
+  team's changes) are not supported.
+- **Windows only, x64.** Upstream builds for Linux too; this fork has not been built or tested there.
+- **Tested on one PC** (Windows 11):
+  - The load-time program went from the title screen through the file select into the castle grounds, and played a
+    scripted 114 seconds of running, jumping, punching and swimming with no crash, at the game's 30 frames a second.
+  - With Extended Multiplayer's bridge it joined a server on the same PC with three simulated players, drew the chat,
+    the minimap with their dots and its own player's outfit, and a bot's warp took it into a level. The other players'
+    characters with their name tags were seen drawn by the multiplayer program recompiled ahead of time, which runs
+    the same multiplayer code.
+  - A person played the plain A2AE program (the same runtime, with the code recompiled ahead of time, in a build of
+    before this fork dropped upstream's patches): sound, doors, a painting and a hole warp, and a star collected and
+    saved that was still counted after a restart.
+  - A fresh `git clone --recursive` of this repository built as described below and reached the title screen.
+- **Not tested:** a session with players who use the emulator (object and world sync between the two), typing the chat
+  in this program's window, other PCs and graphics cards, and long play.
+- **Motion:** the game runs at its own 30 frames a second, and the frame rate setting (Graphics) starts at Original,
+  which draws only those. Display or Manual has RT64 draw frames in between, but only the text boxes, menus and screen
+  transitions are tagged for that; elsewhere RT64 guesses which parts belong together, and some, such as Mario's
+  parts, the sky and snow, may jump between frames.
+- A bot cannot take a picture of this program (RT64 leaves no frame in the console's memory), and it cannot join a
+  server that keeps the save its players play (Extended Multiplayer's `progress = own`).
 
 ## Building
 
-You need Super Mario 64 (USA), SHA-1 `9bef1128717f958171a4afac3ed78ee2bb4e86ce`, as a big-endian `.z64`, at
-`roms/sm64.us.z64`. On Windows: LLVM's clang-cl, CMake 3.31 and Ninja, and a clang with a MIPS backend plus ld.lld
-for `patches/` (`tools/env.sh` sets the paths one machine uses; adjust it to yours). On Linux:
-`clang lld libsdl2-dev libgtk-3-dev libfreetype-dev`, CMake 3.31 and Ninja.
+You need, on 64-bit Windows (it was built on Windows 11):
 
-From the repo's root in a bash shell:
+- **Visual Studio 2022** or its Build Tools, with the C++ x64 tools and a Windows SDK ("Desktop development with C++");
+- **LLVM** (clang-cl), in `%ProgramFiles%\LLVM` or named by `LLVM_BIN`;
+- **CMake** and **Ninja** on `PATH` (Visual Studio's "C++ CMake tools for Windows" component brings both);
+- **Git for Windows**, whose bash runs the build script (in `%ProgramFiles%\Git` or named by `GIT_BASH`).
 
-```sh
-git -c core.longpaths=true submodule update --init --recursive   # paths past Windows' 260 characters
-bash tools/recompile.sh -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl   # the game's code as C
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-      -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl \
-      -DPATCHES_C_COMPILER=<MIPS clang> -DPATCHES_LD=<ld.lld>
-ninja -C build SuperMario64Recompiled
+It was built with Visual Studio 2022 Build Tools (MSVC 14.44), clang-cl 23.1.3, CMake 4.4.4 and Ninja 1.13.2; other
+versions were not tried.
+
+Clone it with its submodules, into a short folder, as some of their paths are long:
+
+```
+git -c core.longpaths=true clone --recursive <this repository's URL> C:\src\b3313-recomp
+cd C:\src\b3313-recomp
+tools\devenv.bat "tools/build_a2ae.sh live-release"
 ```
 
-With [ccache](https://ccache.dev) on `PATH` every compile goes through it, so a new build dir or another checkout
-of the same code compiles only what changed since the last build on that computer (CMakeLists.txt says how).
+`tools\devenv.bat` sets up Visual Studio's tools and clang-cl and runs the command in Git's bash. The program is
+`build-live-release\B3313LiveRecompiled.exe`, with `SDL2.dll`, `dxcompiler.dll` and `dxil.dll` beside it. Run it from
+the repository's folder, where `assets` and the two `.toml` files are. CMake's output is in
+`build-live-release\configure.log`.
 
-`tools/recompile.sh` builds N64Recomp from the submodule the first time, then translates the game. Run
-`build/SuperMario64Recompiled.exe` from the repo's root, pick the ROM with Load ROM, then Start Game.
+The first configure downloads SDL2's development release from its GitHub releases. To use one already on the disk,
+name it after the build: `tools/build_a2ae.sh live-release -DFETCHCONTENT_SOURCE_DIR_SDL2=<folder>`; any option there
+goes to CMake.
 
-The symbols in `syms/` are made from the decomp's own build of the game (`tools/build_decomp.sh`, which needs the ROM
-and Docker, then `tools/gen_syms.sh`). They only change when `lib/sm64` moves.
+The first configure also patches the submodules, so `git status` shows them modified afterwards; that is expected.
+Three sets of patches are applied, each only if it is not in already:
 
-A release is built by `tools/release.sh`: `windows` (Git Bash) and `linux` (Linux with Docker) build and pack its two
-archives into `out/` from the same commit of `main`, `boot windows` and `boot linux` boot each from a new folder, as a
-player first runs it, and `publish` publishes them as the GitHub release `v<version_string>` (`src/main/main.cpp`)
-with `releases/v<version>.md` as its notes (the script's header says more).
+1. N64Recomp-browser's own (`lib/N64Recomp-browser/patches`), as upstream does;
+2. `runtime-patches/`, as upstream does;
+3. `lib-patches/`, this fork's own changes to N64ModernRuntime, N64Recomp, RecompFrontend and RT64.
+   [`lib-patches/README.md`](lib-patches/README.md) says what each does and how to apply them by hand.
 
-The web page is built on Linux with Docker by `tools/build_web.sh`, through
-[N64Recomp-browser](https://github.com/n64hub/N64Recomp-browser) in `lib/N64Recomp-browser`:
-[docs/web.md](docs/web.md) says how, and how to serve and play it.
+`tools/build_a2ae.sh live` makes a development build with a console in `build-live\`. The other builds it names
+(`mp`, the plain build, `rspcheck`) need code recompiled ahead of time from a ROM by `tools/recomp_a2ae.sh` and are
+for development only: never publish recompiled code.
+
+`tools/pack_live.py` packs a built program and its complete source into two zips under `dist\`, refusing to run with
+uncommitted changes. It warns while the Chiaro fonts are in the pack (see ["Fonts"](#fonts)).
+
+### Making the configuration files
+
+`a2ae-mp.toml` and `syms/a2ae-mp.syms.toml` list where the game's functions are and how to recompile them. They hold
+addresses, names and settings, no code. `tools/recomp_a2ae.sh live` makes them from the multiplayer ROM, which is only
+needed when that ROM changes. It needs:
+
+- `B3313_MULTIPLAYER` naming a checkout of B3313 Extended Multiplayer in which the A2AE multiplayer ROM has been built
+  (`Bee/a2ae-multiplayer.z64` and `.sym`, and `TrollEngine/Multiplayer`'s objects; that project's `BUILDING.md` says
+  how);
+- vanilla Super Mario 64 (USA) at `roms/sm64.us.z64`;
+- [uv](https://docs.astral.sh/uv/), which runs the Python scripts.
+
+The script copies the multiplayer ROM to `roms/` (git ignores it), finds its functions starting from vanilla's
+(`tools/find_funcs.py`, using the decomp's symbols in `syms/sm64.us.syms.toml`) and writes both files, with the ROM's
+hashes in a `[rom]` table. The build takes the program's ROM from that table, so a program and its files always
+belong together. Edit `a2ae.toml`, never `a2ae-mp.toml`, which is written from it.
+
+### What else is here
+
+`tools/` also holds upstream's scripts (`recompile.sh`, `release.sh`, `build_web.sh` and others), which are for
+vanilla Super Mario 64 and are not kept up for this fork. The same goes for upstream's web build and its GitHub
+workflow.
+
+## Fonts
+
+The menus use upstream's fonts in `assets/`. Chiaro (`ChiaroNormal.otf`, `ChiaroBold.otf`) is Fontworks' typeface,
+all rights reserved; it is in this repository because it is in upstream's. This fork's release packs will not carry
+it until it is replaced: changing `FONTS` in `tools/pack_live.py`, the font names in `src/main/main.cpp` and the
+family in `assets/recomp.rcss` swaps it.
+
+## Credits
+
+Built on, through the submodules in `lib/`:
+
+- [N64Recomp](https://github.com/N64Recomp/N64Recomp), the recompiler and its live recompiler (inside
+  N64ModernRuntime);
+- [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime), the runtime;
+- [RT64](https://github.com/rt64/rt64), the renderer;
+- [RecompFrontend](https://github.com/N64Recomp/RecompFrontend), the launcher, menus and input;
+- [N64Recomp-browser](https://github.com/n64hub/N64Recomp-browser), whose patches upstream applies;
+- [n64decomp/sm64](https://github.com/n64decomp/sm64), the Super Mario 64 decompilation, whose symbols name
+  vanilla's functions;
+- xBRZ 1.9 by Zenju (`lib/xbrz`), which upscales the game's text for the Hi-res
+  Font option.
+
+B3313 is a ROM hack by its own team. This project is not affiliated with or endorsed by Nintendo, the B3313 team, or
+the authors of any of the projects above.
 
 ## License
 
-GPL-3.0 (`COPYING`), as the recompilations it follows. The decomp in `lib/sm64` is its own project, under CC0.
-`lib/xbrz` is xBRZ 1.9 by Zenju, GPL-3.0 with its own exception (`lib/xbrz/License.txt`).
+GPL-3.0 ([`COPYING`](COPYING)), as upstream. Each submodule keeps its own license; the decomp in `lib/sm64` is CC0,
+and `lib/xbrz` is GPL-3.0 with its author's exception (`lib/xbrz/License.txt`).
