@@ -109,6 +109,33 @@ ${error}")
     endif()
 endforeach()
 
+# And this fork's own edits after those: lib-patches/<project>.patch, a project's whole change beyond the patches above
+# (lib-patches/README.md; tools/capture_lib_edits.py writes them), N64Recomp's in the runtime's checkout of it. One that
+# comes out again is in already.
+file(GLOB A2AE_LIB_PATCHES ${CMAKE_SOURCE_DIR}/lib-patches/*.patch)
+list(SORT A2AE_LIB_PATCHES)
+foreach (patch IN LISTS A2AE_LIB_PATCHES)
+    get_filename_component(project ${patch} NAME_WE)
+    if (project STREQUAL "N64Recomp")
+        set(dir N64ModernRuntime/N64Recomp)
+    elseif (project STREQUAL "plume" OR project STREQUAL "hlslpp")
+        set(dir rt64/src/contrib/${project})
+    else()
+        set(dir ${project})
+    endif()
+    execute_process(COMMAND git apply --whitespace=nowarn --reverse --check ${patch}
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/lib/${dir} RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
+    if (NOT result EQUAL 0)
+        execute_process(COMMAND git apply --whitespace=nowarn ${patch}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/lib/${dir} RESULT_VARIABLE result ERROR_VARIABLE error)
+        if (NOT result EQUAL 0)
+            message(FATAL_ERROR "lib-patches/${project}.patch doesn't apply to lib/${dir}:
+${error}")
+        endif()
+        message(STATUS "Patched lib/${dir} with lib-patches/${project}.patch")
+    endif()
+endforeach()
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
 
 set(BUILD_SHARED_LIBS OFF)
