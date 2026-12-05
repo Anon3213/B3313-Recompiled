@@ -626,6 +626,20 @@ int main(int argc, char** argv) {
     recompui::programconfig::set_program_name(std::string{ sm64::program_name });
     recompui::programconfig::set_program_id(std::u8string{ sm64::program_id });
 
+#ifdef A2AE_LIVE
+    // The configuration must have been made for the ROM this program takes, which the runtime holds every ROM to, or
+    // the code would be recompiled wrong: checked before anything opens. Started with --rom, by another program that
+    // reads what it prints, it only prints; started by a player, it shows the message too.
+    if (std::string wrong = a2ae_live::check_configuration(A2AE_MP_ROM_HASH); !wrong.empty()) {
+        fprintf(stderr, "%s\n", wrong.c_str());
+        fflush(stderr);
+        if (rom_argument == 0) {
+            recompui::message_box(wrong.c_str());
+        }
+        return EXIT_FAILURE;
+    }
+#endif
+
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     reset_audio(48000);
 

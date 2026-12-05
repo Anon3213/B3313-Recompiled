@@ -128,3 +128,10 @@ func = "func_802DB18C"
 vram = 0x802DB1C8
 value = 0x03E00008
 # END returns through a copy of $ra
+
+# The ROM these functions are in: the load-time build refuses to run from a file made for
+# another (tools/recomp_a2ae.sh mp copies this table into a2ae-mp.toml).
+[rom]
+xxh3 = "373cf619502c0483"
+sha256 = "96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d"
+

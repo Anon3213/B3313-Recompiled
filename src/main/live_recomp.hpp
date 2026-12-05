@@ -3,9 +3,15 @@
 
 // The load-time build's recompiler (live_recomp.cpp, CMakeLists.txt's A2AE_LIVE).
 
+#include <cstdint>
+#include <string>
+
 #include "recomp.h"
 
 namespace a2ae_live {
+    // What is wrong with the configuration (a2ae-mp.toml) and its syms file for the ROM whose XXH3 is `rom_hash`,
+    // or nothing: each names the ROM it was made for, and one made for another ROM would recompile the wrong code.
+    std::string check_configuration(uint64_t rom_hash);
     // Registers the runtime's section table, empty until on_init fills it.
     void register_sections();
     // Recompiles the game's code from the ROM the player chose and fills the section table: the game entry's

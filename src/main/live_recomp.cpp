@@ -14,11 +14,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <regex>
 #include <set>
 #include <span>
@@ -41,6 +44,7 @@
 // N64Recomp's configuration reader (src/config.cpp, built into this program).
 #include "config.h"
 #include "fmt/format.h"
+#include <toml++/toml.hpp>
 
 #include "live_recomp.hpp"
 
@@ -514,9 +518,57 @@ namespace {
         }
         return nullptr;
     }
+
+    // The configuration: a2ae-mp.toml in the working directory, or the file A2AE_LIVE_CONFIG names.
+    std::string configuration_path() {
+        const char* named = getenv("A2AE_LIVE_CONFIG");
+        return named != nullptr ? named : "a2ae-mp.toml";
+    }
+
+    // The XXH3 of the ROM a file says it was made for: its [rom] table's xxh3, 16 hex digits (tools/find_funcs.py
+    // writes it into the syms file, tools/recomp_a2ae.sh mp copies it into a2ae-mp.toml). Nothing if it says none or
+    // cannot be read.
+    std::optional<uint64_t> made_for(const std::filesystem::path& path) {
+        try {
+            toml::table file = toml::parse_file(path.u8string());
+            std::optional<std::string> text = file["rom"]["xxh3"].value<std::string>();
+            uint64_t hash = 0;
+            if (!text.has_value() || text->size() != 16) {
+                return std::nullopt;
+            }
+            auto [end, error] = std::from_chars(text->data(), text->data() + text->size(), hash, 16);
+            if (error != std::errc{} || end != text->data() + text->size()) {
+                return std::nullopt;
+            }
+            return hash;
+        } catch (const toml::parse_error&) {
+            return std::nullopt;
+        }
+    }
 }
 
 namespace a2ae_live {
+    std::string check_configuration(uint64_t rom_hash) {
+        std::string path = configuration_path();
+        N64Recomp::Config config{ path.c_str() };
+        if (!config.good()) {
+            return "cannot read the configuration " + path + ", which it reads from the folder holding its assets";
+        }
+        for (std::filesystem::path file : { std::filesystem::path{ path }, config.symbols_file_path }) {
+            std::optional<uint64_t> hash = made_for(file);
+            file.make_preferred();
+            if (!hash.has_value()) {
+                return file.string() + " does not say which ROM it was made for: it is not this program's file, or older "
+                    "than it";
+            }
+            if (*hash != rom_hash) {
+                return fmt::format("{} was made for another ROM (XXH3 {:016x}) than this program (XXH3 {:016x}): the "
+                    "program and its .toml files must come from the same build", file.string(), *hash, rom_hash);
+            }
+        }
+        return {};
+    }
+
     // The section table starts empty: there is nothing to put in it before the ROM is read.
     void register_sections() {
         recomp::overlays::register_overlays(
@@ -529,10 +581,11 @@ namespace a2ae_live {
         auto start = clock::now();
         auto seconds = [](clock::time_point from) { return std::chrono::duration<double>(clock::now() - from).count(); };
 
-        const char* config_path = getenv("A2AE_LIVE_CONFIG");
-        N64Recomp::Config config{ config_path != nullptr ? config_path : "a2ae-mp.toml" };
+        // check_configuration, at the program's start, made sure that it is the ROM's.
+        std::string config_path = configuration_path();
+        N64Recomp::Config config{ config_path.c_str() };
         if (!config.good()) {
-            fail("cannot read the configuration a2ae-mp.toml");
+            fail("cannot read the configuration " + config_path);
         }
         std::span<const uint8_t> rom = recomp::get_rom();
         N64Recomp::Context context{};
