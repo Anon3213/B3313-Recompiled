@@ -14,7 +14,8 @@
 #
 # Run it with Visual Studio's x64 tools and LLVM's clang-cl on PATH (tools/devenv.bat sets them up). Configuring
 # applies N64Recomp-browser's patches, runtime-patches/ and lib-patches/ to the lib/ checkouts (CMakeLists.txt). The
-# configure step's output goes to <build folder>/configure.log.
+# configure step's output goes to <build folder>/configure.log. Options after the build's name go to CMake as they are,
+# such as -DFETCHCONTENT_SOURCE_DIR_SDL2=<folder> for an SDL2 source already on the disk instead of its download.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
@@ -27,8 +28,9 @@ case "${1:-}" in
     "") dir=build multiplayer=OFF ;;
     *) echo "build_a2ae.sh: no build named $1" >&2; exit 1 ;;
 esac
+shift $(($# > 0))
 args=(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DA2AE_MULTIPLAYER=$multiplayer -DA2AE_LIVE=$live
-    -DA2AE_RSP_CHECK=$check)
+    -DA2AE_RSP_CHECK=$check "$@")
 mkdir -p "$dir"
 log="$dir/configure.log"
 cmake -S . -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=$type "${args[@]}" > "$log" 2>&1 || { tail -30 "$log"; exit 1; }
