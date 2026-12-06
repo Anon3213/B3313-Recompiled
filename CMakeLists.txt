@@ -160,10 +160,11 @@ target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
 # A2AE_MULTIPLAYER builds for B3313 Extended Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE: its code from
 # RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
 option(A2AE_MULTIPLAYER "Build for the multiplayer ROM (a2ae-mp.toml)" OFF)
-# A2AE_LIVE is the multiplayer build with none of the game's code in it: it recompiles the code from the player's ROM
-# when the game starts (src/main/live_recomp.cpp), with N64Recomp's live recompiler, from a2ae-mp.toml and its syms
-# file, which the program reads from its working directory.
-option(A2AE_LIVE "Build the multiplayer ROM's program that recompiles its code at load time" OFF)
+# A2AE_LIVE is the multiplayer build with none of the game's code in it, which plays each version's multiplayer ROM: it
+# recompiles the code from the player's ROM when the game starts (src/main/live_recomp.cpp), with N64Recomp's live
+# recompiler, from the version's <version>-mp.toml and its syms file, which the program reads from its working
+# directory.
+option(A2AE_LIVE "Build the multiplayer ROMs' program that recompiles their code at load time" OFF)
 # A2AE_LIVE runs the audio microcode from RDRAM, where the game loaded it from the ROM, with an interpreter of its own
 # (src/main/rsp_interpreter.cpp), so RSPRecomp's translation of it is not built in either. A2AE_RSP_CHECK builds it with
 # that translation beside the interpreter, to compare the two: run with A2AE_RSP_CHECK=1 in the environment, every
@@ -224,6 +225,7 @@ add_executable(SuperMario64Recompiled)
 
 target_sources(SuperMario64Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/main/main.cpp
+    ${CMAKE_SOURCE_DIR}/src/main/games.cpp
     ${CMAKE_SOURCE_DIR}/src/main/register_overlays.cpp
     ${CMAKE_SOURCE_DIR}/src/game/config.cpp
     ${CMAKE_SOURCE_DIR}/src/game/recomp_api.cpp
@@ -233,16 +235,26 @@ target_sources(SuperMario64Recompiled PRIVATE
 )
 if (A2AE_MULTIPLAYER)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MULTIPLAYER)
-    # The multiplayer ROM's XXH3, the program's one game, from a2ae-mp.toml's [rom] table, which tools/recomp_a2ae.sh mp
-    # writes from the ROM along with the code recompiled from it; the load-time build refuses .toml files of another.
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml)
-    file(STRINGS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml A2AE_MP_XXH3 REGEX "^xxh3 = \"[0-9a-f]+\"$")
-    string(REGEX REPLACE "^xxh3 = \"([0-9a-f]+)\"$" "\\1" A2AE_MP_XXH3 "${A2AE_MP_XXH3}")
-    string(LENGTH "${A2AE_MP_XXH3}" A2AE_MP_XXH3_LENGTH)
-    if (NOT A2AE_MP_XXH3_LENGTH EQUAL 16)
-        message(FATAL_ERROR "a2ae-mp.toml has no [rom] table with one xxh3 (tools/recomp_a2ae.sh mp writes it)")
+    # A version's multiplayer ROM's XXH3, from <version>-mp.toml's [rom] table, which tools/recomp_a2ae.sh writes from
+    # the ROM, as <VERSION>_MP_ROM_HASH (src/main/games.cpp); the load-time build refuses .toml files of another ROM.
+    function(define_rom_hash version)
+        set(config ${CMAKE_SOURCE_DIR}/${version}-mp.toml)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${config})
+        file(STRINGS ${config} xxh3 REGEX "^xxh3 = \"[0-9a-f]+\"$")
+        string(REGEX REPLACE "^xxh3 = \"([0-9a-f]+)\"$" "\\1" xxh3 "${xxh3}")
+        string(LENGTH "${xxh3}" xxh3_length)
+        if (NOT xxh3_length EQUAL 16)
+            message(FATAL_ERROR "${version}-mp.toml has no [rom] table with one xxh3 (tools/recomp_a2ae.sh writes it)")
+        endif()
+        string(TOUPPER ${version} name)
+        target_compile_definitions(SuperMario64Recompiled PRIVATE ${name}_MP_ROM_HASH=0x${xxh3}ULL)
+    endfunction()
+    # The ahead-of-time program plays A2AE alone, whose code it is built with; the load-time one every version.
+    define_rom_hash(a2ae)
+    if (A2AE_LIVE)
+        define_rom_hash(v102h3)
+        define_rom_hash(v102h3ua)
     endif()
-    target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MP_ROM_HASH=0x${A2AE_MP_XXH3}ULL)
     set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313MultiplayerRecompiled)
 endif()
 if (A2AE_LIVE)

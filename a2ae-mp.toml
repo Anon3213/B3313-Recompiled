@@ -1,6 +1,4 @@
-# Written by tools/recomp_a2ae.sh mp from a2ae.toml, for the multiplayer ROM: edit that.
-# N64Recomp's configuration for B3313 A2AE (unshifted, SHA-1 781ea1eff362728d9a5bad361c3e050caeeff4c5): the
-# game's code read out of the ROM by the functions tools/find_funcs.py found.
+# Written by tools/recomp_a2ae.sh from a2ae.toml, for the multiplayer ROM of B3313 a2ae: edit that.
 [input]
 entrypoint = 0x80246000
 symbols_file_path = "syms/a2ae-mp.syms.toml"
@@ -12,7 +10,7 @@ use_absolute_symbols = true
 stubs = [
     # Troll Engine's clock read, by raw joybus commands the runtime does not have: empty, the
     # game takes the clock for absent (an hour of 80), as on a cartridge without one.
-    "func_8036EE90",
+    "troll_read_clock",
     "process_command_memory",
     "process_command_register",
     "__osSyncPutChars",
@@ -30,10 +28,11 @@ ignored = [
     "panic",
 ]
 
-# Troll Engine's code segments are at fixed addresses, so the runtime is told of every code
-# segment at boot rather than when the game's own DMA function (which Troll Engine rewrote)
-# brings each in. The last is the multiplayer ROM's code segment (a2ae-mp.toml), just
-# past A2AE's 48 MB; the plain ROM has no section there, and the call loads nothing.
+# Troll Engine's code segments are at fixed addresses, the same in each version, so the runtime is
+# told of every code segment at boot rather than when the game's own DMA function (which Troll
+# Engine rewrote) brings each in. The last is the multiplayer ROM's code segment, just past the
+# game's ROM, which tools/recomp_a2ae.sh puts where the version's .sym says; the plain ROM has no
+# section there, and the call loads nothing.
 [[patches.hook]]
 func = "main_func"
 text = "{ extern void load_overlays(unsigned int, int, unsigned int); load_overlays(0xF5580, (int)0x80378800, 0x13490); load_overlays(0x10C280, (int)0x80367460, 0x113A0); load_overlays(0x193440, (int)0x807EB000, 0x9000); load_overlays(0x21F4C0, (int)0x8016F000, 0x4A9E0); load_overlays(0x3D0DC0, (int)0x80560000, 0x10000); load_overlays(0x1200000, (int)0x80400000, 0x10000); load_overlays(0x7D7800, (int)0x807F7800, 0x8800); load_overlays(0x3000000, (int)0x807C56C0, 0x6940); }"
@@ -80,7 +79,7 @@ text = "{ extern void a2ae_frame_list_done(uint8_t*, recomp_context*); a2ae_fram
 # longest frame and the frames longer than 45 ms (a 30 fps game's frame is 33 ms), which
 # interpolation can't smooth: the picture stands still until the late frame comes. Each of
 # those is printed too, with how much of it the game's own work took (from select_gfx_pool's
-# call of func_807F1C00, the frame's start) and the level and area it was in; the rest is the
+# call of troll_frame_start) and the level and area it was in; the rest is the
 # wait for the frame before to be drawn.
 #
 # For tests, in the same hook: A2AE_START_LEVEL=<level> has the game start that level afresh 60
@@ -88,7 +87,7 @@ text = "{ extern void a2ae_frame_list_done(uint8_t*, recomp_context*); a2ae_fram
 # D_80339EE0 and sCurrPlayMode set to change level), so a test reaches a level with no route
 # walked to it.
 [[patches.hook]]
-func = "func_807F1C00"
+func = "troll_frame_start"
 text = "{ extern long clock(void); extern long a2ae_frame_start; a2ae_frame_start = clock(); } { extern char *getenv(const char *); extern int atoi(const char *); static int started, frames; if (!started) { const char *level = getenv(\"A2AE_START_LEVEL\"); if (level == NULL) started = 1; else if (MEM_H(0, (int32_t)0x8032DDF8) > 1 && ++frames > 60) { MEM_B(0, (int32_t)0x8033B248) = 0; MEM_H(0, (int32_t)0x8033B250) = atoi(level); MEM_H(0, (int32_t)0x8033B238) = 4; started = 1; } } }"
 
 [[patches.hook]]
@@ -130,7 +129,7 @@ value = 0x03E00008
 # END returns through a copy of $ra
 
 # The ROM these functions are in: the load-time build refuses to run from a file made for
-# another (tools/recomp_a2ae.sh mp copies this table into a2ae-mp.toml).
+# another (tools/recomp_a2ae.sh copies this table into <version>-mp.toml).
 [rom]
 xxh3 = "373cf619502c0483"
 sha256 = "96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d"

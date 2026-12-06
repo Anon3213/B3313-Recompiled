@@ -1,0 +1,6 @@
+# B3313 A2AE: what tools/find_funcs.py is told of its code beyond what it finds. One address a line, and the name to
+# give the function there, where the configuration's hooks and stubs name it.
+807F7800                    # Kaze's code: its first function, reached by no call or pointer the walk can read
+8056C95C                    # the crash screen's code, likewise
+807F1C00 troll_frame_start  # Troll Engine's start of each frame, called by select_gfx_pool
+8036EE90 troll_read_clock   # Troll Engine's clock read by raw joybus commands, called by updateRTC

@@ -60,7 +60,7 @@
 #include "SDL_syswm.h"
 #endif
 
-#include "icon_bytes.h"
+#include "games.hpp"
 #ifdef A2AE_LIVE
 #include "live_recomp.hpp"
 #endif
@@ -351,7 +351,7 @@ RspUcodeFunc* get_rsp_microcode(const OSTask* task) {
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 gpr get_entrypoint_address();
 
-// When the game began its frame (clock(), set by a hook on func_807F1C00 in a2ae.toml), so the hook on
+// When the game began its frame (clock(), set by a hook on troll_frame_start in a2ae.toml), so the hook on
 // display_and_vsync can tell a long frame's own work from its wait for the frame before to be drawn.
 extern "C" long a2ae_frame_start = 0;
 
@@ -361,47 +361,6 @@ extern "C" double a2ae_wall_seconds() {
     using namespace std::chrono;
     return duration<double>(system_clock::now().time_since_epoch()).count();
 }
-
-// One game a program: the plain build's or, built with A2AE_MULTIPLAYER, the multiplayer ROM's, whose code is
-// recompiled from that ROM.
-std::vector<recomp::GameEntry> supported_games = {
-#ifdef A2AE_MULTIPLAYER
-    {
-        // B3313 Multiplayer's a2ae-multiplayer.z64: A2AE with the multiplayer code. Its XXH3, A2AE_MP_ROM_HASH, is
-        // a2ae-mp.toml's (CMakeLists.txt), which tools/recomp_a2ae.sh mp writes along with the code recompiled from
-        // the ROM, so the two never differ. Its own game id keeps its stored ROM and its save apart from plain A2AE's.
-        .rom_hash = A2AE_MP_ROM_HASH,
-        .internal_name = "BUILD 3313",
-        .display_name = "B3313 A2AE Multiplayer",
-        .game_id = u8"b3313.a2ae.mp",
-        .mod_game_id = "b3313a2aemp",
-        .save_type = recomp::SaveType::Eep4k,
-        .thumbnail_bytes = std::span<const char>(icon_bytes),
-        .is_enabled = true,
-        .entrypoint_address = get_entrypoint_address(),
-        .entrypoint = recomp_entrypoint,
-#ifdef A2AE_LIVE
-        // The code is recompiled from the ROM here, before the game starts (live_recomp.cpp).
-        .on_init_callback = a2ae_live::on_init,
-#endif
-    },
-#else
-    {
-        // XXH3 of B3313 A2AE, unshifted (the multiplayer project's Bee/a2ae.z64), SHA-1
-        // 781ea1eff362728d9a5bad361c3e050caeeff4c5.
-        .rom_hash = 0x5b61275304d2ab88ULL,
-        .internal_name = "BUILD 3313",
-        .display_name = "B3313 A2AE",
-        .game_id = u8"b3313.a2ae",
-        .mod_game_id = "b3313a2ae",
-        .save_type = recomp::SaveType::Eep4k,
-        .thumbnail_bytes = std::span<const char>(icon_bytes),
-        .is_enabled = true,
-        .entrypoint_address = get_entrypoint_address(),
-        .entrypoint = recomp_entrypoint,
-    },
-#endif
-};
 
 // The game's threads (src/game/main.c) and libultra's managers.
 static std::string game_thread_name(const OSThread* t) {
@@ -452,26 +411,10 @@ static std::string game_thread_name(const OSThread* t) {
 // needs nobody at the window. Needs the ROM already stored, which --rom does first.
 static bool autoboot = false;
 
-// --rom <path>: store that ROM as this program's game (checked as the launcher checks one), then boot it as --boot
+// --rom <path>: store that ROM as the game it is (checked as the launcher checks one), then boot that game as --boot
 // does, so another program (the multiplayer panel) can start the game on a given ROM.
 static int rom_argument = 0;
-
-static const char* rom_error_text(recomp::RomValidationError error) {
-    switch (error) {
-        case recomp::RomValidationError::FailedToOpen:
-            return "the file could not be read";
-        case recomp::RomValidationError::NotARom:
-            return "the file is not an N64 ROM";
-        case recomp::RomValidationError::IncorrectRom:
-            return "the ROM is not this program's game";
-        case recomp::RomValidationError::NotYet:
-            return "the ROM's game is not supported yet";
-        case recomp::RomValidationError::IncorrectVersion:
-            return "the ROM is another version of this program's game (its hash differs)";
-        default:
-            return "the ROM could not be stored";
-    }
-}
+static std::u8string autoboot_game;
 
 // The command line's argument `index` as a path. On Windows argv is in the ANSI code page, which cannot hold every
 // path, so it is read again from the wide command line.
@@ -494,19 +437,16 @@ void on_launcher_update(recompui::LauncherMenu*) {
         return;
     }
     done = true;
-    std::u8string game_id = supported_games[0].game_id;
-    if (!recomp::is_rom_valid(game_id)) {
+    const std::u8string game_id = autoboot_game.empty() ? b3313_games::latest_stored() : autoboot_game;
+    if (game_id.empty()) {
         fprintf(stderr, "--boot: no valid stored ROM, staying in the launcher\n");
         return;
     }
-    recomp::start_game(game_id, "");
-    recompui::hide_all_contexts();
+    b3313_games::start(game_id);
 }
 
 void on_launcher_init(recompui::LauncherMenu* menu) {
-    const recomp::GameEntry& game = supported_games[0];
-    auto game_options_menu = menu->init_game_options_menu(game.game_id, game.mod_game_id, game.display_name, game.thumbnail_bytes);
-    game_options_menu->add_default_options();
+    b3313_games::add_launcher_options(menu);
 }
 
 void enable_texture_pack(recomp::mods::ModContext& context, const recomp::mods::ModHandle& mod) {
@@ -625,10 +565,10 @@ int main(int argc, char** argv) {
     recompui::programconfig::set_program_id(std::u8string{ sm64::program_id });
 
 #ifdef A2AE_LIVE
-    // The configuration must have been made for the ROM this program takes, which the runtime holds every ROM to, or
-    // the code would be recompiled wrong: checked before anything opens. Started with --rom, by another program that
+    // Each game's configuration must have been made for the ROM the runtime takes as that game, or its code would be
+    // recompiled wrong: checked before anything opens. Started with --rom, by another program that
     // reads what it prints, it only prints; started by a player, it shows the message too.
-    if (const std::string wrong = a2ae_live::check_configuration(A2AE_MP_ROM_HASH); !wrong.empty()) {
+    if (const std::string wrong = b3313_games::check_configurations(); !wrong.empty()) {
         fprintf(stderr, "%s\n", wrong.c_str());
         fflush(stderr);
         if (rom_argument == 0) {
@@ -658,13 +598,13 @@ int main(int argc, char** argv) {
     }
 
     if (rom_argument != 0) {
-        const recomp::RomValidationError error = recomp::select_rom(argument_path(rom_argument, argv[rom_argument]),
-            supported_games[0].game_id);
-        if (error != recomp::RomValidationError::Good) {
-            fprintf(stderr, "--rom %s: %s\n", argv[rom_argument], rom_error_text(error));
+        const b3313_games::Stored stored = b3313_games::store_rom(argument_path(rom_argument, argv[rom_argument]));
+        if (stored.error != recomp::RomValidationError::Good) {
+            fprintf(stderr, "--rom %s: %s\n", argv[rom_argument], b3313_games::rom_error_text(stored.error));
             return EXIT_FAILURE;
         }
         autoboot = true;
+        autoboot_game = stored.game_id;
     }
 
     recompui::register_ui_exports();

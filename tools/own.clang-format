@@ -1,8 +1,9 @@
-# clang-format's settings for this fork's own C++ (src/game/hooks.cpp, src/main/live_recomp.*, src/main/rsp_*), in the
-# style the code was written in: four spaces, namespaces indented, braces attached, 120 columns. It is kept here, not
-# as the root's .clang-format, so that no editor restyles upstream's files, which have no settings of their own and
-# keep upstream's style, this fork's lines in them included. Run as:
-#   clang-format -i --style=file:tools/own.clang-format src/game/hooks.cpp src/main/live_recomp.* src/main/rsp_*
+# clang-format's settings for this fork's own C++ (src/game/hooks.cpp, src/main/games.*, src/main/live_recomp.*,
+# src/main/rsp_*), in the style the code was written in: four spaces, namespaces indented, braces attached, 120
+# columns. It is kept here, not as the root's .clang-format, so that no editor restyles upstream's files, which have no
+# settings of their own and keep upstream's style, this fork's lines in them included. Run as:
+#   clang-format -i --style=file:tools/own.clang-format src/game/hooks.cpp src/main/games.* src/main/live_recomp.* \
+#       src/main/rsp_*
 BasedOnStyle: LLVM
 IndentWidth: 4
 ColumnLimit: 120

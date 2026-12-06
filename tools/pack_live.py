@@ -10,7 +10,7 @@ its files and the source all come from its commit.
 Writes, into the output folder (dist/ in this repository unless named), where <name> is
 B3313Recompiled-<version>-windows-x64 by version_string in src/main/main.cpp:
   <name>.zip         the program, its DLLs and the Visual C++ runtime's, assets, controller mappings, portable.txt,
-                     the two .toml files it recompiles the game by, COPYING, THIRD-PARTY-NOTICES.txt and
+                     the .toml files it recompiles each version's game by, COPYING, THIRD-PARTY-NOTICES.txt and
                      SHA256SUMS.txt of those
   <name>-source.zip  this repository at its commit (its build scripts in tools/ included), less the files taken from
                      the decomp it does not need (SOURCE_LEFT_OUT), the lib trees as the program was built from them
@@ -49,7 +49,13 @@ PROGRAM = "B3313LiveRecompiled.exe"
 # so the program runs on Vulkan without it, and on Direct3D 12 for a player who puts Microsoft's own beside it
 # (lib-patches/rt64.patch).
 BUILT_FILES = [PROGRAM, "SDL2.dll", "dxcompiler.dll"]
-REPO_FILES = ["recompcontrollerdb.txt", "a2ae-mp.toml", "syms/a2ae-mp.syms.toml", "COPYING"]
+# Each version's two .toml files, which the program recompiles that version's game by.
+VERSIONS = ["a2ae", "v102h3", "v102h3ua"]
+REPO_FILES = [
+    "recompcontrollerdb.txt",
+    *(name for version in VERSIONS for name in (f"{version}-mp.toml", f"syms/{version}-mp.syms.toml")),
+    "COPYING",
+]
 # The Visual C++ runtime's DLLs, from Visual Studio's redistributable folder, put beside the program: the program has
 # the runtime linked in (CMakeLists.txt), but the prebuilt dxcompiler.dll (and dxil.dll, if a player adds it) loads
 # these, so a player needs no redistributable installed. Visual Studio's license lets a program carry them so
@@ -421,12 +427,12 @@ they are installed by default), from a2ae-recomp/:
   ninja -C build-live-release SuperMario64Recompiled
 
 (tools/build_a2ae.sh live-release does the same; BUILDING.md says more). CMake downloads SDL2's development release
-as it configures. The program runs from a2ae-recomp/, where its assets/ and its two .toml files are.
+as it configures. The program runs from a2ae-recomp/, where its assets/ and its .toml files are.
 
-The two .toml files, a2ae-mp.toml and syms/a2ae-mp.syms.toml, are made from the multiplayer ROM by
-tools/recomp_a2ae.sh live (find_funcs.py), which also needs vanilla Super Mario 64's ROM and the decomp's symbols; they
-name the ROM they were made for, and the program refuses others. CMake takes the ROM the program plays from
-a2ae-mp.toml's [rom] table.
+Each version's two .toml files, <version>-mp.toml and syms/<version>-mp.syms.toml, are made from its multiplayer ROM
+by tools/recomp_a2ae.sh live <version> (find_funcs.py), which also needs vanilla Super Mario 64's ROM and the decomp's
+symbols; they name the ROM they were made for, and the program refuses others. CMake takes the ROMs the program plays
+from the <version>-mp.toml files' [rom] tables.
 
 The prebuilt libraries' source releases, as published:
 {sources}

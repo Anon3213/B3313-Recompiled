@@ -1,12 +1,12 @@
 // The load-time build (CMakeLists.txt's A2AE_LIVE): the program carries none of the game's code. When the game starts,
 // the code is recompiled from the player's ROM with N64Recomp's live recompiler (LiveRecomp, sljit), from the same
-// function list and configuration N64Recomp is given ahead of time (a2ae-mp.toml and its syms file), and put where the
-// ahead-of-time build's functions are: the runtime's section table, which load_overlays and every call by address go
-// through.
+// function list and configuration N64Recomp is given ahead of time (the version's <version>-mp.toml and its syms file),
+// and put where the ahead-of-time build's functions are: the runtime's section table, which load_overlays and every
+// call by address go through.
 //
-// What the ahead-of-time recompiler takes from a2ae-mp.toml is taken here too: the renames of libultra's functions to
+// What the ahead-of-time recompiler takes from the configuration is taken here too: the renames of libultra's functions to
 // the runtime's, the stubs, the ignored functions and the instruction patches. Its hooks are C text, which only the
-// ahead-of-time build can compile: main_func's (the code segments, read out of its text), func_807F1C00's and
+// ahead-of-time build can compile: main_func's (the code segments, read out of its text), troll_frame_start's and
 // display_and_vsync's (the frame times), and those that call src/game/hooks.cpp (wait_for_audio_frames's, the matrix
 // groups around render_menus_and_dialogs and render_screen_transition, and Hi-res Font's at create_gfx_task_structure's
 // return) are carried out here instead, a hook before a function's one return as a hook at its return; the others,
@@ -379,7 +379,7 @@ namespace {
         }
     }
 
-    // As the configuration's hooks on main_func, func_807F1C00 and display_and_vsync (a2ae.toml), whose words these
+    // As the configuration's hooks on main_func, troll_frame_start and display_and_vsync (a2ae.toml), whose words these
     // are, and its hooks that call src/game/hooks.cpp.
     void run_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         if (hook >= Traced) {
@@ -576,12 +576,6 @@ namespace {
         return nullptr;
     }
 
-    // The configuration: a2ae-mp.toml in the working directory, or the file A2AE_LIVE_CONFIG names.
-    std::string configuration_path() {
-        const char* named = getenv("A2AE_LIVE_CONFIG");
-        return named != nullptr ? named : "a2ae-mp.toml";
-    }
-
     // The configuration's hook on `hook`'s function that src/game/hooks.cpp carries out, if it is one.
     const NativeHook* native_hook_for(const N64Recomp::FunctionTextHook& hook) {
         const NativeHook* native = nullptr;
@@ -644,7 +638,7 @@ namespace {
             } else if (hook.func_name == "main_func" && hook.before_vram == 0) {
                 read_boot_segments(hook.text);
                 hooks.entry[index] = MainFunc;
-            } else if (hook.func_name == "func_807F1C00" && hook.before_vram == 0) {
+            } else if (hook.func_name == "troll_frame_start" && hook.before_vram == 0) {
                 hooks.entry[index] = FrameStart;
             } else if (hook.func_name == "display_and_vsync" && hook.before_vram == 0) {
                 hooks.entry[index] = FrameEnd;
@@ -763,7 +757,7 @@ namespace {
     }
 
     // The XXH3 of the ROM a file says it was made for: its [rom] table's xxh3, 16 hex digits (tools/find_funcs.py
-    // writes it into the syms file, tools/recomp_a2ae.sh mp copies it into a2ae-mp.toml). Nothing if it says none or
+    // writes it into the syms file, tools/recomp_a2ae.sh copies it into <version>-mp.toml). Nothing if it says none or
     // cannot be read.
     std::optional<uint64_t> made_for(const std::filesystem::path& path) {
         try {
@@ -785,11 +779,11 @@ namespace {
 } // namespace
 
 namespace a2ae_live {
-    std::string check_configuration(uint64_t rom_hash) {
-        const std::string path = configuration_path();
-        N64Recomp::Config config{ path.c_str() };
+    std::string check_configuration(const char* path, uint64_t rom_hash) {
+        N64Recomp::Config config{ path };
         if (!config.good()) {
-            return "cannot read the configuration " + path + ", which it reads from the folder holding its assets";
+            return std::string{ "cannot read the configuration " } + path +
+                   ", which it reads from the folder holding its assets";
         }
         for (std::filesystem::path file : { std::filesystem::path{ path }, config.symbols_file_path }) {
             std::optional<uint64_t> hash = made_for(file);
@@ -814,7 +808,7 @@ namespace a2ae_live {
             { .table = overlays_by_index, .len = 1 });
     }
 
-    void on_init(uint8_t* rdram, recomp_context*) {
+    void on_init(const char* config_path, uint8_t* rdram, recomp_context*) {
         using clock = std::chrono::steady_clock;
         const auto start = clock::now();
         const auto seconds = [](clock::time_point from) {
@@ -822,10 +816,9 @@ namespace a2ae_live {
         };
 
         // check_configuration, at the program's start, made sure that it is the ROM's.
-        const std::string config_path = configuration_path();
-        N64Recomp::Config config{ config_path.c_str() };
+        N64Recomp::Config config{ config_path };
         if (!config.good()) {
-            fail("cannot read the configuration " + config_path);
+            fail(std::string{ "cannot read the configuration " } + config_path);
         }
         const std::span<const uint8_t> rom = recomp::get_rom();
         N64Recomp::Context context{};

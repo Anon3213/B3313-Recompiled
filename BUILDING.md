@@ -29,7 +29,7 @@ tools\devenv.bat "tools/build_a2ae.sh live-release"
 `build-live-release\B3313LiveRecompiled.exe`, with `SDL2.dll`, `dxcompiler.dll` and `dxil.dll` beside it. CMake's
 output goes to `build-live-release\configure.log`.
 
-Run the program from the repository's folder, where its `assets` folder and its two `.toml` files are, for example:
+Run the program from the repository's folder, where its `assets` folder and its `.toml` files are, for example:
 
 ```
 build-live-release\B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"
@@ -58,7 +58,7 @@ A few things to know:
 | `live-release` | `build-live-release` | The program players get: optimized, no console window. |
 | `live` | `build-live` | The same with a console that shows its log, and debugging information. |
 | `rspcheck` | `build-rspcheck` | A test program that runs the game's sound program two ways and compares them. Run it with `A2AE_RSP_CHECK=1`. |
-| `mp` | `build-mp` | The game's code converted ahead of time and built in. |
+| `mp` | `build-mp` | A2AE's code converted ahead of time and built in. |
 | *(none)* | `build` | Plain A2AE, without multiplayer, converted ahead of time. |
 
 `rspcheck`, `mp` and the plain build need code converted ahead of time: the game's by `tools/recomp_a2ae.sh` (`mp`
@@ -68,33 +68,39 @@ them, or the converted code: it is the game's code.
 
 ## Making the configuration files
 
-The two files `a2ae-mp.toml` and `syms/a2ae-mp.syms.toml` tell the recompiler where the game's functions are and how to
-convert them. They are in the repository, so you only need to make them again when the multiplayer ROM changes, as it
-may in a new version of Extended Multiplayer. A program plays only the ROM its files were made for.
+Two files for each version of B3313, `<version>-mp.toml` and `syms/<version>-mp.syms.toml`, tell the recompiler where
+the game's functions are and how to convert them. The versions are `a2ae`, `v102h3` (1.0.2 hotfix 3) and `v102h3ua`
+(1.0.2 hotfix 3 with Unabandoned tweaks), as Extended Multiplayer names them. The files are in the repository, so you
+only need to make them again when a multiplayer ROM changes, as it may in a new version of Extended Multiplayer. A
+program plays only the ROMs its files were made for.
 
-To make them, run `tools/recomp_a2ae.sh live` with:
+To make a version's files, run `tools/recomp_a2ae.sh live <version>` with:
 
-- `B3313_MULTIPLAYER` set to a checkout of B3313 Extended Multiplayer in which the A2AE multiplayer ROM has been built
-  (`Bee/a2ae-multiplayer.z64` and its `.sym`, and `TrollEngine/Multiplayer`'s objects; that project's `BUILDING.md`
-  says how);
+- `B3313_MULTIPLAYER` set to a checkout of B3313 Extended Multiplayer in which that version's multiplayer ROM has been
+  built (`Bee/<version>-multiplayer.z64` and its `.sym`, and `TrollEngine/Multiplayer`'s objects; that project's
+  `BUILDING.md` says how);
 - vanilla Super Mario 64 (USA) at `roms/sm64.us.z64`;
 - [uv](https://docs.astral.sh/uv/), which runs the Python scripts.
 
 The script copies the multiplayer ROM into `roms/` (which git ignores) and finds its functions, starting from the ones
-the Super Mario 64 decompilation names (`tools/find_funcs.py`, with `syms/sm64.us.syms.toml`). Then it writes both
-files, with the ROM's hashes in a `[rom]` table. The build reads the program's ROM from that table, so a program and
-its files always belong together.
+the Super Mario 64 decompilation names (`tools/find_funcs.py`, with `syms/sm64.us.syms.toml`) and from what
+`tools/versions/<version>.txt` says of the version: a few functions the search can't reach, and the names of the two
+Troll Engine functions the configuration hooks, which lie at different addresses in each version. Then it writes both
+files, with the ROM's hashes in a `[rom]` table. The build reads the ROMs the program plays from those tables, so a
+program and its files always belong together.
 
-Edit `a2ae.toml`, never `a2ae-mp.toml`, which the script writes from it.
+Every version's `<version>-mp.toml` is written from `a2ae.toml`: edit that, never a `-mp` one. The three versions keep
+their code segments at the same places, and the game functions the configuration hooks are the same in each, so one
+file serves them all; only the multiplayer code's place in the ROM differs, which the script reads from the `.sym`.
 
 ## Checking the code
 
 This fork's own code is held to strict linters and formatters. Upstream's files keep upstream's style, including the
 lines this fork changed in them.
 
-- **C++** (`src/game/hooks.cpp`, `src/main/live_recomp.*`, `src/main/rsp_*`): LLVM's clang-format and clang-tidy, with
-  the settings in `tools/own.clang-format` and `tools/own.clang-tidy`. The first lines of each give the commands.
-  clang-tidy reads a build's `compile_commands.json`.
+- **C++** (`src/game/hooks.cpp`, `src/main/games.*`, `src/main/live_recomp.*`, `src/main/rsp_*`): LLVM's clang-format
+  and clang-tidy, with the settings in `tools/own.clang-format` and `tools/own.clang-tidy`. The first lines of each
+  give the commands. clang-tidy reads a build's `compile_commands.json`.
 - **Python** (the tools in `tools/`): `uvx ruff check` and `uvx ruff format --check` (`ruff.toml`), and pyright in
   strict mode (`pyrightconfig.json`):
   `uv run --no-project --with rabbitizer --with xxhash --with pyright pyright`.

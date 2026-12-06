@@ -9,14 +9,15 @@
 #include "recomp.h"
 
 namespace a2ae_live {
-    // What is wrong with the configuration (a2ae-mp.toml) and its syms file for the ROM whose XXH3 is `rom_hash`,
-    // or nothing: each names the ROM it was made for, and one made for another ROM would recompile the wrong code.
-    std::string check_configuration(uint64_t rom_hash);
+    // What is wrong with the configuration at `path` (a version's <version>-mp.toml) and its syms file for the ROM
+    // whose XXH3 is `rom_hash`, or nothing: each names the ROM it was made for, and one made for another ROM would
+    // recompile the wrong code.
+    std::string check_configuration(const char* path, uint64_t rom_hash);
     // Registers the runtime's section table, empty until on_init fills it.
     void register_sections();
-    // Recompiles the game's code from the ROM the player chose and fills the section table: the game entry's
-    // on_init_callback, which the runtime calls before the game starts.
-    void on_init(uint8_t* rdram, recomp_context* ctx);
+    // Recompiles the game's code from the ROM the player chose, by the configuration at `config_path`, and fills the
+    // section table: the work of the game entry's on_init_callback, which the runtime calls before the game starts.
+    void on_init(const char* config_path, uint8_t* rdram, recomp_context* ctx);
 } // namespace a2ae_live
 
 // Where the game's code starts, which main.cpp gives the runtime as the ahead-of-time build's generated code does.

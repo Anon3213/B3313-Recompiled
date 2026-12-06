@@ -1,8 +1,8 @@
-"""Find the functions in A2AE's code segments and write an N64Recomp symbols file.
+"""Find the functions in a B3313 ROM's code segments and write an N64Recomp symbols file.
 
 A walk from code known to be good, as a disassembler does it:
 
-- Vanilla functions whose bytes A2AE left alone keep the decomp's names and sizes.
+- Vanilla functions whose bytes B3313 left alone keep the decomp's names and sizes.
 - Every other start is a candidate: a vanilla start Troll Engine wrote over, the first
   address of each of Troll Engine's segments, code found after a function's end, and the
   targets of each live function's `jal`, and of its `j` and branches that leave it.
@@ -12,13 +12,13 @@ A walk from code known to be good, as a disassembler does it:
   (traps, invalid opcodes) is data and is dropped: Troll Engine keeps tables in the space a
   rewritten function left over.
 
-For the multiplayer ROM (B3313 Multiplayer's Bee/a2ae-multiplayer.z64), `--multiplayer <its
+For a multiplayer ROM (B3313 Extended Multiplayer's Bee/<version>-multiplayer.z64), `--multiplayer <its
 TrollEngine/Multiplayer folder> <the ROM's .sym>` adds the multiplayer code segment: each
 object's `.text`, placed where the .sym puts its global functions and checked against the ROM,
 is a segment of its own, so the data between objects is never walked; segment.asm's
 hand-written code is another.
 
-Usage: find_funcs.py <vanilla syms.toml> <vanilla.z64> <a2ae.z64> <out syms.toml> [extra starts file]
+Usage: find_funcs.py <vanilla syms.toml> <vanilla.z64> <b3313.z64> <out syms.toml> [tools/versions/<version>.txt]
     [--multiplayer <Multiplayer folder> <rom.sym>]
 """
 
@@ -58,8 +58,8 @@ class Segment:
         return int.from_bytes(rom[offset : offset + 4], "big")
 
 
-# A2AE's code: the game's three segments, Troll Engine's two (AI/ai segment.asm) and
-# B3313's crash screen (crashfix.asm).
+# B3313's code, at the same places in each version: the game's three segments, Troll Engine's two
+# (AI/ai segment.asm) and B3313's crash screen (crashfix.asm).
 SEGMENTS = [
     Segment(".main", 0x1000, 0x80246000, 0xF4580),
     Segment(".engine", 0xF5580, 0x80378800, 0x13490),
@@ -247,7 +247,7 @@ def targets_in(rom: bytes, seg: Segment, start: int, end: int) -> set[int]:
 
 
 def inside_kept(kept: dict[int, int], target: int) -> bool:
-    """Whether `target` lies inside, not at the start of, a function A2AE left alone."""
+    """Whether `target` lies inside, not at the start of, a function B3313 left alone."""
     return any(start < target < start + size for start, size in kept.items())
 
 
@@ -412,7 +412,7 @@ def multiplayer_segments(folder: Path, sym: Path, rom: bytes) -> dict[int, str]:
 def read_vanilla(
     vanilla_syms: dict[str, Any], vanilla: bytes, rom: bytes, names: dict[int, str], starts: dict[int, int]
 ) -> dict[int, int]:
-    """Take vanilla's functions as names and starts, and give the size of each A2AE left alone by its start.
+    """Take vanilla's functions as names and starts, and give the size of each B3313 left alone by its start.
 
     Sets each vanilla segment's text_end.
     """
@@ -452,14 +452,24 @@ def find_text_ends(rom: bytes, starts: dict[int, int]) -> None:
                 starts[seg.vram] = CALLED
 
 
+def read_extra(path: Path) -> list[tuple[int, str]]:
+    """A version's starts and names (tools/versions/): a hexadecimal address a line, maybe a name, and `#` comments."""
+    entries: list[tuple[int, str]] = []
+    for line in path.read_text().splitlines():
+        fields = line.partition("#")[0].split()
+        if fields:
+            entries.append((int(fields[0], 16), fields[1] if len(fields) > 1 else ""))
+    return entries
+
+
 def arguments() -> argparse.Namespace:
     """The command line's arguments."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("vanilla_syms", type=Path, help="the decomp's symbols for vanilla Super Mario 64")
     parser.add_argument("vanilla", type=Path, help="vanilla Super Mario 64 (USA)")
-    parser.add_argument("rom", type=Path, help="A2AE's ROM, unshifted")
+    parser.add_argument("rom", type=Path, help="the B3313 ROM, unshifted")
     parser.add_argument("out", type=Path, help="the symbols file to write")
-    parser.add_argument("extra", type=Path, nargs="?", help="more starts, one hexadecimal address each")
+    parser.add_argument("extra", type=Path, nargs="?", help="more starts and names (tools/versions/<version>.txt)")
     parser.add_argument("--multiplayer", type=Path, nargs=2, metavar=("FOLDER", "SYM"))
     return parser.parse_args()
 
@@ -481,8 +491,10 @@ def main() -> None:
     kept = read_vanilla(vanilla_syms, vanilla, rom, names, starts)
     find_text_ends(rom, starts)
     if args.extra:
-        for line in args.extra.read_text().split():
-            starts[int(line, 16)] = CALLED
+        for start, name in read_extra(args.extra):
+            starts[start] = CALLED
+            if name:
+                names[start] = name
 
     functions = walk(rom, kept, starts)
     # Functions reached only by pointer (behavior, geo and level script callbacks, the engine's
@@ -598,7 +610,7 @@ def rom_table(rom: bytes) -> list[str]:
     """
     return [
         "# The ROM these functions are in: the load-time build refuses to run from a file made for",
-        "# another (tools/recomp_a2ae.sh mp copies this table into a2ae-mp.toml).",
+        "# another (tools/recomp_a2ae.sh copies this table into <version>-mp.toml).",
         "[rom]",
         f'xxh3 = "{xxhash.xxh3_64_intdigest(rom):016x}"',
         f'sha256 = "{hashlib.sha256(rom).hexdigest()}"',
@@ -608,7 +620,7 @@ def rom_table(rom: bytes) -> list[str]:
 
 def write_syms(functions: dict[int, int], names: dict[int, str], rom: bytes, path: Path) -> None:
     """Write the symbols file: each segment and the functions found in it."""
-    lines = ["# A2AE's functions, from tools/find_funcs.py", *rom_table(rom)]
+    lines = ["# The ROM's functions, from tools/find_funcs.py", *rom_table(rom)]
     for seg in SEGMENTS:
         lines += [
             "[[section]]",

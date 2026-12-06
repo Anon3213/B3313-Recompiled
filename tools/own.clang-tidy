@@ -1,8 +1,8 @@
-# clang-tidy's checks for this fork's own C++ (src/game/hooks.cpp, src/main/live_recomp.*, src/main/rsp_*), kept here
-# rather than as the root's .clang-tidy so that upstream's files are not held to them. Run with a build's
-# compile_commands.json, the rspcheck build's for the code only it compiles:
+# clang-tidy's checks for this fork's own C++ (src/game/hooks.cpp, src/main/games.*, src/main/live_recomp.*,
+# src/main/rsp_*), kept here rather than as the root's .clang-tidy so that upstream's files are not held to them. Run
+# with a build's compile_commands.json, the rspcheck build's for the code only it compiles:
 #   clang-tidy --config-file=tools/own.clang-tidy -p build-live-release \
-#       src/game/hooks.cpp src/main/live_recomp.cpp src/main/rsp_interpreter.cpp
+#       src/game/hooks.cpp src/main/games.cpp src/main/live_recomp.cpp src/main/rsp_interpreter.cpp
 #   clang-tidy --config-file=tools/own.clang-tidy -p build-rspcheck \
 #       src/main/rsp_interpreter.cpp src/main/rsp_check_recompiled.cpp
 # Every group strict, less the checks that do not fit code working on the console's memory, each with its reason.
@@ -38,7 +38,8 @@ Checks: >
   -concurrency-mt-unsafe,
   -readability-named-parameter,
   -modernize-use-designated-initializers,
-  -cppcoreguidelines-avoid-do-while
+  -cppcoreguidelines-avoid-do-while,
+  -clang-analyzer-optin.core.EnumCastOutOfRange
 # Why each check left out does not fit:
 # - magic numbers, identifier length: the console's addresses, opcodes and fields are numbers, named where they are
 #   used (the rsp's rs, rt, vd...).
@@ -55,6 +56,8 @@ Checks: >
 # - named-parameter: an override that ignores a parameter leaves it unnamed.
 # - designated initializers: the tables read best a row at a time, positionally.
 # - do-while: RT64's gEX* command macros expand to do-while (rt64_extended_gbi.h).
+# - EnumCastOutOfRange: MSVC's <filesystem> ORs its flag enum's values together (xfilesystem_abi.h), which the check
+#   takes for a value out of range wherever a file's times or status are read.
 CheckOptions:
   - key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
     value: true

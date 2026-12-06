@@ -1,8 +1,8 @@
 # B3313 Recompiled
 
 B3313 Recompiled lets you play [B3313 Extended Multiplayer](https://github.com/Anon3213/B3313-Extended-Multiplayer)
-as a native Windows program instead of in an emulator. It plays the A2AE version of B3313, and you can join the same
-sessions as players who use the emulator.
+as a native Windows program instead of in an emulator. It plays all three versions of B3313 that Extended Multiplayer
+plays, and you can join the same sessions as players who use the emulator.
 
 It is optional. The emulator remains the main way to play Extended Multiplayer; this is an alternative for anyone who
 wants it.
@@ -17,18 +17,23 @@ The program contains none of the game. Each time you start the game, it reads th
 multiplayer ROM and turns it into native code for your PC, which takes about half a second. Then it runs that code
 and draws the game with a modern renderer.
 
-Because the program is made for one ROM, it plays exactly one: the A2AE multiplayer ROM that Extended Multiplayer's
-panel builds. It refuses any other.
+The program is made for particular ROMs: the multiplayer ROMs that Extended Multiplayer's panel builds, one for each
+version of B3313. It tells from the ROM which version it is, and refuses any other ROM.
 
 ## What you need
 
 - **64-bit Windows** with a graphics driver that supports Vulkan (every current driver does).
-- **B3313 Extended Multiplayer's panel**, set up with your own **Super Mario 64 (USA)** ROM and the **B3313 patch**
-  for *Unabandoned A2 Anniversary Edition*. The panel builds the multiplayer ROM from those two.
+- **B3313 Extended Multiplayer's panel**, set up with your own **Super Mario 64 (USA)** ROM and a **B3313 patch**.
+  The panel builds the multiplayer ROM from those two.
 
-The multiplayer ROM this release plays has the SHA-256
-`96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d`. It is the one Extended Multiplayer 0.5.2 builds,
-and later versions build the same ROM until their game patch changes.
+It plays these multiplayer ROMs, the ones Extended Multiplayer 0.5.2 builds. Later versions of Extended Multiplayer
+build the same ROMs until their game patches change.
+
+| Version of B3313 | The multiplayer ROM's SHA-256 |
+|---|---|
+| Unabandoned A2 Anniversary Edition (A2AE) | `96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d` |
+| 1.0.2 hotfix 3 | `2b88424f50afd9c199c66947bb5217fb0bb738a54786d8ff94e2f3a9fc5cab57` |
+| 1.0.2 hotfix 3 with Unabandoned tweaks | `78872e720f136b0188970d4017cd717afbbe78d6c76144c9f9762c50c66be5a1` |
 
 ## Getting it and playing
 
@@ -55,12 +60,15 @@ through the panel or the command-line bridge.
 1. Download `B3313Recompiled-0.1.0-windows-x64.zip` from the [releases page](https://github.com/Anon3213/B3313-Recompiled/releases)
    and unzip it.
 2. Run `B3313LiveRecompiled.exe` from its folder.
-3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it at
-   `%APPDATA%\B3313 Extended Multiplayer\game\B3313 Extended Multiplayer.z64`.
-4. Press **Start Game**. The program remembers the ROM, so next time you only need **Start Game**.
+3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
+   `%APPDATA%\B3313 Extended Multiplayer\game\`, as `B3313 Extended Multiplayer.z64` for A2AE and under the version's
+   name for the others.
+4. Press **Play** with the version's short name: **Play A2AE**, **Play 1.0.2** or **Play 1.0.2 Unabandoned**. The
+   program remembers the ROMs you load and offers the one you loaded last, so next time you only need that button. To
+   play another version, load its ROM again.
 
 You can skip the launcher with `B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"`, which checks the ROM
-and starts the game at once. `--window 1280x960` sets the size of the window it opens.
+and starts its version at once. `--window 1280x960` sets the size of the window it opens.
 
 ## Controls
 
@@ -98,8 +106,9 @@ Press Esc, or Back on a controller, to open the menu. Most settings are on the *
   window and full screen.
 
 **Where settings and saves are kept.** The release is portable: it comes with a `portable.txt`, so your settings,
-your save (`saves\b3313.a2ae.mp.bin`) and the ROM you loaded are kept in the program's own folder. Without that file
-they go to `%LOCALAPPDATA%\B3313Recompiled`.
+your saves and the ROMs you loaded are kept in the program's own folder. Without that file they go to
+`%LOCALAPPDATA%\B3313Recompiled`. Each version has a save of its own in the `saves` folder: `b3313.a2ae.mp.bin`,
+`b3313.v102h3.mp.bin` and `b3313.v102h3ua.mp.bin`.
 
 **Vulkan and Direct3D 12.** The program draws through Vulkan. It can use Direct3D 12 instead, but that needs
 Microsoft's `dxil.dll`, which this project isn't allowed to give out. If you want Direct3D 12, download a
@@ -115,38 +124,37 @@ from the old program's folder into the new one.
 
 ## Troubleshooting
 
-- **"This ROM is the correct game, but the wrong version."** You loaded a B3313 ROM that isn't the multiplayer ROM:
-  the plain B3313 ROM, another version of B3313, or a multiplayer ROM from a different Extended Multiplayer patch.
-  (The message's mention of "NTSC-U" comes from the project this one is based on and doesn't apply here.) Load the ROM
-  the panel builds.
-- **A message about `a2ae-mp.toml`.** The program reads its two `.toml` files from the folder it is started in. Start
-  it from its own folder, and don't mix files from different releases.
+- **"This ROM is not one this program plays."** You loaded a B3313 ROM that isn't one of the multiplayer ROMs it
+  plays: a plain B3313 ROM, or a multiplayer ROM from a different Extended Multiplayer patch. Load a ROM the panel
+  builds.
+- **A message about a `.toml` file.** The program reads its `.toml` files, two for each version, from the folder it is
+  started in. Start it from its own folder, and don't mix files from different releases.
 - **The panel says "Not with the recomp".** That server keeps its own save for its players, which the recompiled game
   can't play yet. Join that server with the emulator.
 - **The program shows nothing or closes at once.** It needs Vulkan, so make sure your graphics driver is up to date.
 
 ## Limits and what has been tested
 
-- **Only A2AE.** The other versions Extended Multiplayer plays (1.0.2 hotfix 3, with and without the Unabandoned
-  team's changes) aren't supported.
 - **Windows only, 64-bit.** The project this one is based on also builds for Linux; this fork hasn't been built or
   tested there.
 - **Bots:** a bot can't take a picture of this program's screen, and the panel's bot games always use the emulator.
 - **Tested on one PC** (Windows 11):
-  - The game went from the title screen through the file select into the castle grounds, and played a scripted two
-    minutes of running, jumping, punching and swimming without a crash, at a steady 30 frames a second.
-  - With Extended Multiplayer, it joined a server with three simulated players and showed the chat, the minimap with
-    their dots and its own player's outfit, and a bot's warp took it into a level.
+  - In each of the three versions, the game went from the title screen through the file select into the castle
+    grounds, and played a scripted two minutes of running, jumping, punching and swimming without a crash, at a steady
+    30 frames a second.
+  - With Extended Multiplayer, in A2AE, it joined a server with three simulated players and showed the chat, the minimap
+    with their dots and its own player's outfit, and a bot's warp took it into a level.
   - A person played a version of the program with the game's code converted ahead of time: sound, doors, a painting
     and a warp, and a star collected and saved that was still counted after a restart.
   - The release zip, unpacked on its own, played the same scripted route.
-- **Not tested yet:** a session together with emulator players (whether objects and the world stay in sync between
-  the two), typing in the chat from this program's window, other PCs and graphics cards, and long play sessions.
+- **Not tested yet:** a session in the 1.0.2 versions, a session together with emulator players (whether objects and the
+  world stay in sync between the two), typing in the chat from this program's window, other PCs and graphics cards, and
+  long play sessions.
 
 ## How it works, in more detail
 
 The program is a fork of [Super Mario 64: Recompiled](https://github.com/n64hub/super-mario-64-recomp), a native port
-of vanilla Super Mario 64, pointed at B3313 A2AE's multiplayer ROM. Upstream's README is kept as
+of vanilla Super Mario 64, pointed at B3313's multiplayer ROMs. Upstream's README is kept as
 [`docs/UPSTREAM-README.md`](docs/UPSTREAM-README.md).
 
 Upstream converts the game's code to C ahead of time and builds it into the program. This fork can't do that for a
@@ -156,9 +164,11 @@ release, since the result would be the game's code, so it converts the code when
 The game's sound program, which ran on the N64's audio chip, is run by an interpreter from the copy the game loads out
 of your ROM.
 
-The two files `a2ae-mp.toml` and `syms/a2ae-mp.syms.toml` tell the recompiler where the game's functions are and how to
-convert them. They hold addresses, names and settings, but no code. Both name the ROM they were made for, and so does
-the program, which refuses files made for any other.
+Two files for each version tell the recompiler where the game's functions are and how to convert them: for A2AE,
+`a2ae-mp.toml` and `syms/a2ae-mp.syms.toml`, and likewise `v102h3-mp.toml` and `v102h3ua-mp.toml` with theirs. They
+hold addresses, names and settings, but no code. Each names the ROM it was made for, and so does the program, which
+refuses files made for any other. The three versions keep their code in the same places, so most of what was learned
+about A2AE's code applies to the other two as well.
 
 [BUILDING.md](BUILDING.md) says how to build the program and make those files yourself.
 
