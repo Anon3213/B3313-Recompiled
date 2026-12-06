@@ -1834,6 +1834,7 @@ functions = [
     { name = "bhv_cannon_base_loop", vram = 0x802A9498, size = 0x60 },
     { name = "bhv_cannon_barrel_loop", vram = 0x802A94F8, size = 0x94 },
     { name = "common_anchor_mario_behavior", vram = 0x802A958C, size = 0x128 },
+    { name = "func_802A9590", vram = 0x802A9590, size = 0x124 },
     { name = "func_802A96C0", vram = 0x802A96C0, size = 0x48 },
     { name = "bhv_chuckya_anchor_mario_loop", vram = 0x802A9708, size = 0x34 },
     { name = "unknown_chuckya_function", vram = 0x802A973C, size = 0x188 },
@@ -3537,7 +3538,6 @@ functions = [
     { name = "audio_reset_session", vram = 0x80317948, size = 0x604 },
     { name = "func_80317950", vram = 0x80317950, size = 0x5FC },
     { name = "func_80317FFC", vram = 0x80317FFC, size = 0x38 },
-    { name = "func_80318034", vram = 0x80318034, size = 0x90 },
     { name = "audio_dma_copy_immediate", vram = 0x80318040, size = 0x84 },
     { name = "audio_dma_copy_async", vram = 0x803180C4, size = 0x6C },
     { name = "audio_dma_partial_copy_async", vram = 0x80318130, size = 0xBC },
@@ -5168,7 +5168,7 @@ functions = [
     { name = "func_807F11B4", vram = 0x807F11B4, size = 0x6C },
     { name = "func_807F1220", vram = 0x807F1220, size = 0xC },
     { name = "troll_frame_start", vram = 0x807F15B0, size = 0x38 },
-    { name = "func_807F15F4", vram = 0x807F15F4, size = 0x4C },
+    { name = "func_807F1600", vram = 0x807F1600, size = 0x40 },
     { name = "func_807F1640", vram = 0x807F1640, size = 0xD0 },
     { name = "func_807F1710", vram = 0x807F1710, size = 0x84 },
     { name = "func_807F1794", vram = 0x807F1794, size = 0x128 },
@@ -5208,6 +5208,7 @@ functions = [
     { name = "func_807F3178", vram = 0x807F3178, size = 0x90 },
     { name = "func_807F3208", vram = 0x807F3208, size = 0x48 },
     { name = "func_807F3254", vram = 0x807F3254, size = 0xDC },
+    { name = "func_807F3280", vram = 0x807F3280, size = 0xB0 },
     { name = "mp_setup", vram = 0x807F3400, size = 0xA0 },
 ]
 
@@ -5219,6 +5220,7 @@ size = 0x10000
 
 functions = [
     { name = "func_80560080", vram = 0x80560080, size = 0xAC },
+    { name = "func_80560090", vram = 0x80560090, size = 0x9C },
     { name = "func_8056012C", vram = 0x8056012C, size = 0xAC },
     { name = "func_805601D8", vram = 0x805601D8, size = 0xC8 },
     { name = "func_805602A0", vram = 0x805602A0, size = 0xB0 },
@@ -5296,9 +5298,44 @@ functions = [
     { name = "func_80403000", vram = 0x80403000, size = 0x4C4 },
     { name = "func_80403500", vram = 0x80403500, size = 0x148 },
     { name = "func_80403700", vram = 0x80403700, size = 0x70 },
+    { name = "func_80403918", vram = 0x80403918, size = 0x244 },
+    { name = "func_80403B5C", vram = 0x80403B5C, size = 0x2D4 },
+    { name = "func_80403E30", vram = 0x80403E30, size = 0x70 },
+    { name = "func_80403EA0", vram = 0x80403EA0, size = 0xAC },
+    { name = "func_80403F4C", vram = 0x80403F4C, size = 0x34 },
+    { name = "func_80403F80", vram = 0x80403F80, size = 0x34 },
     { name = "func_80404430", vram = 0x80404430, size = 0x38 },
     { name = "func_804046AC", vram = 0x804046AC, size = 0x110 },
     { name = "func_80404900", vram = 0x80404900, size = 0xB0 },
+    { name = "func_80405100", vram = 0x80405100, size = 0x2C },
+    { name = "func_80405108", vram = 0x80405108, size = 0x24 },
+    { name = "func_80405110", vram = 0x80405110, size = 0x1C },
+    { name = "func_80405118", vram = 0x80405118, size = 0x14 },
+    { name = "func_80405120", vram = 0x80405120, size = 0xC },
+    { name = "func_80405128", vram = 0x80405128, size = 0x4 },
+    { name = "func_80405200", vram = 0x80405200, size = 0x6C },
+    { name = "func_80405208", vram = 0x80405208, size = 0x64 },
+    { name = "func_80405210", vram = 0x80405210, size = 0x5C },
+    { name = "func_80405218", vram = 0x80405218, size = 0x54 },
+    { name = "func_80405220", vram = 0x80405220, size = 0x4C },
+    { name = "func_80405228", vram = 0x80405228, size = 0x44 },
+    { name = "func_80405230", vram = 0x80405230, size = 0x3C },
+    { name = "func_80405238", vram = 0x80405238, size = 0x34 },
+    { name = "func_80405240", vram = 0x80405240, size = 0x2C },
+    { name = "func_80405248", vram = 0x80405248, size = 0x24 },
+    { name = "func_80405250", vram = 0x80405250, size = 0x1C },
+    { name = "func_80405310", vram = 0x80405310, size = 0x4 },
+    { name = "func_80405318", vram = 0x80405318, size = 0x84 },
+    { name = "func_8040539C", vram = 0x8040539C, size = 0x5C },
+    { name = "func_804053F8", vram = 0x804053F8, size = 0x80 },
+    { name = "func_80405478", vram = 0x80405478, size = 0x1C },
+    { name = "func_80405494", vram = 0x80405494, size = 0x24 },
+    { name = "func_804054B8", vram = 0x804054B8, size = 0x40 },
+    { name = "func_804054F8", vram = 0x804054F8, size = 0x804 },
+    { name = "func_80405CFC", vram = 0x80405CFC, size = 0xD0 },
+    { name = "func_80405DCC", vram = 0x80405DCC, size = 0x50 },
+    { name = "func_80405E1C", vram = 0x80405E1C, size = 0x48 },
+    { name = "func_80405E64", vram = 0x80405E64, size = 0x70 },
     { name = "func_80406000", vram = 0x80406000, size = 0x40 },
     { name = "func_80406040", vram = 0x80406040, size = 0x40 },
     { name = "func_80406080", vram = 0x80406080, size = 0x34 },
@@ -5355,6 +5392,7 @@ functions = [
     { name = "func_80407A0C", vram = 0x80407A0C, size = 0x10C },
     { name = "func_80407B18", vram = 0x80407B18, size = 0x34 },
     { name = "func_80407B4C", vram = 0x80407B4C, size = 0x40 },
+    { name = "func_8040D28C", vram = 0x8040D28C, size = 0x0 },
 ]
 
 [[section]]
@@ -5369,6 +5407,39 @@ functions = [
     { name = "func_807F79C8", vram = 0x807F79C8, size = 0x70 },
     { name = "func_807F8180", vram = 0x807F8180, size = 0x6C },
     { name = "func_807F8200", vram = 0x807F8200, size = 0xE8 },
+]
+
+[[section]]
+name = ".rm2"
+rom = 0x007E0000
+vram = 0x80410000
+size = 0x1000
+
+functions = [
+    { name = "func_80410050", vram = 0x80410050, size = 0x4 },
+    { name = "func_804100B0", vram = 0x804100B0, size = 0x30 },
+    { name = "func_804100E0", vram = 0x804100E0, size = 0x158 },
+    { name = "func_80410238", vram = 0x80410238, size = 0x108 },
+    { name = "func_80410340", vram = 0x80410340, size = 0x10C },
+    { name = "func_8041044C", vram = 0x8041044C, size = 0x60 },
+    { name = "func_804104AC", vram = 0x804104AC, size = 0x78 },
+    { name = "func_80410524", vram = 0x80410524, size = 0x50 },
+    { name = "func_80410574", vram = 0x80410574, size = 0x4C },
+    { name = "func_804105C0", vram = 0x804105C0, size = 0x88 },
+    { name = "func_80410648", vram = 0x80410648, size = 0x100 },
+    { name = "func_80410748", vram = 0x80410748, size = 0x64 },
+    { name = "func_804107AC", vram = 0x804107AC, size = 0x138 },
+    { name = "func_804108E4", vram = 0x804108E4, size = 0x124 },
+]
+
+[[section]]
+name = ".level4"
+rom = 0x00871260
+vram = 0x80730370
+size = 0x74
+
+functions = [
+    { name = "func_80730370", vram = 0x80730370, size = 0x74 },
 ]
 
 [[section]]

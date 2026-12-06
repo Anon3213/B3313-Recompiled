@@ -75,10 +75,17 @@ SEGMENTS = [
     Segment(".rm", 0x1200000, 0x80400000, 0x10000, gaps=False),
     # Kaze's code (Objects/corrupt/kazeshit.asm): ROM 0x7D7800 to 0x7E0000 at 0x807F7800.
     Segment(".kaze", 0x7D7800, 0x807F7800, 0x8800, gaps=False),
+    # The block after Kaze's code, loaded past the custom code area: behavior scripts, then the functions they call.
+    Segment(".rm2", 0x7E0000, 0x80410000, 0x1000, gaps=False),
+    # One function in the data level 4 loads at 0x80720000 (ROM 0x860EF0), which a geo layout of that level calls.
+    Segment(".level4", 0x871260, 0x80730370, 0x74, gaps=False),
 ]
 # Where a data word may point to code: from the lowest code segment (.goddard) to the end of the
 # expansion pak's memory.
 CODE_ADDRESSES = range(0x8016F000, 0x80800000)
+# The words of the game's scripts that come before a function's address.
+BHV_CALL_NATIVE = 0x0C000000
+GEO_ASM = 0x18000000
 
 # The MIPS instructions' opcodes and fields decoded here, by the VR4300 manual's names.
 OP_SPECIAL, OP_REGIMM, OP_J, OP_JAL, OP_BEQ = 0x00, 0x01, 0x02, 0x03, 0x04
@@ -288,6 +295,8 @@ def walk_once(
         seg = segment_at(start)
         nxt = next((s for s in hard if s > start), None)
         limit = nxt if nxt is not None and segment_of(nxt) is seg else seg.text_end
+        if kind == MAYBE and start < limit and all(seg.word(rom, pc) == 0 for pc in range(start, limit, 4)):
+            continue  # zeros up to a function that is sure: a variable Troll Engine keeps before it
         end = start + kept[start] if kind == KEPT else function_end(rom, seg, start, limit)
         if kind != KEPT and end == limit and limit in starts and not ends_cleanly(rom, seg, end):
             # It runs on into the next function, as Troll Engine's code does where two
@@ -566,6 +575,11 @@ def pointers_in_data(rom: bytes, kept: dict[int, int], known: Functions, sure: s
     for offset, word in enumerate(words):
         if word not in CODE_ADDRESSES or in_code[offset * 4]:
             continue
+        if script_calls(words[offset - 1]) and named_by_script(rom, kept, word):
+            # A script names the function outright, so it starts there even inside what was taken for another:
+            # Troll Engine's variables lie before some, zeros that read as the function's first instructions.
+            sure.add(word)
+            continue
         if known.free(word):
             found.add(word)
             continue
@@ -581,6 +595,29 @@ def pointers_in_data(rom: bytes, kept: dict[int, int], known: Functions, sure: s
         if stops_before(rom, word):
             sure.add(word)
     return found
+
+
+def script_calls(command: int) -> bool:
+    """Whether `command` is the word of a script before the function it calls.
+
+    A behavior script's CALL_NATIVE is 0x0C000000, and a geo layout's GEO_ASM 0x18 with its parameter in the low
+    half; each is followed by the function's address.
+    """
+    return command == BHV_CALL_NATIVE or command & 0xFFFF0000 == GEO_ASM
+
+
+def named_by_script(rom: bytes, kept: dict[int, int], vram: int) -> bool:
+    """Whether a function may start at `vram`, which followed a script's call command in the ROM.
+
+    Level data holds the same two words by chance, so the code there must run to a return or a jump out, or be one
+    of B3313's stubs, a `b` to the function itself.
+    """
+    seg = segment_of(vram)
+    if vram % 4 or seg is None or inside_kept(kept, vram):
+        return False
+    if is_b(seg.word(rom, vram)):
+        return True
+    return plausible(rom, seg, vram, function_end(rom, seg, vram, seg.text_end))
 
 
 def addresses_made_in_code(rom: bytes, known: Functions) -> set[int]:

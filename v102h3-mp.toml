@@ -35,7 +35,7 @@ ignored = [
 # section there, and the call loads nothing.
 [[patches.hook]]
 func = "main_func"
-text = "{ extern void load_overlays(unsigned int, int, unsigned int); load_overlays(0xF5580, (int)0x80378800, 0x13490); load_overlays(0x10C280, (int)0x80367460, 0x113A0); load_overlays(0x188440, (int)0x807E0000, 0xB000); load_overlays(0x193440, (int)0x807EB000, 0x9000); load_overlays(0x21F4C0, (int)0x8016F000, 0x4A9E0); load_overlays(0x3D0DC0, (int)0x80560000, 0x10000); load_overlays(0x1200000, (int)0x80400000, 0x10000); load_overlays(0x7D7800, (int)0x807F7800, 0x8800); load_overlays(0x6000000, (int)0x807C56C0, 0x6940); }"
+text = "{ extern void load_overlays(unsigned int, int, unsigned int); load_overlays(0xF5580, (int)0x80378800, 0x13490); load_overlays(0x10C280, (int)0x80367460, 0x113A0); load_overlays(0x188440, (int)0x807E0000, 0xB000); load_overlays(0x193440, (int)0x807EB000, 0x9000); load_overlays(0x21F4C0, (int)0x8016F000, 0x4A9E0); load_overlays(0x3D0DC0, (int)0x80560000, 0x10000); load_overlays(0x1200000, (int)0x80400000, 0x10000); load_overlays(0x7D7800, (int)0x807F7800, 0x8800); load_overlays(0x7E0000, (int)0x80410000, 0x1000); load_overlays(0x871260, (int)0x80730370, 0x74); load_overlays(0x6000000, (int)0x807C56C0, 0x6940); }"
 
 # wait_for_audio_frames spins until the sound thread has made some audio frames, which under
 # ultramodern (one game thread at a time, none interrupted) would never end: the hook waits at its
