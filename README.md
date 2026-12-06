@@ -59,8 +59,9 @@ You can also run it without the panel, but then it plays by itself, with no mult
 through the panel or the command-line bridge.
 
 1. Download the newest `B3313Recompiled-<version>-windows-x64.zip` from the
-   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Release 0.1.0 plays A2AE alone,
-   and only the ROM Extended Multiplayer 0.5.2 builds.
+   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Release 0.2.0 plays all three
+   versions, each only as the ROM Extended Multiplayer 0.6.0 builds. Release 0.1.0 plays A2AE alone, and only the ROM
+   Extended Multiplayer 0.5.2 builds.
 2. Run `B3313LiveRecompiled.exe` from its folder.
 3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
    `%APPDATA%\B3313 Extended Multiplayer\game\`, as `B3313 Extended Multiplayer.z64` for A2AE and under the version's
