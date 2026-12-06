@@ -4,8 +4,9 @@ The program and what it needs to run go in one zip, the source in another, and S
 
 The program is build-live-release/B3313LiveRecompiled.exe, which `tools/build_a2ae.sh live-release` builds
 (Release: a windowed program with no console). Every file is picked by name: the build folder also holds files of no
-use to a player (file_to_c.exe, stale libraries). This repository must have no uncommitted changes, so that the program,
-its files and the source all come from its commit.
+use to a player (file_to_c.exe, stale libraries). This repository must have no uncommitted changes, and the program must
+be built from its commit (ninja's dry run finds nothing to do), so that the program, its files and the source all come
+from that commit. Packed again from the same commit and build, the zips are the same bytes.
 
 Writes, into the output folder (dist/ in this repository unless named), where <name> is
 B3313Recompiled-<version>-windows-x64 by version_string in src/main/main.cpp:
@@ -27,9 +28,11 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -45,6 +48,8 @@ LIB = REPO / "lib"
 FONTS = ["LatoLatin-Regular.ttf", "LatoLatin-Bold.ttf", "NotoEmoji-Regular.ttf", "promptfont/promptfont.ttf"]
 
 PROGRAM = "B3313LiveRecompiled.exe"
+# Where each version is given out, the program and its source side by side, under tag/v<version>.
+RELEASES = "https://github.com/Anon3213/B3313-Recompiled/releases"
 # Not dxil.dll, which the build copies beside the program: Microsoft's licence allows no redistribution of rt64's copy,
 # so the program runs on Vulkan without it, and on Direct3D 12 for a player who puts Microsoft's own beside it
 # (lib-patches/rt64.patch).
@@ -177,7 +182,12 @@ COMPONENTS = [
         [],
         GPL + "; the commit built carries no license file, and upstream's later COPYING is GPL-3.0",
     ),
-    Component("xBRZ", "GPL-3.0", [], GPL),
+    Component(
+        "xBRZ",
+        "GPL-3.0 with its author's exception",
+        [L + "xbrz/xbrz.h", L + "xbrz/License.txt"],
+        "the exception is in each of its files' leading comment",
+    ),
     Component("RT64", "MIT", [L + "rt64/LICENSE"]),
     Component("N64Recomp", "MIT", [L + "N64ModernRuntime/N64Recomp/LICENSE"]),
     Component("plume", "MIT", [RT + "plume/LICENSE"]),
@@ -289,14 +299,19 @@ def license_text(component: Component) -> str:
     return "\n".join(parts)
 
 
-def notices() -> str:
-    """THIRD-PARTY-NOTICES.txt: every component and its license, then each license's text."""
+def notices(version: str, source_zip: str) -> str:
+    """THIRD-PARTY-NOTICES.txt: where the source is, every component and its license, then each license's text."""
     out = [
         "THIRD-PARTY NOTICES for B3313LiveRecompiled",
         "",
         (
             "The program is free software under the GNU General Public License version 3 (COPYING). It is built "
             "from the components below, each under the license named. UNCONFIRMED marks terms not yet confirmed."
+        ),
+        "",
+        (
+            f"Its Corresponding Source, the complete source code it is built from, is {source_zip}, given out beside "
+            f"this program, at no charge, on the page of its release: {RELEASES}/tag/v{version}"
         ),
         "",
     ]
@@ -310,28 +325,46 @@ def notices() -> str:
 
 
 class Pack:
-    """A zip being written, which keeps every file's sum and refuses one that names the home folder."""
+    """A zip being gathered, which notes every file that names the home folder.
 
-    def __init__(self, path: Path, home: re.Pattern[bytes]) -> None:
-        """Start a new zip at `path`, watching for `home` in what goes in."""
+    The zip is written whole by write, the same bytes for the same files: in the order of their names, each with the
+    time given (the packed commit's), the same compression and the same permissions.
+    """
+
+    def __init__(self, path: Path, home: re.Pattern[bytes], date_time: tuple[int, int, int, int, int, int]) -> None:
+        """Gather a zip to write to `path`, its files dated `date_time`, watching for `home` in what goes in."""
         self.path = path
         self.home = home
-        self.zip = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
-        self.sums: list[str] = []
+        self.date_time = date_time
+        self.entries: dict[str, bytes] = {}
         self.named_home: list[str] = []
-        self.files = 0
 
     def add(self, name: str, data: bytes) -> None:
-        """Put `data` in the zip as `name`, noting its sum and whether it names the home folder."""
+        """Put `data` in the zip as `name`, noting whether it names the home folder."""
+        if name in self.entries:
+            sys.exit(f"{name} would go in {self.path.name} twice")
         if self.home.search(data):
             self.named_home.append(name)
-        self.zip.writestr(name, data)
-        self.sums.append(f"{hashlib.sha256(data).hexdigest()} *{name}")
-        self.files += 1
+        self.entries[name] = data
 
-    def close(self) -> None:
-        """Finish the zip."""
-        self.zip.close()
+    @property
+    def files(self) -> int:
+        """How many files the zip holds."""
+        return len(self.entries)
+
+    def sums(self) -> list[str]:
+        """Each file's SHA-256, as sha256sum prints it, in the order of their names."""
+        return [f"{hashlib.sha256(data).hexdigest()} *{name}" for name, data in sorted(self.entries.items())]
+
+    def write(self) -> None:
+        """Write the zip."""
+        with zipfile.ZipFile(self.path, "w") as archive:
+            for name, data in sorted(self.entries.items()):
+                info = zipfile.ZipInfo(name, date_time=self.date_time)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.create_system = 3  # Unix, whose permissions external_attr holds: rw-r--r--
+                info.external_attr = 0o644 << 16
+                archive.writestr(info, data, compresslevel=6)
 
 
 def home_pattern() -> re.Pattern[bytes]:
@@ -370,7 +403,7 @@ def redist_folder() -> Path:
     return folders[-1]
 
 
-def runtime_pack(pack: Pack, top: str, assets: list[str]) -> None:
+def runtime_pack(pack: Pack, top: str, assets: list[str], version: str) -> None:
     """Fill the zip players get, under the folder `top`."""
     for name in BUILT_FILES:
         pack.add(f"{top}/{name}", (BUILD / name).read_bytes())
@@ -383,8 +416,9 @@ def runtime_pack(pack: Pack, top: str, assets: list[str]) -> None:
     pack.add(f"{top}/portable.txt", b"")
     for name in assets:
         pack.add(f"{top}/assets/{name}", (REPO / "assets" / name).read_bytes())
-    pack.add(f"{top}/THIRD-PARTY-NOTICES.txt", notices().encode())
-    pack.add(f"{top}/SHA256SUMS.txt", ("\n".join(line.replace(f"*{top}/", "*") for line in pack.sums) + "\n").encode())
+    pack.add(f"{top}/THIRD-PARTY-NOTICES.txt", notices(version, f"{top}-source.zip").encode())
+    sums = "\n".join(line.replace(f"*{top}/", "*") for line in pack.sums()) + "\n"
+    pack.add(f"{top}/SHA256SUMS.txt", sums.encode())
 
 
 def fetched(source: Source) -> bytes:
@@ -472,6 +506,26 @@ def source_archive(pack: Pack, top: str, commit: str) -> None:
     pack.add(f"{top}/BUILDING.txt", building_text(commit, pins).encode())
 
 
+def check_build_current() -> None:
+    """Refuse to pack a program older than the source packed beside it: ninja's dry run must find nothing to build.
+
+    The dry run only compares the files' times with what the build recorded, so it needs ninja on PATH but not the
+    compilers' environment (tools/devenv.bat's).
+    """
+    ninja = shutil.which("ninja")
+    if ninja is None:
+        sys.exit("no ninja on PATH, which checks that build-live-release is built from this commit")
+    dry_run = subprocess.run(
+        [ninja, "-C", str(BUILD), "-n", "SuperMario64Recompiled"], capture_output=True, text=True, check=False
+    )
+    if dry_run.returncode != 0 or "ninja: no work to do." not in dry_run.stdout:
+        sys.exit(
+            "build-live-release is not built from this commit; build it first (tools/build_a2ae.sh live-release):\n"
+            + dry_run.stdout
+            + dry_run.stderr
+        )
+
+
 def main() -> None:
     """Write both zips and their sums, or nothing if a file names the home folder."""
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "dist"
@@ -501,23 +555,31 @@ def main() -> None:
         if not (REPO / "assets" / font).is_file():
             sys.exit(f"no font assets/{font}")
 
-    out.mkdir(parents=True, exist_ok=True)
+    check_build_current()
+
     home = home_pattern()
-    runtime = Pack(out / f"{name}.zip", home)
-    source = Pack(out / f"{name}-source.zip", home)
-    try:
-        runtime_pack(runtime, name, assets)
-        source_archive(source, f"{name}-source", commit)
-    finally:
-        runtime.close()
-        source.close()
+    # The commit's time, in UTC as a zip's times have no zone, so that a zip packed again is the same bytes.
+    committed = time.gmtime(int(git("log", "-1", "--format=%ct", "HEAD").decode()))
+    date_time = (
+        committed.tm_year,
+        committed.tm_mon,
+        committed.tm_mday,
+        committed.tm_hour,
+        committed.tm_min,
+        committed.tm_sec,
+    )
+    runtime = Pack(out / f"{name}.zip", home, date_time)
+    source = Pack(out / f"{name}-source.zip", home, date_time)
+    runtime_pack(runtime, name, assets, version[1])
+    source_archive(source, f"{name}-source", commit)
 
     named_home = runtime.named_home + source.named_home
     if named_home:
-        for pack in (runtime, source):
-            pack.path.unlink()
         sys.exit("refused: these files name the home folder:\n  " + "\n  ".join(named_home))
 
+    out.mkdir(parents=True, exist_ok=True)
+    for pack in (runtime, source):
+        pack.write()
     sums = [f"{hashlib.sha256(pack.path.read_bytes()).hexdigest()} *{pack.path.name}" for pack in (runtime, source)]
     (out / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", newline="\n")
     for pack in (runtime, source):
