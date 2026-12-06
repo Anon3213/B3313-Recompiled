@@ -26,14 +26,15 @@ version of B3313. It tells from the ROM which version it is, and refuses any oth
 - **B3313 Extended Multiplayer's panel**, set up with your own **Super Mario 64 (USA)** ROM and a **B3313 patch**.
   The panel builds the multiplayer ROM from those two.
 
-It plays these multiplayer ROMs, the ones Extended Multiplayer 0.5.2 builds. Later versions of Extended Multiplayer
-build the same ROMs until their game patches change.
+It plays these multiplayer ROMs, the ones Extended Multiplayer builds since its game code of 6 December 2026, after
+0.5.2. The ROMs 0.5.2 builds are older, and this program refuses them. Later versions of Extended Multiplayer build the
+same ROMs until their game patches change.
 
 | Version of B3313 | The multiplayer ROM's SHA-256 |
 |---|---|
-| Unabandoned A2 Anniversary Edition (A2AE) | `96c769ba188d7d59e2396494140b25202bab90d58d4b7a7e6269da1bc8d2380d` |
-| 1.0.2 hotfix 3 | `2b88424f50afd9c199c66947bb5217fb0bb738a54786d8ff94e2f3a9fc5cab57` |
-| 1.0.2 hotfix 3 with Unabandoned tweaks | `78872e720f136b0188970d4017cd717afbbe78d6c76144c9f9762c50c66be5a1` |
+| Unabandoned A2 Anniversary Edition (A2AE) | `955086d9ecbeff09cf7d7f103052e071c49758c1d8d5eeb46d0a17f42d0ce45a` |
+| 1.0.2 hotfix 3 | `31d2f005f7e3716779fecf7bb5d9f81239d7bde9a02fb5084942351ea3edc0ca` |
+| 1.0.2 hotfix 3 with Unabandoned tweaks | `c02b97afe7fbd111b791f0a1ebeeb162e67b9901daf36f72ebc76ce09a3a2f81` |
 
 ## Getting it and playing
 
@@ -57,8 +58,9 @@ command-line bridge can start it too: `b3313-bridge play --recomp <path to B3313
 You can also run it without the panel, but then it plays by itself, with no multiplayer. To play with others, join
 through the panel or the command-line bridge.
 
-1. Download `B3313Recompiled-0.1.0-windows-x64.zip` from the [releases page](https://github.com/Anon3213/B3313-Recompiled/releases)
-   and unzip it.
+1. Download the newest `B3313Recompiled-<version>-windows-x64.zip` from the
+   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Release 0.1.0 plays A2AE alone,
+   and only the ROM Extended Multiplayer 0.5.2 builds.
 2. Run `B3313LiveRecompiled.exe` from its folder.
 3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
    `%APPDATA%\B3313 Extended Multiplayer\game\`, as `B3313 Extended Multiplayer.z64` for A2AE and under the version's
@@ -147,7 +149,7 @@ from the old program's folder into the new one.
     with their dots and its own player's outfit, and a bot's warp took it into a level.
   - A person played a version of the program with the game's code converted ahead of time: sound, doors, a painting
     and a warp, and a star collected and saved that was still counted after a restart.
-  - The release zip, unpacked on its own, played the same scripted route.
+  - The 0.1.0 release zip (A2AE alone), unpacked on its own, played the same scripted route.
 - **Not tested yet:** a session in the 1.0.2 versions, a session together with emulator players (whether objects and the
   world stay in sync between the two), typing in the chat from this program's window, other PCs and graphics cards, and
   long play sessions.

@@ -82,7 +82,8 @@ To make a version's files, run `tools/recomp_a2ae.sh live <version>` with:
   built (`Bee/<version>-multiplayer.z64` and its `.sym`, and `TrollEngine/Multiplayer`'s objects; that project's
   `BUILDING.md` says how);
 - vanilla Super Mario 64 (USA) at `roms/sm64.us.z64`;
-- [uv](https://docs.astral.sh/uv/), which runs the Python scripts.
+- [uv](https://docs.astral.sh/uv/), which runs `tools/find_funcs.py`;
+- Python 3.11 or newer on `PATH` as `python`, which runs `tools/ra_returns.py`.
 
 The script copies the multiplayer ROM into `roms/` (which git ignores) and finds its functions, starting from the ones
 the Super Mario 64 decompilation names (`tools/find_funcs.py`, with `syms/sm64.us.syms.toml`) and from what
@@ -112,9 +113,11 @@ lines this fork changed in them.
 ## Packing a release
 
 `tools/pack_live.py` packs the built program and its complete source into two zips under `dist\`, with
-`SHA256SUMS.txt` beside them. It refuses to run while the repository has uncommitted changes, so that everything comes
-from one commit. The source zip also holds the source releases of SDL2 and FreeType, which it downloads into
-`dist\sources\` the first time and checks by SHA-256, and a `BUILDING.txt` for building from that zip.
+`SHA256SUMS.txt` beside them. It refuses to run while the repository has uncommitted changes, or while
+`build-live-release` is not built from that commit (Ninja's dry run must find nothing to do), so that everything comes
+from one commit. The zips are named by `version_string` in `src/main/main.cpp`. The source zip also holds the source
+releases of SDL2 and FreeType, which it downloads into `dist\sources\` the first time and checks by SHA-256, and a
+`BUILDING.txt` for building from that zip.
 
 A new release needs a new pin in Extended Multiplayer, whose panel downloads this program by its exact size and
 SHA-256 (`bridge/src/recomp_download.rs`).
