@@ -392,7 +392,7 @@ namespace {
     }
 
     // As the configuration's hooks on main_func, troll_frame_start and display_and_vsync (a2ae.toml), whose words these
-    // are, and its hooks that call src/game/hooks.cpp.
+    // are but for the slow frames printed, and its hooks that call src/game/hooks.cpp.
     void run_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         if (hook >= Traced) {
             const size_t at = trace_next.fetch_add(1);
@@ -433,6 +433,10 @@ namespace {
             break;
         }
         case FrameEnd: {
+            // Unlike the configuration's hook, at most slow_frames_printed slow frames are printed in each 5 s, which
+            // counts them all: on a slow PC every frame may be one, and the log the multiplayer panel keeps would grow
+            // by a line for each.
+            constexpr int slow_frames_printed = 5;
             static long first;
             static long last;
             static long prev;
@@ -447,8 +451,7 @@ namespace {
             if (prev != 0) {
                 const long took = now - prev;
                 longest = std::max(took, longest);
-                if (took > 45) {
-                    late++;
+                if (took > 45 && ++late <= slow_frames_printed) {
                     printf("slow frame at %.2f s: %ld ms, the game's work %ld ms, level %d area %d\n",
                            (now - first) / 1000.0, took, now - a2ae_frame_start, MEM_H(0, current_level),
                            MEM_H(0, current_area));
