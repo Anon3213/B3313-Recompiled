@@ -29,7 +29,9 @@ tools\devenv.bat "tools/build_a2ae.sh live-release"
 `build-live-release\B3313LiveRecompiled.exe`, with `SDL2.dll`, `dxcompiler.dll` and `dxil.dll` beside it. CMake's
 output goes to `build-live-release\configure.log`.
 
-Run the program from the repository's folder, where its `assets` folder and its `.toml` files are, for example:
+The program reads its `assets` folder and its `.toml` files from the folder it is started in, or, if that has no
+`assets`, from its own folder or the one above it, which for a build is the repository's. For example, from the
+repository's folder:
 
 ```
 build-live-release\B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"

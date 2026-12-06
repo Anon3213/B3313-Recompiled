@@ -431,6 +431,31 @@ static std::filesystem::path argument_path(int index, const char* argument) {
 #endif
 }
 
+#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
+// The folder the program's file is in, or nothing if it can't be told. Wide on Windows, for a folder whose name the
+// ANSI code page can't hold.
+static std::filesystem::path program_folder() {
+#ifdef _WIN32
+    std::wstring path(MAX_PATH, L'\0');
+    while (true) {
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) {
+            return {};
+        }
+        if (length < path.size()) {
+            path.resize(length);
+            return std::filesystem::path{ path }.parent_path();
+        }
+        path.resize(path.size() * 2); // cut short
+    }
+#else
+    std::error_code ec;
+    std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::path{} : exe.parent_path();
+#endif
+}
+#endif
+
 void on_launcher_update(recompui::LauncherMenu*) {
     static bool done = false;
     if (!autoboot || done) {
@@ -534,16 +559,27 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    // RecompFrontend finds assets/ (and portable.txt) in the working directory, which a desktop launcher or a shell
-    // elsewhere doesn't set to the release's folder: when assets/ isn't there, work from the program's own folder.
-    // A dev build run from the repo's root keeps the root, which is where assets/ is.
+    // Made whole before the working directory may change below.
+    std::filesystem::path rom_path;
+    if (rom_argument != 0) {
+        std::error_code ec;
+        rom_path = std::filesystem::absolute(argument_path(rom_argument, argv[rom_argument]), ec);
+    }
+
+#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
+    // RecompFrontend finds assets/ (and portable.txt) in the working directory, and so does this fork its .toml files,
+    // which a desktop launcher, a shortcut or a shell elsewhere doesn't set to the release's folder: when assets/ isn't
+    // there, work from the program's own folder, or from the folder above it, which in a build (build-live\) is the
+    // repository's. A dev build run from the repo's root keeps the root, which is where assets/ is.
     {
         std::error_code ec;
         if (!std::filesystem::is_directory("assets", ec)) {
-            std::filesystem::path exe_dir = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
-            if (!ec && std::filesystem::is_directory(exe_dir / "assets", ec)) {
-                std::filesystem::current_path(exe_dir, ec);
+            const std::filesystem::path exe_dir = program_folder();
+            for (const std::filesystem::path& dir : { exe_dir, exe_dir.parent_path() }) {
+                if (!dir.empty() && std::filesystem::is_directory(dir / "assets", ec)) {
+                    std::filesystem::current_path(dir, ec);
+                    break;
+                }
             }
         }
     }
@@ -600,7 +636,7 @@ int main(int argc, char** argv) {
     }
 
     if (rom_argument != 0) {
-        const b3313_games::Stored stored = b3313_games::store_rom(argument_path(rom_argument, argv[rom_argument]));
+        const b3313_games::Stored stored = b3313_games::store_rom(rom_path);
         if (stored.error != recomp::RomValidationError::Good) {
             fprintf(stderr, "--rom %s: %s\n", argv[rom_argument], b3313_games::rom_error_text(stored.error));
             return EXIT_FAILURE;
