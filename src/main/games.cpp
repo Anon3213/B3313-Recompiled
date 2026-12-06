@@ -8,11 +8,15 @@
 
 #include "games.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <ios>
 #include <span>
 #include <string>
 #include <system_error>
@@ -24,6 +28,7 @@
 #include "recomp.h"
 #include "recompui/recompui.h"
 #include "util/file.h"
+#include "xxHash/xxh3.h"
 
 #ifdef A2AE_LIVE
 #include "live_recomp.hpp" // get_entrypoint_address, among others
@@ -228,14 +233,64 @@ namespace {
             }
         });
     }
-} // namespace
 
-// RecompFrontend reads the games from this global. Making it may throw only out of memory, before the program runs.
-// NOLINTNEXTLINE(cert-err58-cpp,bugprone-throwing-static-initialization)
-std::vector<recomp::GameEntry> supported_games = make_games();
+    // The ROM at `path` as recomp::select_rom stores it, padded to whole words and in the N64's byte order (it takes a
+    // ROM in either byte-swapped order too), or nothing if the file cannot be read or is no ROM. The hash it is told
+    // apart by is of these bytes.
+    std::vector<uint8_t> rom_as_stored(const std::filesystem::path& path) {
+        std::ifstream file{ path, std::ios::binary };
+        std::error_code error;
+        const std::uintmax_t size = std::filesystem::file_size(path, error);
+        if (!file || error || size < 4) {
+            return {};
+        }
+        std::vector<uint8_t> rom((size + 3) & ~std::uintmax_t{ 3 });
+        if (!file.read(reinterpret_cast<char*>(rom.data()), static_cast<std::streamsize>(size))) {
+            return {};
+        }
+        // Which byte of each word is the first, found by the ROM's first word, 80 37 12 40.
+        std::size_t swap = 0;
+        if (rom[0] == 0x80 && rom[1] == 0x37 && rom[2] == 0x12 && rom[3] == 0x40) {
+            swap = 0;
+        } else if (rom[3] == 0x80 && rom[2] == 0x37 && rom[1] == 0x12 && rom[0] == 0x40) {
+            swap = 3;
+        } else if (rom[1] == 0x80 && rom[0] == 0x37 && rom[3] == 0x12 && rom[2] == 0x40) {
+            swap = 1;
+        } else {
+            return {};
+        }
+        if (swap != 0) {
+            for (std::size_t word = 0; word < rom.size(); word += 4) {
+                const std::array<uint8_t, 4> bytes{ rom[word], rom[word + 1], rom[word + 2], rom[word + 3] };
+                for (std::size_t i = 0; i < 4; i++) {
+                    rom[word + (i ^ swap)] = bytes.at(i);
+                }
+            }
+        }
+        return rom;
+    }
 
-namespace b3313_games {
-    Stored store_rom(const std::filesystem::path& path) {
+    // Whether the file at `path` holds exactly `rom`.
+    bool holds(const std::filesystem::path& path, std::span<const uint8_t> rom) {
+        std::error_code error;
+        if (std::filesystem::file_size(path, error) != rom.size() || error) {
+            return false;
+        }
+        std::ifstream file{ path, std::ios::binary };
+        std::vector<char> piece(std::size_t{ 1 } << 20);
+        for (std::size_t at = 0; at < rom.size(); at += piece.size()) {
+            const std::size_t length = std::min(piece.size(), rom.size() - at);
+            if (!file.read(piece.data(), static_cast<std::streamsize>(length)) ||
+                std::memcmp(piece.data(), rom.subspan(at).data(), length) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Stores the ROM at `path` as each game in turn, which the runtime does by reading and hashing the whole file
+    // each time, and gives the game it is, or the error that tells the player the most.
+    b3313_games::Stored store_as_any(const std::filesystem::path& path) {
         recomp::RomValidationError best = recomp::RomValidationError::OtherError;
         for (const recomp::GameEntry& game : supported_games) {
             const recomp::RomValidationError error = recomp::select_rom(path, game.game_id);
@@ -250,6 +305,37 @@ namespace b3313_games {
             }
         }
         return { .error = best, .game_id = {} };
+    }
+} // namespace
+
+// RecompFrontend reads the games from this global. Making it may throw only out of memory, before the program runs.
+// NOLINTNEXTLINE(cert-err58-cpp,bugprone-throwing-static-initialization)
+std::vector<recomp::GameEntry> supported_games = make_games();
+
+namespace b3313_games {
+    Stored store_rom(const std::filesystem::path& path) {
+        // The ROM is read and hashed once here, as the runtime would read and hash it for every game it tries: 96 MB
+        // for each 1.0.2 version. Only a ROM that is none of the games goes through them all, for the error.
+        const std::vector<uint8_t> rom = rom_as_stored(path);
+        const uint64_t hash = XXH3_64bits(rom.data(), rom.size());
+        const auto game = std::ranges::find_if(
+            supported_games, [&](const recomp::GameEntry& entry) { return !rom.empty() && entry.rom_hash == hash; });
+        if (game == supported_games.end()) {
+            return store_as_any(path);
+        }
+        // The runtime would write the stored copy anew, though it holds this ROM already whenever the same one is
+        // started again, as the multiplayer panel starts it. Its time is still made now: it says which game's ROM was
+        // stored last (latest_stored).
+        const std::filesystem::path stored = recomp::get_config_path() / game->stored_filename();
+        if (holds(stored, rom)) {
+            std::error_code error;
+            std::filesystem::last_write_time(stored, std::filesystem::file_time_type::clock::now(), error);
+            if (!error) {
+                return { .error = recomp::RomValidationError::Good, .game_id = game->game_id };
+            }
+        }
+        const recomp::RomValidationError error = recomp::select_rom(path, game->game_id);
+        return { .error = error, .game_id = error == recomp::RomValidationError::Good ? game->game_id : u8"" };
     }
 
     const char* rom_error_text(recomp::RomValidationError error) {
