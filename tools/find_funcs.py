@@ -65,6 +65,9 @@ SEGMENTS = [
     Segment(".engine", 0xF5580, 0x80378800, 0x13490),
     Segment(".goddard", 0x21F4C0, 0x8016F000, 0x4A9E0),
     Segment(".aiseg1", 0x10C280, 0x80367460, 0x113A0),
+    # The second segment's first half holds models, with their geo layouts' functions at its start; nothing calls
+    # them but a geo layout, which holds their addresses.
+    Segment(".aiseg2p1", 0x188440, 0x807E0000, 0xB000),
     Segment(".aiseg2p2", 0x193440, 0x807EB000, 0x9000),
     Segment(".seg56", 0x3D0DC0, 0x80560000, 0x10000, gaps=False),
     # The old ROM hacks' custom code area, ROM 0x1200000 at 0x80400000, which is also

@@ -5047,6 +5047,30 @@ functions = [
 ]
 
 [[section]]
+name = ".aiseg2p1"
+rom = 0x00188440
+vram = 0x807E0000
+size = 0xB000
+
+functions = [
+    { name = "func_807E0000", vram = 0x807E0000, size = 0x7C },
+    { name = "func_807E007C", vram = 0x807E007C, size = 0x4C },
+    { name = "func_807E00C8", vram = 0x807E00C8, size = 0x54 },
+    { name = "func_807E011C", vram = 0x807E011C, size = 0x40 },
+    { name = "func_807E015C", vram = 0x807E015C, size = 0x2C },
+    { name = "func_807E0188", vram = 0x807E0188, size = 0x2C },
+    { name = "func_807E01B4", vram = 0x807E01B4, size = 0x10C },
+    { name = "func_807E02C0", vram = 0x807E02C0, size = 0x38 },
+    { name = "func_807E02F8", vram = 0x807E02F8, size = 0xEC },
+    { name = "func_807E03E4", vram = 0x807E03E4, size = 0x78 },
+    { name = "func_807E045C", vram = 0x807E045C, size = 0x78 },
+    { name = "func_807E04D4", vram = 0x807E04D4, size = 0x7C },
+    { name = "func_807E0550", vram = 0x807E0550, size = 0x7C },
+    { name = "func_807E05CC", vram = 0x807E05CC, size = 0x8 },
+    { name = "func_807E05D4", vram = 0x807E05D4, size = 0x40 },
+]
+
+[[section]]
 name = ".aiseg2p2"
 rom = 0x00193440
 vram = 0x807EB000
