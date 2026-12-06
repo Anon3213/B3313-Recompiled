@@ -72,6 +72,11 @@ Settings and saves are kept beside the program when a `portable.txt` is there, a
   which draws only those. Display or Manual has RT64 draw frames in between, but only the text boxes, menus and screen
   transitions are tagged for that; elsewhere RT64 guesses which parts belong together, and some, such as Mario's
   parts, the sky and snow, may jump between frames.
+- **Graphics:** the release draws through Vulkan, which needs a Vulkan driver (every current graphics driver for
+  Windows has one). Direct3D 12 needs Microsoft's `dxil.dll`, which this project may not give out: put the `dxil.dll`
+  of a [DirectX Shader Compiler release](https://github.com/microsoft/DirectXShaderCompiler/releases) (its
+  `bin\x64\dxil.dll`) beside the program, and the Graphics API setting offers D3D12, which Auto then picks. Without it
+  the program uses Vulkan alone (`lib-patches/rt64.patch`).
 - A bot cannot take a picture of this program (RT64 leaves no frame in the console's memory), and it cannot join a
   server that keeps the save its players play (Extended Multiplayer's `progress = own`).
 
