@@ -599,19 +599,33 @@ namespace {
         return native;
     }
 
-    // Stops unless the hook is before the function's one jr $ra: a hook run at each return here runs before that one
-    // instruction ahead of time.
+    // Whether the instruction in a hooked return's delay slot changes nothing src/game/hooks.cpp's return hooks see,
+    // which here run after it and ahead of time before it: a nop, or the stack pointer's restore (addiu $sp, $sp, n,
+    // create_gfx_task_structure's), as those hooks read the game's memory and neither registers nor the stack frame.
+    bool slot_unseen_by_hook(uint32_t word) {
+        return word == 0 || (word & 0xFFFF0000U) == 0x27BD0000U;
+    }
+
+    // Stops unless the hook is before the function's one jr $ra, whose delay slot its hook does not see: a hook run at
+    // each return here runs before that one instruction ahead of time.
     void check_before_one_return(const N64Recomp::Function& func, const N64Recomp::FunctionTextHook& hook) {
         size_t returns = 0;
-        bool at_jr_ra = false;
+        std::optional<size_t> hooked;
         for (size_t i = 0; i < func.words.size(); i++) {
             if (byteswap(func.words[i]) == 0x03E00008U) {
                 returns++;
-                at_jr_ra |= func.vram + (i * 4) == static_cast<uint32_t>(hook.before_vram);
+                if (func.vram + (i * 4) == static_cast<uint32_t>(hook.before_vram)) {
+                    hooked = i;
+                }
             }
         }
-        if (returns != 1 || !at_jr_ra) {
+        if (returns != 1 || !hooked.has_value()) {
             fail("the hook on " + hook.func_name + " is not before its one return");
+        }
+        if (*hooked + 1 >= func.words.size() || !slot_unseen_by_hook(byteswap(func.words[*hooked + 1]))) {
+            fail("the hook on " + hook.func_name +
+                 " is before a return whose delay slot is neither a nop nor the stack pointer's restore: it would run "
+                 "before the hook here and after it ahead of time");
         }
     }
 
