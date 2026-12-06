@@ -2,7 +2,7 @@
 # Builds a program of this repository with CMake and Ninja, from its own folder, wherever it is.
 #
 #   build_a2ae.sh live-release   the load-time program as players get it: Release, a windowed program with no console,
-#                                in build-live-release/, as B3313LiveRecompiled.exe (README.md, "Building")
+#                                in build-live-release/, as B3313LiveRecompiled.exe (BUILDING.md)
 #   build_a2ae.sh live           the same as a development build (RelWithDebInfo, with a console for its log), in
 #                                build-live/
 #   build_a2ae.sh rspcheck       that one with RSPRecomp's audio microcode built in beside its interpreter, to compare

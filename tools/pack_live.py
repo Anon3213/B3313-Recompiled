@@ -420,7 +420,7 @@ they are installed by default), from a2ae-recomp/:
       -DCMAKE_CXX_COMPILER=clang-cl -DA2AE_MULTIPLAYER=ON -DA2AE_LIVE=ON -DA2AE_RSP_CHECK=OFF
   ninja -C build-live-release SuperMario64Recompiled
 
-(tools/build_a2ae.sh live-release does the same; README.md says more). CMake downloads SDL2's development release
+(tools/build_a2ae.sh live-release does the same; BUILDING.md says more). CMake downloads SDL2's development release
 as it configures. The program runs from a2ae-recomp/, where its assets/ and its two .toml files are.
 
 The two .toml files, a2ae-mp.toml and syms/a2ae-mp.syms.toml, are made from the multiplayer ROM by
