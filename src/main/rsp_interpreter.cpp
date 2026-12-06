@@ -375,6 +375,13 @@ namespace {
         uint32_t dma_dram_address;
         RSP rsp;
 
+        // Whether a DMA of SP_RD_LEN's or SP_WR_LEN's `length` is one the runtime's DMA copies as the RSP would: to or
+        // from DMEM (SP_MEM_ADDR's bit 12 clear; IMEM is decoded once per task, and a DMA into it would not be seen), one
+        // row (no count or skip, bits 12 to 31).
+        [[nodiscard]] bool plain_dma(uint32_t length) const {
+            return (dma_mem_address & 0x1000U) == 0 && (length & 0xFFFFF000U) == 0;
+        }
+
         // Runs one instruction that is not a jump or branch, as RSPRecomp's output does. A jump or branch here is in a
         // delay slot, which RSPRecomp does not support either.
         Step step(const Instr& in) {
@@ -430,12 +437,18 @@ namespace {
                 case 0: dma_mem_address = g[in.rt]; break;  // SP_MEM_ADDR
                 case 1: dma_dram_address = g[in.rt]; break; // SP_DRAM_ADDR
                 case 2:                                     // SP_RD_LEN
+                    if (!plain_dma(g[in.rt])) {
+                        return Step::Unsupported;
+                    }
 #ifdef A2AE_RSP_CHECK
                     a2ae_rsp_note_dma(false, dma_mem_address, dma_dram_address, g[in.rt]);
 #endif
                     dma_rdram_to_dmem(rdram, dma_mem_address, dma_dram_address, g[in.rt]);
                     break;
                 case 3: // SP_WR_LEN
+                    if (!plain_dma(g[in.rt])) {
+                        return Step::Unsupported;
+                    }
 #ifdef A2AE_RSP_CHECK
                     a2ae_rsp_note_dma(true, dma_mem_address, dma_dram_address, g[in.rt]);
 #endif
