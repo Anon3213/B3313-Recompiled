@@ -14,16 +14,18 @@ extern "C" void yield_self_1ms(uint8_t* rdram);
 
 // The game's variables these read, by their addresses in A2AE (syms/a2ae.datasyms.toml gives their names).
 namespace {
-    constexpr int32_t audio_frame_count = (int32_t)0x80226B80;   // s32, counted up by the sound thread
-    constexpr int32_t display_list_head = (int32_t)0x8033B06C;   // Gfx*, where the game writes its next command
-    constexpr int32_t menu_mode = (int32_t)0x803314F8;           // s16: which menu is open (the pause menu...)
-    constexpr int32_t dialog_id = (int32_t)0x80331484;           // s16: which dialog is open
-    constexpr int32_t menu_state = (int32_t)0x80331470;          // s8: the open dialog's or menu's state
-    constexpr int32_t menu_line = (int32_t)0x80331490;           // s8: the line the menu's cursor is on
-    constexpr int32_t dialog_page = (int32_t)0x8033148C;         // s16: where the dialog's page starts in its text
-    constexpr int32_t dialog_scroll = (int32_t)0x8033147C;       // s16: how far the dialog's text has scrolled
-    constexpr int32_t gfx_sp_task = (int32_t)0x8033B068;         // the frame's graphics task, an OSTask first
-}
+    using sm64::game_address;
+
+    constexpr int32_t audio_frame_count = game_address(0x80226B80); // s32, counted up by the sound thread
+    constexpr int32_t display_list_head = game_address(0x8033B06C); // Gfx*, where the game writes its next command
+    constexpr int32_t menu_mode = game_address(0x803314F8);         // s16: which menu is open (the pause menu...)
+    constexpr int32_t dialog_id = game_address(0x80331484);         // s16: which dialog is open
+    constexpr int32_t menu_state = game_address(0x80331470);        // s8: the open dialog's or menu's state
+    constexpr int32_t menu_line = game_address(0x80331490);         // s8: the line the menu's cursor is on
+    constexpr int32_t dialog_page = game_address(0x8033148C);       // s16: where the dialog's page starts in its text
+    constexpr int32_t dialog_scroll = game_address(0x8033147C);     // s16: how far the dialog's text has scrolled
+    constexpr int32_t gfx_sp_task = game_address(0x8033B068);       // the frame's graphics task, an OSTask first
+} // namespace
 
 // wait_for_audio_frames (0x80317914) takes a number of audio frames, zeroes the count of audio frames the sound
 // thread has made and returns once that count has reached the number. On the console the sound thread, of higher
@@ -35,9 +37,13 @@ namespace {
 // game's own code zeroes the count and finds nothing more to wait for. The one difference to the console: the count
 // starts again from 0 after the wait rather than standing at the number waited for.
 extern "C" void a2ae_wait_for_audio_frames(uint8_t* rdram, recomp_context* ctx) {
-    int32_t frames = (int32_t)ctx->r4;
-    uint32_t start = (uint32_t)MEM_W(0, audio_frame_count);
-    while ((int32_t)((uint32_t)MEM_W(0, audio_frame_count) - start) < frames) {
+    const auto frames = static_cast<int32_t>(ctx->r4);
+    const auto start = static_cast<uint32_t>(MEM_W(0, audio_frame_count));
+    // The frames made since, counted in unsigned words so that the count's wrapping around gives them all the same.
+    const auto made = [rdram, start] {
+        return static_cast<int32_t>(static_cast<uint32_t>(MEM_W(0, audio_frame_count)) - start);
+    };
+    while (made() < frames) {
         yield_self_1ms(rdram);
     }
     ctx->r4 = 0;
@@ -58,37 +64,46 @@ extern "C" void a2ae_wait_for_audio_frames(uint8_t* rdram, recomp_context* ctx) 
 // game's display list pool.
 
 namespace {
-    constexpr uint32_t mtx_modelview = 0x00;  // G_MTX_MODELVIEW: the group is of the modelview matrices
+    constexpr uint32_t mtx_modelview = 0x00; // G_MTX_MODELVIEW: the group is of the modelview matrices
 
-    constexpr uint32_t menus_id_seed = 0x4D454E55;       // "MENU"
-    constexpr uint32_t transition_id = 0x5452414E;       // "TRAN"
+    constexpr uint32_t menus_id_seed = 0x4D454E55; // "MENU"
+    constexpr uint32_t transition_id = 0x5452414E; // "TRAN"
 
     // Writes the commands where the game writes its next display list command, and moves it past them.
     void put(uint8_t* rdram, const GfxCommand* commands, int count) {
-        int32_t head = MEM_W(0, display_list_head);
+        const int32_t head = MEM_W(0, display_list_head);
         for (int i = 0; i < count; i++) {
-            MEM_W(i * 8, head) = (int32_t)commands[i].values.word0;
-            MEM_W(i * 8 + 4, head) = (int32_t)commands[i].values.word1;
+            MEM_W(i * 8, head) = static_cast<int32_t>(commands[i].values.word0);
+            MEM_W((i * 8) + 4, head) = static_cast<int32_t>(commands[i].values.word1);
         }
-        MEM_W(0, display_list_head) = head + count * 8;
+        MEM_W(0, display_list_head) = head + (count * 8);
     }
 
     // Spreads a value's bits over the whole word, so ids made from small numbers differ in many bits.
     uint32_t spread(uint32_t h) {
         h ^= h >> 16;
-        h *= 0x7FEB352Du;
+        h *= 0x7FEB352DU;
         h ^= h >> 15;
-        h *= 0x846CA68Bu;
+        h *= 0x846CA68BU;
         h ^= h >> 16;
         return h;
     }
 
+    // The game's halfword or byte at an address, as its bits, unsigned.
+    uint32_t half_at(const uint8_t* rdram, int32_t address) {
+        return static_cast<uint16_t>(MEM_H(0, address));
+    }
+    uint32_t byte_at(const uint8_t* rdram, int32_t address) {
+        return static_cast<uint8_t>(MEM_B(0, address));
+    }
+
     // The menus' group id: neither G_EX_ID_IGNORE (0) nor G_EX_ID_AUTO (0xFFFFFFFF).
-    uint32_t menus_id(uint8_t* rdram) {
-        uint32_t which = ((uint32_t)(uint16_t)MEM_H(0, menu_mode) << 16) | (uint16_t)MEM_H(0, dialog_id);
-        uint32_t where = ((uint32_t)(uint8_t)MEM_B(0, menu_state) << 24) | ((uint32_t)(uint8_t)MEM_B(0, menu_line) << 16) |
-                         (uint16_t)MEM_H(0, dialog_page);
-        uint32_t id = spread(spread(spread(menus_id_seed) ^ which) ^ where) ^ spread((uint16_t)MEM_H(0, dialog_scroll));
+    uint32_t menus_id(const uint8_t* rdram) {
+        const uint32_t which = (half_at(rdram, menu_mode) << 16) | half_at(rdram, dialog_id);
+        const uint32_t where =
+            (byte_at(rdram, menu_state) << 24) | (byte_at(rdram, menu_line) << 16) | half_at(rdram, dialog_page);
+        const uint32_t id =
+            spread(spread(spread(menus_id_seed) ^ which) ^ where) ^ spread(half_at(rdram, dialog_scroll));
         return (id == G_EX_ID_IGNORE || id == G_EX_ID_AUTO) ? 1 : id;
     }
 
@@ -107,7 +122,7 @@ namespace {
         gEXPopMatrixGroup(&command[0], mtx_modelview);
         put(rdram, command, 1);
     }
-}
+} // namespace
 
 // At render_menus_and_dialogs's entry (0x802DDCA4) and before its return.
 extern "C" void a2ae_menus_begin(uint8_t* rdram, recomp_context*) {
@@ -136,6 +151,6 @@ namespace {
 }
 
 extern "C" void a2ae_frame_list_done(uint8_t* rdram, recomp_context*) {
-    int32_t task = MEM_W(0, gfx_sp_task);
-    sm64::scan_hires_font(rdram, (uint32_t)MEM_W(task_data_ptr, task));
+    const int32_t task = MEM_W(0, gfx_sp_task);
+    sm64::scan_hires_font(rdram, static_cast<uint32_t>(MEM_W(task_data_ptr, task)));
 }

@@ -143,6 +143,17 @@ The script copies the multiplayer ROM to `roms/` (git ignores it), finds its fun
 hashes in a `[rom]` table. The build takes the program's ROM from that table, so a program and its files always
 belong together. Edit `a2ae.toml`, never `a2ae-mp.toml`, which is written from it.
 
+### Checking the code
+
+This fork's own code is held to linters and formatters; upstream's files are left in upstream's style, this fork's
+lines in them included. The C++ (`src/game/hooks.cpp`, `src/main/live_recomp.*`, `src/main/rsp_*`) is checked by
+LLVM's clang-format and clang-tidy with `tools/own.clang-format` and `tools/own.clang-tidy`, whose first lines give
+the commands; clang-tidy reads a build's `compile_commands.json`. The Python tools are checked by
+`uvx ruff check`, `uvx ruff format --check` (`ruff.toml`) and pyright in strict mode (`pyrightconfig.json`):
+`uv run --no-project --with rabbitizer --with xxhash --with pyright pyright`. The shell scripts are checked by
+`uvx --from shellcheck-py shellcheck -o all -e SC2250 tools/build_a2ae.sh tools/recomp_a2ae.sh` and formatted by
+`uvx --from shfmt-py shfmt -i 4 -ci -sr -w` on the same two files.
+
 ### What else is here
 
 `tools/` also holds upstream's scripts (`recompile.sh`, `release.sh`, `build_web.sh` and others), which are for

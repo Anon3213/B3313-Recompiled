@@ -1,0 +1,64 @@
+# clang-tidy's checks for this fork's own C++ (src/game/hooks.cpp, src/main/live_recomp.*, src/main/rsp_*), kept here
+# rather than as the root's .clang-tidy so that upstream's files are not held to them. Run with a build's
+# compile_commands.json, the rspcheck build's for the code only it compiles:
+#   clang-tidy --config-file=tools/own.clang-tidy -p build-live-release \
+#       src/game/hooks.cpp src/main/live_recomp.cpp src/main/rsp_interpreter.cpp
+#   clang-tidy --config-file=tools/own.clang-tidy -p build-rspcheck \
+#       src/main/rsp_interpreter.cpp src/main/rsp_check_recompiled.cpp
+# Every group strict, less the checks that do not fit code working on the console's memory, each with its reason.
+Checks: >
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -modernize-use-trailing-return-type,
+  -misc-include-cleaner,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-cstyle-cast,
+  -bugprone-signed-bitwise,
+  -cppcoreguidelines-pro-type-vararg,
+  -cert-err33-c,
+  -cppcoreguidelines-avoid-c-arrays,
+  -modernize-avoid-c-arrays,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -concurrency-mt-unsafe,
+  -readability-named-parameter,
+  -modernize-use-designated-initializers,
+  -cppcoreguidelines-avoid-do-while
+# Why each check left out does not fit:
+# - magic numbers, identifier length: the console's addresses, opcodes and fields are numbers, named where they are
+#   used (the rsp's rs, rt, vd...).
+# - trailing return types: a style, not a defect; upstream does not use them.
+# - include-cleaner: recomp.h and the runtime's headers give through each other what the game's code needs.
+# - pro-bounds-*, pro-type-reinterpret-cast: RDRAM, DMEM and IMEM are byte arrays read as the console's words, by
+#   offsets the game and the microcode give; the runtime's MEM_* macros do so too, with C casts (pro-type-cstyle-cast
+#   sees those in every use; modernize-avoid-c-style-cast still checks this code's own).
+# - signed-bitwise: the game's registers and words are signed (recomp_context's gpr, MEM_W), as the console's are.
+# - pro-type-vararg, cert-err33-c: the program's log lines are printf's, and a log line that fails to print is no error.
+# - C arrays: the decoding and hook tables are constant arrays, bounded by std::size where indexed.
+# - non-const globals: the hooks are called by the C runtime with no context of their own, so their state is the file's.
+# - mt-unsafe: getenv and exit; nothing in the program changes its environment.
+# - named-parameter: an override that ignores a parameter leaves it unnamed.
+# - designated initializers: the tables read best a row at a time, positionally.
+# - do-while: RT64's gEX* command macros expand to do-while (rt64_extended_gbi.h).
+CheckOptions:
+  - key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
+    value: true
+  - key: cppcoreguidelines-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
+    value: true
+HeaderFilterRegex: 'src[/\\](main|game)[/\\](live_recomp|rsp_interpreter)\.hpp'
+WarningsAsErrors: ''

@@ -21,7 +21,7 @@
 #                               (tools/build_n64recomp.sh builds it there)
 # and it runs Python through uv (rabbitizer and xxhash are fetched into uv's cache).
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 mode="${1:-}"
 extra=()
 [[ -f tools/extra_starts.txt ]] && extra=(tools/extra_starts.txt)
@@ -39,7 +39,10 @@ if [[ $mode == mp || $mode == live ]]; then
     # a2ae.toml's main_func hook loads the multiplayer code segment at the place the build gave it.
     segment=$(awk '$2 == "mpseg_romstart" { r = $1 } $2 == "mpseg_start" { v = $1 } $2 == "mpseg_end" { e = $1 }
         END { printf "load_overlays(0x%X, (int)0x%s, 0x%X)", strtonum("0x" r), v, strtonum("0x" e) - strtonum("0x" v) }' "$sym")
-    grep -qF "$segment" a2ae.toml || { echo "a2ae.toml's main_func hook lacks $segment"; exit 1; }
+    grep -qF "$segment" a2ae.toml || {
+        echo "a2ae.toml's main_func hook lacks $segment"
+        exit 1
+    }
     mp_args=(--multiplayer "$multiplayer/TrollEngine/Multiplayer" "$sym")
 elif [[ -z $mode ]]; then
     rom=roms/a2ae.z64
@@ -59,21 +62,29 @@ uv run --no-project --with rabbitizer --with xxhash python -I tools/find_funcs.p
 if [[ $mode == mp || $mode == live ]]; then
     # Each line must be found, or a2ae.toml changed under the substitutions.
     written() {
-        local file=$1; shift
+        local file=$1
+        shift
         for line in "$@"; do
-            grep -qxF "$line" "$file" || { echo "$file: no line $line"; exit 1; }
+            grep -qxF "$line" "$file" || {
+                echo "$file: no line $line"
+                exit 1
+            }
         done
     }
-    { echo "# Written by tools/recomp_a2ae.sh mp from a2ae.toml, for the multiplayer ROM: edit that."
-      sed -e 's|^symbols_file_path = .*|symbols_file_path = "syms/a2ae-mp.syms.toml"|' \
-          -e 's|^rom_file_path = .*|rom_file_path = "roms/a2ae-mp.z64"|' \
-          -e 's|^output_func_path = .*|output_func_path = "RecompiledFuncsMP"|' a2ae.toml | tr -d '\r'
-      echo
-      sed -n '/^# The ROM these functions are in/,/^$/p' "$syms"
+    {
+        echo "# Written by tools/recomp_a2ae.sh mp from a2ae.toml, for the multiplayer ROM: edit that."
+        sed -e 's|^symbols_file_path = .*|symbols_file_path = "syms/a2ae-mp.syms.toml"|' \
+            -e 's|^rom_file_path = .*|rom_file_path = "roms/a2ae-mp.z64"|' \
+            -e 's|^output_func_path = .*|output_func_path = "RecompiledFuncsMP"|' a2ae.toml | tr -d '\r'
+        echo
+        sed -n '/^# The ROM these functions are in/,/^$/p' "$syms"
     } > a2ae-mp.toml
     written a2ae-mp.toml 'symbols_file_path = "syms/a2ae-mp.syms.toml"' 'rom_file_path = "roms/a2ae-mp.z64"' \
         'output_func_path = "RecompiledFuncsMP"'
-    grep -qE '^xxh3 = "[0-9a-f]{16}"$' a2ae-mp.toml || { echo "a2ae-mp.toml: no [rom] table"; exit 1; }
+    grep -qE '^xxh3 = "[0-9a-f]{16}"$' a2ae-mp.toml || {
+        echo "a2ae-mp.toml: no [rom] table"
+        exit 1
+    }
 fi
 
 python -I tools/ra_returns.py "$syms" "$rom" "$config" lib/N64ModernRuntime/N64Recomp/src/symbol_lists.cpp || exit 1
@@ -85,4 +96,4 @@ if [[ $mode != live ]]; then
     grep -vE "^\[Info\]|^Tail call" "$log" | tail -8
     echo "N64Recomp exit $status"
 fi
-exit $status
+exit "$status"

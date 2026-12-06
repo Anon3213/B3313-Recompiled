@@ -10,6 +10,11 @@ namespace sm64 {
     inline constexpr std::u8string_view program_id = u8"B3313Recompiled";
     inline constexpr std::string_view program_name = "B3313 Recompiled";
 
+    // An address of the game's as the runtime's MEM_* macros take it: a register's 32 bits, signed.
+    constexpr int32_t game_address(uint32_t address) {
+        return static_cast<int32_t>(address);
+    }
+
     // The game's code sections (register_overlays.cpp).
     void register_overlays();
 

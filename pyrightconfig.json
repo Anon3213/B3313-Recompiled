@@ -1,0 +1,11 @@
+{
+    "include": [
+        "tools/capture_lib_edits.py",
+        "tools/filter_datasyms.py",
+        "tools/find_funcs.py",
+        "tools/pack_live.py",
+        "tools/ra_returns.py"
+    ],
+    "pythonVersion": "3.12",
+    "typeCheckingMode": "strict"
+}

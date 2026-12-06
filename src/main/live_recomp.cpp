@@ -1,8 +1,8 @@
-// The load-time build (CMakeLists.txt's A2AE_LIVE): the program carries none of
-// the game's code. When the game starts, the code is recompiled from the player's ROM with N64Recomp's live recompiler
-// (LiveRecomp, sljit), from the same function list and configuration N64Recomp is given ahead of time (a2ae-mp.toml
-// and its syms file), and put where the ahead-of-time build's functions are: the runtime's section table, which
-// load_overlays and every call by address go through.
+// The load-time build (CMakeLists.txt's A2AE_LIVE): the program carries none of the game's code. When the game starts,
+// the code is recompiled from the player's ROM with N64Recomp's live recompiler (LiveRecomp, sljit), from the same
+// function list and configuration N64Recomp is given ahead of time (a2ae-mp.toml and its syms file), and put where the
+// ahead-of-time build's functions are: the runtime's section table, which load_overlays and every call by address go
+// through.
 //
 // What the ahead-of-time recompiler takes from a2ae-mp.toml is taken here too: the renames of libultra's functions to
 // the runtime's, the stubs, the ignored functions and the instruction patches. Its hooks are C text, which only the
@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <memory>
@@ -30,6 +31,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 // The runtime's headers first: they include Windows.h, whose CONST rabbitizer's headers (through N64Recomp's) define
@@ -47,6 +49,7 @@
 #include <toml++/toml.hpp>
 
 #include "live_recomp.hpp"
+#include "sm64.h"
 
 // When the frame began (main.cpp), for the frame-time hooks.
 extern "C" long a2ae_frame_start;
@@ -108,7 +111,8 @@ namespace {
         void emit_goto(const std::string&) const final {}
         void emit_label(const std::string&) const final {}
         void emit_jtbl_addend_declaration(const N64Recomp::JumpTable&, int) const final {}
-        void emit_branch_condition(const N64Recomp::ConditionalBranchOp&, const N64Recomp::InstructionContext&) const final {}
+        void emit_branch_condition(const N64Recomp::ConditionalBranchOp&,
+                                   const N64Recomp::InstructionContext&) const final {}
         void emit_branch_close() const final {}
         void emit_switch(const N64Recomp::Context&, const N64Recomp::JumpTable&, int) const final {}
         void emit_case(int, const std::string&) const final {}
@@ -136,9 +140,12 @@ namespace {
     // ahead-of-time output; sljit's code would run on into the next function's.
     class LoadTimeGenerator final : public N64Recomp::Generator {
     public:
-        LoadTimeGenerator(N64Recomp::LiveGenerator& live, const N64Recomp::Context& context, const std::vector<bool>& by_lookup)
+        LoadTimeGenerator(N64Recomp::LiveGenerator& live, const N64Recomp::Context& context,
+                          const std::vector<bool>& by_lookup)
             : live(live), context(context), by_lookup(by_lookup) {}
-        mutable bool unexpected_static = false;
+
+        // Whether the code called a static function the search for statics did not find, which it cannot reach.
+        bool met_unexpected_static() const { return unexpected_static; }
 
         // The game runs with the FPU's FR bit clear, where an odd float register is the upper half of the even one
         // below it (ctx->f_odd points into the even registers' upper halves). The live generator writes 64 bits for
@@ -147,7 +154,8 @@ namespace {
         // before $f20), and stopped Goddard's Mario head on "Non-singular matrix". mov.s is given as a 32-bit move;
         // lwc1 keeps the odd register in the odd register's own context slot, unused with FR clear, and puts it back.
         void process_binary_op(const N64Recomp::BinaryOp& op, const N64Recomp::InstructionContext& ctx) const final {
-            if (op.type != N64Recomp::BinaryOpType::LW || op.output != N64Recomp::Operand::FtU32L || (ctx.ft & 1) != 0) {
+            if (op.type != N64Recomp::BinaryOpType::LW || op.output != N64Recomp::Operand::FtU32L ||
+                (ctx.ft & 1) != 0) {
                 live.process_binary_op(op, ctx);
                 return;
             }
@@ -155,9 +163,11 @@ namespace {
             pair.fd = ctx.ft + 1;
             pair.fs = ctx.ft + 1;
             // The odd register (through f_odd) into its own slot, the load, then the odd register back, 32 bits.
-            live.process_unary_op({ N64Recomp::UnaryOpType::None, N64Recomp::Operand::Fd, N64Recomp::Operand::FsU32L }, pair);
+            live.process_unary_op({ N64Recomp::UnaryOpType::None, N64Recomp::Operand::Fd, N64Recomp::Operand::FsU32L },
+                                  pair);
             live.process_binary_op(op, ctx);
-            live.process_unary_op({ N64Recomp::UnaryOpType::None, N64Recomp::Operand::FdU32L, N64Recomp::Operand::Fs }, pair);
+            live.process_unary_op({ N64Recomp::UnaryOpType::None, N64Recomp::Operand::FdU32L, N64Recomp::Operand::Fs },
+                                  pair);
         }
         void process_unary_op(const N64Recomp::UnaryOp& op, const N64Recomp::InstructionContext& ctx) const final {
             if (op.operation == N64Recomp::UnaryOpType::None && op.output == N64Recomp::Operand::Fd &&
@@ -169,17 +179,19 @@ namespace {
             }
             live.process_unary_op(op, ctx);
         }
-        void process_store_op(const N64Recomp::StoreOp& op, const N64Recomp::InstructionContext& ctx) const final { live.process_store_op(op, ctx); }
+        void process_store_op(const N64Recomp::StoreOp& op, const N64Recomp::InstructionContext& ctx) const final {
+            live.process_store_op(op, ctx);
+        }
         void emit_function_start(const std::string& name, size_t index) const final {
             current = index;
             live.emit_function_start(name, index);
         }
         void emit_function_end() const final {
             live.emit_return(context, current);
-            // Each jump table's holes (an entry of 0, analysis.cpp: data Troll Engine kept in a table, in cases the game
-            // never takes) lead here, to stop the game as the C output's switch error does. The live generator has
+            // Each jump table's holes (an entry of 0, analysis.cpp: data Troll Engine kept in a table, in cases the
+            // game never takes) lead here, to stop the game as the C output's switch error does. The live generator has
             // no holes, so a hole is given a label of its own, at the switch's jr plus one, where no instruction is.
-            for (uint32_t jr_vram : holes) {
+            for (const uint32_t jr_vram : holes) {
                 live.emit_label(fmt::format("L_{:08X}", jr_vram + 1));
                 live.emit_do_break(jr_vram);
                 live.emit_return(context, current);
@@ -189,7 +201,8 @@ namespace {
         }
         void emit_function_call_lookup(uint32_t addr) const final { live.emit_function_call_lookup(addr); }
         void emit_function_call_by_register(int reg) const final { live.emit_function_call_by_register(reg); }
-        void emit_function_call_reference_symbol(const N64Recomp::Context& c, uint16_t section, size_t symbol, uint32_t offset) const final {
+        void emit_function_call_reference_symbol(const N64Recomp::Context& c, uint16_t section, size_t symbol,
+                                                 uint32_t offset) const final {
             live.emit_function_call_reference_symbol(c, section, symbol, offset);
         }
         void emit_function_call(const N64Recomp::Context& c, size_t index) const final {
@@ -202,9 +215,10 @@ namespace {
         // A call of a static: the recompiler calls one by name even once it is a function, if it is empty (where a
         // function of no size starts, which a call never matches).
         void emit_named_function_call(const std::string& name) const final {
-            auto found = context.functions_by_name.find(name);
+            const auto found = context.functions_by_name.find(name);
             if (found == context.functions_by_name.end() || by_lookup[found->second]) {
-                fprintf(stderr, "load-time recompiler: a call of %s, a static function not found beforehand\n", name.c_str());
+                fprintf(stderr, "load-time recompiler: a call of %s, a static function not found beforehand\n",
+                        name.c_str());
                 unexpected_static = true;
                 return;
             }
@@ -213,16 +227,21 @@ namespace {
         void emit_tail_call_start(const N64Recomp::Context& c) const final { live.emit_tail_call_start(c); }
         void emit_goto(const std::string& target) const final { live.emit_goto(target); }
         void emit_label(const std::string& label) const final { live.emit_label(label); }
-        void emit_jtbl_addend_declaration(const N64Recomp::JumpTable& jtbl, int reg) const final { live.emit_jtbl_addend_declaration(jtbl, reg); }
-        void emit_branch_condition(const N64Recomp::ConditionalBranchOp& op, const N64Recomp::InstructionContext& ctx) const final { live.emit_branch_condition(op, ctx); }
+        void emit_jtbl_addend_declaration(const N64Recomp::JumpTable& jtbl, int reg) const final {
+            live.emit_jtbl_addend_declaration(jtbl, reg);
+        }
+        void emit_branch_condition(const N64Recomp::ConditionalBranchOp& op,
+                                   const N64Recomp::InstructionContext& ctx) const final {
+            live.emit_branch_condition(op, ctx);
+        }
         void emit_branch_close() const final { live.emit_branch_close(); }
         void emit_switch(const N64Recomp::Context& c, const N64Recomp::JumpTable& jtbl, int reg) const final {
-            if (std::find(jtbl.entries.begin(), jtbl.entries.end(), 0u) == jtbl.entries.end()) {
+            if (std::ranges::find(jtbl.entries, 0U) == jtbl.entries.end()) {
                 live.emit_switch(c, jtbl, reg);
                 return;
             }
             N64Recomp::JumpTable filled = jtbl;
-            std::replace(filled.entries.begin(), filled.entries.end(), 0u, jtbl.jr_vram + 1);
+            std::ranges::replace(filled.entries, 0U, jtbl.jr_vram + 1);
             holes.push_back(jtbl.jr_vram);
             live.emit_switch(c, filled, reg);
         }
@@ -244,11 +263,15 @@ namespace {
         void emit_comment(const std::string& comment) const final { live.emit_comment(comment); }
 
     private:
+        // The generator only lives within the recompiling, and holds what that owns.
+        // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
         N64Recomp::LiveGenerator& live;
         const N64Recomp::Context& context;
         const std::vector<bool>& by_lookup;
+        // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+        mutable bool unexpected_static = false;
         mutable size_t current = 0;
-        mutable std::vector<uint32_t> holes{};
+        mutable std::vector<uint32_t> holes;
     };
 
     // What stays after the recompilation: the code and the section table the runtime reads.
@@ -266,8 +289,20 @@ namespace {
     };
     std::vector<Segment> boot_segments;
 
+    // A hook's number, and from Traced on, Traced plus a traced function's index (traced_names): it is a size_t number
+    // and not a scoped enum for that.
+    // NOLINTNEXTLINE(cppcoreguidelines-use-enum-class, performance-enum-size)
     enum Hook : size_t {
-        MainFunc, FrameStart, FrameEnd, AudioWait, MenusBegin, MenusEnd, TransitionBegin, TransitionEnd, FrameListDone, Traced
+        MainFunc,
+        FrameStart,
+        FrameEnd,
+        AudioWait,
+        MenusBegin,
+        MenusEnd,
+        TransitionBegin,
+        TransitionEnd,
+        FrameListDone,
+        Traced,
     };
 
     // The configuration's hooks that call src/game/hooks.cpp, by the function hooked and whether before its return.
@@ -276,6 +311,7 @@ namespace {
         bool at_return;
         Hook hook;
     };
+    // clang-format off: a hook on each line
     constexpr NativeHook native_hooks[] = {
         { "wait_for_audio_frames", false, AudioWait },
         { "render_menus_and_dialogs", false, MenusBegin },
@@ -284,6 +320,7 @@ namespace {
         { "render_screen_transition", true, TransitionEnd },
         { "create_gfx_task_structure", true, FrameListDone },
     };
+    // clang-format on
 
     // A2AE_LIVE_TRACE: every function's entry, kept in a ring with its thread, and printed when the game's frame count
     // stops for three seconds, to find where a game that stopped is.
@@ -296,33 +333,48 @@ namespace {
     std::atomic<size_t> trace_next{ 0 };
     std::vector<std::string> traced_names;
 
-    void watch_frames(uint8_t* rdram) {
+    // The game's variables read and written here, by the decomp's names.
+    using sm64::game_address;
+    constexpr int32_t global_timer = game_address(0x8032D5D4);   // gGlobalTimer, s32: the game's frame count
+    constexpr int32_t current_level = game_address(0x8032DDF8);  // gCurrLevelNum, s16: 1 at the menus
+    constexpr int32_t current_area = game_address(0x8033BACA);   // gCurrAreaIndex, s16
+    constexpr int32_t warp_type = game_address(0x8033B248);      // sWarpDest.type, u8
+    constexpr int32_t level_to_start = game_address(0x8033B250); // D_80339EE0, s16: the level a new file starts in
+    constexpr int32_t play_mode = game_address(0x8033B238);      // sCurrPlayMode, s16
+    constexpr int16_t play_mode_change_level = 4;
+
+    // Prints the trace's last functions entered on each thread, the game having stopped at `frame`.
+    void print_trace(int32_t frame) {
+        const size_t end = trace_next.load();
+        std::unordered_map<uint32_t, std::vector<uint32_t>> by_thread{};
+        for (size_t i = end > trace_size ? end - trace_size : 0; i < end; i++) {
+            const Entry& e = trace[i % trace_size];
+            std::vector<uint32_t>& calls = by_thread[e.thread.load()];
+            if (calls.empty() || calls.back() != e.func.load()) {
+                calls.push_back(e.func.load());
+            }
+        }
+        printf("load-time recompiler: the game stopped at frame %d; the last functions entered:\n", frame);
+        for (auto& [thread, calls] : by_thread) {
+            printf("thread %u:", thread);
+            for (size_t i = calls.size() > 150 ? calls.size() - 150 : 0; i < calls.size(); i++) {
+                printf(" %s", traced_names[calls[i]].c_str());
+            }
+            printf("\n");
+        }
+        fflush(stdout);
+    }
+
+    void watch_frames(const uint8_t* rdram) {
         int32_t last = -1;
         int still = 0;
         while (true) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
-            int32_t now = MEM_W(0, (int32_t)0x8032D5D4);
+            const int32_t now = MEM_W(0, global_timer);
             still = now == last ? still + 1 : 0;
             last = now;
             if (still == 3) {
-                size_t end = trace_next.load();
-                std::unordered_map<uint32_t, std::vector<uint32_t>> by_thread{};
-                for (size_t i = end > trace_size ? end - trace_size : 0; i < end; i++) {
-                    const Entry& e = trace[i % trace_size];
-                    std::vector<uint32_t>& calls = by_thread[e.thread.load()];
-                    if (calls.empty() || calls.back() != e.func.load()) {
-                        calls.push_back(e.func.load());
-                    }
-                }
-                printf("load-time recompiler: the game stopped at frame %d; the last functions entered:\n", now);
-                for (auto& [thread, calls] : by_thread) {
-                    printf("thread %u:", thread);
-                    for (size_t i = calls.size() > 150 ? calls.size() - 150 : 0; i < calls.size(); i++) {
-                        printf(" %s", traced_names[calls[i]].c_str());
-                    }
-                    printf("\n");
-                }
-                fflush(stdout);
+                print_trace(now);
             }
         }
     }
@@ -331,85 +383,84 @@ namespace {
     // are, and its hooks that call src/game/hooks.cpp.
     void run_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         if (hook >= Traced) {
-            size_t at = trace_next.fetch_add(1);
+            const size_t at = trace_next.fetch_add(1);
             trace[at % trace_size].thread.store(GetCurrentThreadId());
             trace[at % trace_size].func.store(static_cast<uint32_t>(hook - Traced));
             return;
         }
         switch (hook) {
-            case AudioWait:
-                a2ae_wait_for_audio_frames(rdram, ctx);
-                break;
-            case MenusBegin:
-                a2ae_menus_begin(rdram, ctx);
-                break;
-            case MenusEnd:
-                a2ae_menus_end(rdram, ctx);
-                break;
-            case TransitionBegin:
-                a2ae_transition_begin(rdram, ctx);
-                break;
-            case TransitionEnd:
-                a2ae_transition_end(rdram, ctx);
-                break;
-            case FrameListDone:
-                a2ae_frame_list_done(rdram, ctx);
-                break;
-            case MainFunc:
-                for (const Segment& segment : boot_segments) {
-                    load_overlays(segment.rom, segment.ram, segment.size);
-                }
-                break;
-            case FrameStart: {
-                a2ae_frame_start = clock();
-                static int started, frames;
-                if (!started) {
-                    const char* level = getenv("A2AE_START_LEVEL");
-                    if (level == NULL) {
-                        started = 1;
-                    } else if (MEM_H(0, (int32_t)0x8032DDF8) > 1 && ++frames > 60) {
-                        MEM_B(0, (int32_t)0x8033B248) = 0;
-                        MEM_H(0, (int32_t)0x8033B250) = atoi(level);
-                        MEM_H(0, (int32_t)0x8033B238) = 4;
-                        started = 1;
-                    }
-                }
-                break;
+        case AudioWait: a2ae_wait_for_audio_frames(rdram, ctx); break;
+        case MenusBegin: a2ae_menus_begin(rdram, ctx); break;
+        case MenusEnd: a2ae_menus_end(rdram, ctx); break;
+        case TransitionBegin: a2ae_transition_begin(rdram, ctx); break;
+        case TransitionEnd: a2ae_transition_end(rdram, ctx); break;
+        case FrameListDone: a2ae_frame_list_done(rdram, ctx); break;
+        case MainFunc:
+            for (const Segment& segment : boot_segments) {
+                load_overlays(segment.rom, segment.ram, segment.size);
             }
-            case FrameEnd: {
-                static long first, last, prev;
-                static int frames, late;
-                static long longest;
-                frames++;
-                long now = clock();
-                if (first == 0) first = now;
-                if (prev != 0) {
-                    long took = now - prev;
-                    if (took > longest) longest = took;
-                    if (took > 45) {
-                        late++;
-                        printf("slow frame at %.2f s: %ld ms, the game's work %ld ms, level %d area %d\n", (now - first) / 1000.0,
-                            took, now - a2ae_frame_start, MEM_H(0, (int32_t)0x8032DDF8), MEM_H(0, (int32_t)0x8033BACA));
-                    }
+            break;
+        case FrameStart: {
+            a2ae_frame_start = clock();
+            static int started;
+            static int frames;
+            if (started == 0) {
+                const char* level = getenv("A2AE_START_LEVEL");
+                if (level == nullptr) {
+                    started = 1;
+                } else if (MEM_H(0, current_level) > 1 && ++frames > 60) {
+                    // A level is started as the file select starts one, once the game is past its menus.
+                    int16_t number = 0;
+                    std::from_chars(level, level + strlen(level), number);
+                    MEM_B(0, warp_type) = 0;
+                    MEM_H(0, level_to_start) = number;
+                    MEM_H(0, play_mode) = play_mode_change_level;
+                    started = 1;
                 }
-                prev = now;
-                if (now - last >= 5000) {
-                    printf("game frames per second: %.1f, longest %ld ms, %d over 45 ms\n", frames * 1000.0 / (now - last),
-                        longest, late);
-                    fflush(NULL);
-                    last = now;
-                    frames = 0;
-                    late = 0;
-                    longest = 0;
-                }
-                break;
             }
+            break;
+        }
+        case FrameEnd: {
+            static long first;
+            static long last;
+            static long prev;
+            static int frames;
+            static int late;
+            static long longest;
+            frames++;
+            const long now = clock();
+            if (first == 0) {
+                first = now;
+            }
+            if (prev != 0) {
+                const long took = now - prev;
+                longest = std::max(took, longest);
+                if (took > 45) {
+                    late++;
+                    printf("slow frame at %.2f s: %ld ms, the game's work %ld ms, level %d area %d\n",
+                           (now - first) / 1000.0, took, now - a2ae_frame_start, MEM_H(0, current_level),
+                           MEM_H(0, current_area));
+                }
+            }
+            prev = now;
+            if (now - last >= 5000) {
+                printf("game frames per second: %.1f, longest %ld ms, %d over 45 ms\n", frames * 1000.0 / (now - last),
+                       longest, late);
+                fflush(nullptr);
+                last = now;
+                frames = 0;
+                late = 0;
+                longest = 0;
+            }
+            break;
+        }
+        default: break; // Traced and those after it, taken above
         }
     }
 
     // As N64Recomp's main.cpp prepares a context read from a symbols file for its configuration.
     void prepare(N64Recomp::Context& context, const N64Recomp::Config& config) {
-        auto rename = [&context](size_t index, const std::string& name) {
+        const auto rename = [&context](size_t index, const std::string& name) {
             N64Recomp::Function& func = context.functions[index];
             context.functions_by_name.erase(func.name);
             func.name = name;
@@ -429,8 +480,8 @@ namespace {
                 func.ignored = false;
             }
         }
-        auto named = [&context](const std::string& name, const char* what) -> N64Recomp::Function& {
-            auto found = context.functions_by_name.find(name);
+        const auto named = [&context](const std::string& name, const char* what) -> N64Recomp::Function& {
+            const auto found = context.functions_by_name.find(name);
             if (found == context.functions_by_name.end()) {
                 fail(std::string{ what } + " " + name + " is in no function");
             }
@@ -444,7 +495,7 @@ namespace {
         }
         for (const N64Recomp::InstructionPatch& patch : config.instruction_patches) {
             N64Recomp::Function& func = named(patch.func_name, "instruction patch's function");
-            size_t index = (static_cast<uint32_t>(patch.vram) - func.vram) / sizeof(uint32_t);
+            const size_t index = (static_cast<uint32_t>(patch.vram) - func.vram) / sizeof(uint32_t);
             if (index >= func.words.size()) {
                 fail("an instruction patch lies outside " + func.name);
             }
@@ -452,51 +503,57 @@ namespace {
         }
     }
 
+    // Where the static at `vram` ends: at the first function at or after it, as N64Recomp's main.cpp has it (a static
+    // where a function of no size starts is empty), or at the next static known, or at the section's end.
+    uint32_t static_end(const N64Recomp::Section& section, const std::vector<uint32_t>& section_starts,
+                        const std::set<uint32_t>& known, uint32_t vram) {
+        uint32_t end = section.ram_addr + section.size;
+        const auto after = std::ranges::lower_bound(section_starts, vram);
+        if (after != section_starts.end()) {
+            end = *after;
+        }
+        for (const uint32_t other : known) {
+            if (other > vram && other < end) {
+                end = other;
+            }
+        }
+        return end;
+    }
+
     // As N64Recomp's main.cpp makes a function of each static it found, and finds the statics those call in turn.
     size_t add_statics(N64Recomp::Context& context) {
         FindingGenerator finder{};
         std::vector<std::vector<uint32_t>> statics(context.sections.size());
         std::ostringstream unused{};
-        size_t original_count = context.functions.size();
+        const size_t original_count = context.functions.size();
         for (size_t index = 0; index < original_count; index++) {
             const N64Recomp::Function& func = context.functions[index];
-            if (!func.ignored && !func.words.empty()) {
-                if (!N64Recomp::recompile_function_custom(finder, context, index, unused, statics, false)) {
-                    fail("could not read " + func.name);
-                }
+            if ((!func.ignored && !func.words.empty()) &&
+                (!N64Recomp::recompile_function_custom(finder, context, index, unused, statics, false))) {
+                fail("could not read " + func.name);
             }
         }
         for (size_t section_index = 0; section_index < context.sections.size(); section_index++) {
-            N64Recomp::Section& section = context.sections[section_index];
+            const N64Recomp::Section& section = context.sections[section_index];
             std::vector<uint32_t> section_starts = section.function_addrs;
-            std::sort(section_starts.begin(), section_starts.end());
+            std::ranges::sort(section_starts);
             std::set<uint32_t> known{ statics[section_index].begin(), statics[section_index].end() };
             std::vector<uint32_t> pending{ known.begin(), known.end() };
             for (size_t next = 0; next < pending.size(); next++) {
-                uint32_t vram = pending[next];
-                uint32_t end = section.ram_addr + section.size;
-                // The first function at or after it, as main.cpp: a static where a function of no size starts is empty.
-                auto after = std::lower_bound(section_starts.begin(), section_starts.end(), vram);
-                if (after != section_starts.end()) {
-                    end = *after;
-                }
-                for (uint32_t other : known) {
-                    if (other > vram && other < end) {
-                        end = other;
-                    }
-                }
-                uint32_t rom = vram - section.ram_addr + section.rom_addr;
-                const uint32_t* words = reinterpret_cast<const uint32_t*>(context.rom.data() + rom);
-                size_t index = context.functions.size();
+                const uint32_t vram = pending[next];
+                const uint32_t end = static_end(section, section_starts, known, vram);
+                const uint32_t rom = vram - section.ram_addr + section.rom_addr;
+                const auto* words = reinterpret_cast<const uint32_t*>(context.rom.data() + rom);
+                const size_t index = context.functions.size();
                 char name_text[32];
                 snprintf(name_text, sizeof(name_text), "static_%zu_%08X", section_index, vram);
-                std::string name{ name_text };
-                context.functions.emplace_back(vram, rom, std::vector<uint32_t>(words, words + (end - vram) / 4), name,
-                    static_cast<uint16_t>(section_index), false);
+                const std::string name{ name_text };
+                context.functions.emplace_back(vram, rom, std::vector<uint32_t>(words, words + ((end - vram) / 4)),
+                                               name, static_cast<uint16_t>(section_index), false);
                 context.functions_by_vram[vram].push_back(index);
                 context.functions_by_name[name] = index;
                 context.section_functions[section_index].push_back(index);
-                size_t before = statics[section_index].size();
+                const size_t before = statics[section_index].size();
                 if (!N64Recomp::recompile_function_custom(finder, context, index, unused, statics, false)) {
                     fail("could not read " + name);
                 }
@@ -525,6 +582,186 @@ namespace {
         return named != nullptr ? named : "a2ae-mp.toml";
     }
 
+    // The configuration's hook on `hook`'s function that src/game/hooks.cpp carries out, if it is one.
+    const NativeHook* native_hook_for(const N64Recomp::FunctionTextHook& hook) {
+        const NativeHook* native = nullptr;
+        for (const NativeHook& known : native_hooks) {
+            if (hook.func_name == known.func && (hook.before_vram != 0) == known.at_return) {
+                native = &known;
+            }
+        }
+        return native;
+    }
+
+    // Stops unless the hook is before the function's one jr $ra: a hook run at each return here runs before that one
+    // instruction ahead of time.
+    void check_before_one_return(const N64Recomp::Function& func, const N64Recomp::FunctionTextHook& hook) {
+        size_t returns = 0;
+        bool at_jr_ra = false;
+        for (size_t i = 0; i < func.words.size(); i++) {
+            if (byteswap(func.words[i]) == 0x03E00008U) {
+                returns++;
+                at_jr_ra |= func.vram + (i * 4) == static_cast<uint32_t>(hook.before_vram);
+            }
+        }
+        if (returns != 1 || !at_jr_ra) {
+            fail("the hook on " + hook.func_name + " is not before its one return");
+        }
+    }
+
+    // The code segments main_func's hook loads, read out of its text: load_overlays(rom, (int)ram, size) calls.
+    void read_boot_segments(const std::string& text) {
+        static const std::regex call{
+            R"(load_overlays\((0x[0-9A-Fa-f]+), \(int\)(0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)\))"
+        };
+        for (std::sregex_iterator it{ text.begin(), text.end(), call }, end; it != end; ++it) {
+            boot_segments.push_back({
+                static_cast<uint32_t>(std::stoul((*it)[1], nullptr, 16)),
+                static_cast<int32_t>(std::stoul((*it)[2], nullptr, 16)),
+                static_cast<uint32_t>(std::stoul((*it)[3], nullptr, 16)),
+            });
+        }
+    }
+
+    // The hooks the configuration has as C text, carried out here: by function index, the hook run at its entry and
+    // the hook run at its return.
+    // NOLINTNEXTLINE(bugprone-exception-escape): its move may throw only as MSVC's unordered_map's may, never in use.
+    struct Hooks {
+        std::unordered_map<size_t, size_t> entry;
+        std::unordered_map<size_t, size_t> at_return;
+    };
+
+    Hooks read_hooks(const N64Recomp::Config& config, const N64Recomp::Context& context) {
+        Hooks hooks{};
+        for (const N64Recomp::FunctionTextHook& hook : config.function_hooks) {
+            const size_t index = context.functions_by_name.at(hook.func_name);
+            const NativeHook* native = native_hook_for(hook);
+            if (native != nullptr && native->at_return) {
+                check_before_one_return(context.functions[index], hook);
+                hooks.at_return[index] = native->hook;
+            } else if (native != nullptr) {
+                hooks.entry[index] = native->hook;
+            } else if (hook.func_name == "main_func" && hook.before_vram == 0) {
+                read_boot_segments(hook.text);
+                hooks.entry[index] = MainFunc;
+            } else if (hook.func_name == "func_807F1C00" && hook.before_vram == 0) {
+                hooks.entry[index] = FrameStart;
+            } else if (hook.func_name == "display_and_vsync" && hook.before_vram == 0) {
+                hooks.entry[index] = FrameEnd;
+            } else {
+                printf("load-time recompiler: leaves out the hook on %s\n", hook.func_name.c_str());
+            }
+        }
+        if (boot_segments.empty()) {
+            fail("main_func's hook loads no code segments");
+        }
+        return hooks;
+    }
+
+    // Which functions are called by address: those the runtime supplies. A static is made even when empty, as ahead
+    // of time, where it returns at once.
+    std::vector<bool> called_by_lookup(const N64Recomp::Context& context, size_t statics) {
+        std::vector<bool> by_lookup(context.functions.size());
+        const size_t first_static = context.functions.size() - statics;
+        for (size_t index = 0; index < context.functions.size(); index++) {
+            const N64Recomp::Function& func = context.functions[index];
+            by_lookup[index] = func.ignored || (func.words.empty() && index < first_static);
+        }
+        return by_lookup;
+    }
+
+    // A2AE_LIVE_DIAGNOSE: each function alone, with every call by address, to name those sljit cannot generate.
+    void name_functions_not_generated(const N64Recomp::Context& context, const N64Recomp::LiveGeneratorInputs& inputs,
+                                      const std::vector<bool>& by_lookup) {
+        const std::vector<bool> all_by_lookup(context.functions.size(), true);
+        std::vector<std::vector<uint32_t>> no_statics(context.sections.size());
+        size_t bad = 0;
+        for (size_t index = 0; index < context.functions.size(); index++) {
+            if (by_lookup[index]) {
+                continue;
+            }
+            N64Recomp::LiveGenerator one{ context.functions.size(), inputs };
+            LoadTimeGenerator alone{ one, context, all_by_lookup };
+            std::ostringstream unused{};
+            const bool read = N64Recomp::recompile_function_custom(alone, context, index, unused, no_statics, false);
+            const N64Recomp::LiveGeneratorOutput made = one.finish();
+            if (!read || !made.good) {
+                printf("load-time recompiler: cannot generate %s (0x%08X, %zu words)\n",
+                       context.functions[index].name.c_str(), context.functions[index].vram,
+                       context.functions[index].words.size());
+                bad++;
+            }
+        }
+        printf("load-time recompiler: %zu functions cannot be generated\n", bad);
+        fflush(stdout);
+    }
+
+    // Generates every function not called by address into `live`, and gives how many.
+    size_t generate_functions(N64Recomp::LiveGenerator& live, const N64Recomp::Context& context,
+                              const std::vector<bool>& by_lookup) {
+        LoadTimeGenerator generator{ live, context, by_lookup };
+        std::vector<std::vector<uint32_t>> no_statics(context.sections.size());
+        size_t generated = 0;
+        for (size_t index = 0; index < context.functions.size(); index++) {
+            if (by_lookup[index]) {
+                continue;
+            }
+            std::ostringstream unused{};
+            if (!N64Recomp::recompile_function_custom(generator, context, index, unused, no_statics, false) ||
+                generator.met_unexpected_static()) {
+                fail("could not recompile " + context.functions[index].name);
+            }
+            generated++;
+        }
+        return generated;
+    }
+
+    // The section table, as N64Recomp writes it ahead of time (recomp_overlays.inl), pointing at the code made now, and
+    // the game's entrypoint in it.
+    void fill_section_table(const N64Recomp::Context& context, const std::vector<bool>& by_lookup, int32_t entry) {
+        section_funcs.assign(context.sections.size(), {});
+        section_table.clear();
+        for (size_t section_index = 0; section_index < context.sections.size(); section_index++) {
+            const N64Recomp::Section& section = context.sections[section_index];
+            for (const size_t index : context.section_functions[section_index]) {
+                const N64Recomp::Function& func = context.functions[index];
+                recomp_func_t* pointer = nullptr;
+                if (func.ignored) {
+                    // The runtime's, if it has one (the ahead-of-time build calls an ignored function by its name).
+                    pointer = native_named(func.name);
+                } else if (!by_lookup[index]) {
+                    pointer = output->functions[index];
+                }
+                if (pointer == nullptr) {
+                    continue; // ignored: the ahead-of-time table leaves it out too
+                }
+                section_funcs[section_index].push_back({
+                    pointer,
+                    func.vram - section.ram_addr,
+                    static_cast<uint32_t>(func.reimplemented ? 0 : func.words.size() * 4),
+                });
+                // Compared as the same 32 bits, both as the runtime holds addresses: std::cmp_equal would take
+                // 0x80246000 and its signed self for two numbers and never find the entrypoint.
+                if (func.rom == 0x1000 && sm64::game_address(func.vram) == entry) {
+                    entrypoint = pointer;
+                }
+            }
+            section_table.push_back({
+                section.rom_addr,
+                section.ram_addr,
+                section.size,
+                section_funcs[section_index].data(),
+                section_funcs[section_index].size(),
+                nullptr,
+                0,
+                section_index,
+            });
+        }
+        if (entrypoint == nullptr) {
+            fail("no function at the entrypoint");
+        }
+    }
+
     // The XXH3 of the ROM a file says it was made for: its [rom] table's xxh3, 16 hex digits (tools/find_funcs.py
     // writes it into the syms file, tools/recomp_a2ae.sh mp copies it into a2ae-mp.toml). Nothing if it says none or
     // cannot be read.
@@ -545,11 +782,11 @@ namespace {
             return std::nullopt;
         }
     }
-}
+} // namespace
 
 namespace a2ae_live {
     std::string check_configuration(uint64_t rom_hash) {
-        std::string path = configuration_path();
+        const std::string path = configuration_path();
         N64Recomp::Config config{ path.c_str() };
         if (!config.good()) {
             return "cannot read the configuration " + path + ", which it reads from the folder holding its assets";
@@ -558,12 +795,13 @@ namespace a2ae_live {
             std::optional<uint64_t> hash = made_for(file);
             file.make_preferred();
             if (!hash.has_value()) {
-                return file.string() + " does not say which ROM it was made for: it is not this program's file, or older "
-                    "than it";
+                return file.string() +
+                       " does not say which ROM it was made for: it is not this program's file, or older than it";
             }
             if (*hash != rom_hash) {
                 return fmt::format("{} was made for another ROM (XXH3 {:016x}) than this program (XXH3 {:016x}): the "
-                    "program and its .toml files must come from the same build", file.string(), *hash, rom_hash);
+                                   "program and its .toml files must come from the same build",
+                                   file.string(), *hash, rom_hash);
             }
         }
         return {};
@@ -578,95 +816,43 @@ namespace a2ae_live {
 
     void on_init(uint8_t* rdram, recomp_context*) {
         using clock = std::chrono::steady_clock;
-        auto start = clock::now();
-        auto seconds = [](clock::time_point from) { return std::chrono::duration<double>(clock::now() - from).count(); };
+        const auto start = clock::now();
+        const auto seconds = [](clock::time_point from) {
+            return std::chrono::duration<double>(clock::now() - from).count();
+        };
 
         // check_configuration, at the program's start, made sure that it is the ROM's.
-        std::string config_path = configuration_path();
+        const std::string config_path = configuration_path();
         N64Recomp::Config config{ config_path.c_str() };
         if (!config.good()) {
             fail("cannot read the configuration " + config_path);
         }
-        std::span<const uint8_t> rom = recomp::get_rom();
+        const std::span<const uint8_t> rom = recomp::get_rom();
         N64Recomp::Context context{};
-        if (!N64Recomp::Context::from_symbol_file(config.symbols_file_path, std::vector<uint8_t>(rom.begin(), rom.end()),
-                context, true)) {
+        if (!N64Recomp::Context::from_symbol_file(config.symbols_file_path,
+                                                  std::vector<uint8_t>(rom.begin(), rom.end()), context, true)) {
             fail("cannot read the functions in " + config.symbols_file_path.string());
         }
         N64Recomp::live_recompiler_init();
         prepare(context, config);
 
-        // The hooks the configuration has as C text.
-        std::unordered_map<size_t, size_t> entry_hooks{};
-        std::unordered_map<size_t, size_t> return_hooks{};
-        for (const N64Recomp::FunctionTextHook& hook : config.function_hooks) {
-            size_t index = context.functions_by_name.at(hook.func_name);
-            const NativeHook* native = nullptr;
-            for (const NativeHook& known : native_hooks) {
-                if (hook.func_name == known.func && (hook.before_vram != 0) == known.at_return) {
-                    native = &known;
-                }
-            }
-            if (native != nullptr && native->at_return) {
-                // Run at each return here: so the hook must be before the function's one jr $ra, as it is ahead of
-                // time, where it runs before that instruction alone.
-                const N64Recomp::Function& func = context.functions[index];
-                size_t returns = 0;
-                bool at_jr_ra = false;
-                for (size_t i = 0; i < func.words.size(); i++) {
-                    if (byteswap(func.words[i]) == 0x03E00008u) {
-                        returns++;
-                        at_jr_ra |= func.vram + i * 4 == static_cast<uint32_t>(hook.before_vram);
-                    }
-                }
-                if (returns != 1 || !at_jr_ra) {
-                    fail("the hook on " + hook.func_name + " is not before its one return");
-                }
-                return_hooks[index] = native->hook;
-            } else if (native != nullptr) {
-                entry_hooks[index] = native->hook;
-            } else if (hook.func_name == "main_func" && hook.before_vram == 0) {
-                static const std::regex call{ R"(load_overlays\((0x[0-9A-Fa-f]+), \(int\)(0x[0-9A-Fa-f]+), (0x[0-9A-Fa-f]+)\))" };
-                for (std::sregex_iterator it{ hook.text.begin(), hook.text.end(), call }, end; it != end; ++it) {
-                    boot_segments.push_back({ static_cast<uint32_t>(std::stoul((*it)[1], nullptr, 16)),
-                        static_cast<int32_t>(std::stoul((*it)[2], nullptr, 16)), static_cast<uint32_t>(std::stoul((*it)[3], nullptr, 16)) });
-                }
-                entry_hooks[index] = MainFunc;
-            } else if (hook.func_name == "func_807F1C00" && hook.before_vram == 0) {
-                entry_hooks[index] = FrameStart;
-            } else if (hook.func_name == "display_and_vsync" && hook.before_vram == 0) {
-                entry_hooks[index] = FrameEnd;
-            } else {
-                printf("load-time recompiler: leaves out the hook on %s\n", hook.func_name.c_str());
-            }
-        }
-        if (boot_segments.empty()) {
-            fail("main_func's hook loads no code segments");
-        }
+        Hooks hooks = read_hooks(config, context);
 
-        auto finding = clock::now();
-        size_t statics = add_statics(context);
-        double finding_seconds = seconds(finding);
+        const auto finding = clock::now();
+        const size_t statics = add_statics(context);
+        const double finding_seconds = seconds(finding);
 
         if (getenv("A2AE_LIVE_TRACE") != nullptr) {
             for (size_t index = 0; index < context.functions.size(); index++) {
                 traced_names.push_back(context.functions[index].name);
-                entry_hooks.emplace(index, Traced + index);
+                hooks.entry.emplace(index, Traced + index);
             }
             std::thread{ watch_frames, rdram }.detach();
         }
+        const std::vector<bool> by_lookup = called_by_lookup(context, statics);
 
-        // Which functions are called by address: those the runtime supplies.
-        // A static is made even when empty, as ahead of time, where it returns at once.
-        std::vector<bool> by_lookup(context.functions.size());
-        size_t first_static = context.functions.size() - statics;
-        for (size_t index = 0; index < context.functions.size(); index++) {
-            const N64Recomp::Function& func = context.functions[index];
-            by_lookup[index] = func.ignored || (func.words.empty() && index < first_static);
-        }
-
-        auto generating = clock::now();
-        N64Recomp::LiveGeneratorInputs inputs{
+        const auto generating = clock::now();
+        const N64Recomp::LiveGeneratorInputs inputs{
             .base_event_index = 0,
             .cop0_status_write = cop0_status_write,
             .cop0_status_read = cop0_status_read,
@@ -679,103 +865,49 @@ namespace a2ae_live {
             .reference_section_addresses = nullptr,
             .local_section_addresses = nullptr,
             .run_hook = run_hook,
-            .entry_func_hooks = std::move(entry_hooks),
-            .return_func_hooks = std::move(return_hooks),
+            .entry_func_hooks = std::move(hooks.entry),
+            .return_func_hooks = std::move(hooks.at_return),
             .original_section_indices = {},
         };
-        std::vector<std::vector<uint32_t>> no_statics(context.sections.size());
         if (getenv("A2AE_LIVE_DIAGNOSE") != nullptr) {
-            // Each function alone, with every call by address, to name those sljit cannot generate.
-            std::vector<bool> all_by_lookup(context.functions.size(), true);
-            size_t bad = 0;
-            for (size_t index = 0; index < context.functions.size(); index++) {
-                if (by_lookup[index]) {
-                    continue;
-                }
-                N64Recomp::LiveGenerator one{ context.functions.size(), inputs };
-                LoadTimeGenerator alone{ one, context, all_by_lookup };
-                std::ostringstream unused{};
-                bool read = N64Recomp::recompile_function_custom(alone, context, index, unused, no_statics, false);
-                N64Recomp::LiveGeneratorOutput made = one.finish();
-                if (!read || !made.good) {
-                    printf("load-time recompiler: cannot generate %s (0x%08X, %zu words)\n", context.functions[index].name.c_str(),
-                        context.functions[index].vram, context.functions[index].words.size());
-                    bad++;
-                }
-            }
-            printf("load-time recompiler: %zu functions cannot be generated\n", bad);
-            fflush(stdout);
+            name_functions_not_generated(context, inputs, by_lookup);
         }
         N64Recomp::LiveGenerator live{ context.functions.size(), inputs };
-        LoadTimeGenerator generator{ live, context, by_lookup };
-        size_t generated = 0;
-        for (size_t index = 0; index < context.functions.size(); index++) {
-            if (by_lookup[index]) {
-                continue;
-            }
-            std::ostringstream unused{};
-            if (!N64Recomp::recompile_function_custom(generator, context, index, unused, no_statics, false) ||
-                generator.unexpected_static) {
-                fail("could not recompile " + context.functions[index].name);
-            }
-            generated++;
-        }
-        double generating_seconds = seconds(generating);
-        auto finishing = clock::now();
+        const size_t generated = generate_functions(live, context, by_lookup);
+        const double generating_seconds = seconds(generating);
+        const auto finishing = clock::now();
         output = std::make_unique<N64Recomp::LiveGeneratorOutput>(live.finish());
         if (!output->good) {
             fail("sljit could not generate the code");
         }
-        double finishing_seconds = seconds(finishing);
+        const double finishing_seconds = seconds(finishing);
 
-        // The section table, as N64Recomp writes it ahead of time (recomp_overlays.inl), pointing at the code made now.
-        section_funcs.assign(context.sections.size(), {});
-        section_table.clear();
-        for (size_t section_index = 0; section_index < context.sections.size(); section_index++) {
-            const N64Recomp::Section& section = context.sections[section_index];
-            for (size_t index : context.section_functions[section_index]) {
-                const N64Recomp::Function& func = context.functions[index];
-                recomp_func_t* pointer = nullptr;
-                if (func.ignored) {
-                    // The runtime's, if it has one (the ahead-of-time build calls an ignored function by its name).
-                    pointer = native_named(func.name);
-                } else if (!by_lookup[index]) {
-                    pointer = output->functions[index];
-                }
-                if (pointer == nullptr) {
-                    continue;  // ignored: the ahead-of-time table leaves it out too
-                }
-                section_funcs[section_index].push_back(
-                    { pointer, func.vram - section.ram_addr, static_cast<uint32_t>(func.reimplemented ? 0 : func.words.size() * 4) });
-                if (func.rom == 0x1000 && func.vram == static_cast<uint32_t>(config.entrypoint)) {
-                    entrypoint = pointer;
-                }
-            }
-            section_table.push_back({ section.rom_addr, section.ram_addr, section.size, section_funcs[section_index].data(),
-                section_funcs[section_index].size(), nullptr, 0, section_index });
-        }
-        if (entrypoint == nullptr) {
-            fail("no function at the entrypoint");
-        }
+        fill_section_table(context, by_lookup, config.entrypoint);
         recomp::overlays::register_overlays(
-            { .code_sections = section_table.data(), .num_code_sections = section_table.size(), .total_num_sections = section_table.size() },
+            {
+                .code_sections = section_table.data(),
+                .num_code_sections = section_table.size(),
+                .total_num_sections = section_table.size(),
+            },
             { .table = overlays_by_index, .len = 1 });
         // As the runtime's init did before this was here to fill the table.
         recomp::overlays::init_overlays();
         load_overlays(0x1000, config.entrypoint, 1024 * 1024);
 
-        printf("load-time recompiler: %zu functions (%zu statics) recompiled in %.2f s: reading %.2f s, statics %.2f s, "
-               "generating %.2f s, sljit %.2f s, %.1f MB of code\n",
-            generated, statics, seconds(start), seconds(start) - finding_seconds - generating_seconds - finishing_seconds,
-            finding_seconds, generating_seconds, finishing_seconds, output->code_size / 1048576.0);
+        printf(
+            "load-time recompiler: %zu functions (%zu statics) recompiled in %.2f s: reading %.2f s, statics %.2f s, "
+            "generating %.2f s, sljit %.2f s, %.1f MB of code\n",
+            generated, statics, seconds(start),
+            seconds(start) - finding_seconds - generating_seconds - finishing_seconds, finding_seconds,
+            generating_seconds, finishing_seconds, static_cast<double>(output->code_size) / 1048576.0);
         fflush(stdout);
     }
-}
+} // namespace a2ae_live
 
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx) {
     entrypoint(rdram, ctx);
 }
 
 gpr get_entrypoint_address() {
-    return (gpr)(int32_t)0x80246000u;
+    return sm64::game_address(0x80246000);
 }

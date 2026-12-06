@@ -26,12 +26,18 @@ case "${1:-}" in
     live-release) dir=build-live-release multiplayer=ON live=ON type=Release ;;
     rspcheck) dir=build-rspcheck multiplayer=ON live=ON check=ON ;;
     "") dir=build multiplayer=OFF ;;
-    *) echo "build_a2ae.sh: no build named $1" >&2; exit 1 ;;
+    *)
+        echo "build_a2ae.sh: no build named $1" >&2
+        exit 1
+        ;;
 esac
 shift $(($# > 0))
-args=(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DA2AE_MULTIPLAYER=$multiplayer -DA2AE_LIVE=$live
-    -DA2AE_RSP_CHECK=$check "$@")
+args=(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DA2AE_MULTIPLAYER="$multiplayer" -DA2AE_LIVE="$live"
+    -DA2AE_RSP_CHECK="$check" "$@")
 mkdir -p "$dir"
 log="$dir/configure.log"
-cmake -S . -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=$type "${args[@]}" > "$log" 2>&1 || { tail -30 "$log"; exit 1; }
+cmake -S . -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE="$type" "${args[@]}" > "$log" 2>&1 || {
+    tail -30 "$log"
+    exit 1
+}
 ninja -C "$dir" SuperMario64Recompiled

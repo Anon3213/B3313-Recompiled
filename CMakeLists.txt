@@ -157,17 +157,18 @@ endif()
 
 target_include_directories(rt64 PRIVATE ${CMAKE_BINARY_DIR}/rt64/src)
 
-# A2AE_MULTIPLAYER builds for B3313 Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE: its code from RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
+# A2AE_MULTIPLAYER builds for B3313 Extended Multiplayer's a2ae-multiplayer.z64 instead of plain A2AE: its code from
+# RecompiledFuncsMP (tools/recomp_a2ae.sh mp) and a program of its own name. Build it in a build directory of its own.
 option(A2AE_MULTIPLAYER "Build for the multiplayer ROM (a2ae-mp.toml)" OFF)
-# A2AE_LIVE is the multiplayer build with none of the game's code in it: it
-# recompiles the code from the player's ROM when the game starts (src/main/live_recomp.cpp), with N64Recomp's live
-# recompiler, from a2ae-mp.toml and its syms file, which the program reads from its working directory.
+# A2AE_LIVE is the multiplayer build with none of the game's code in it: it recompiles the code from the player's ROM
+# when the game starts (src/main/live_recomp.cpp), with N64Recomp's live recompiler, from a2ae-mp.toml and its syms
+# file, which the program reads from its working directory.
 option(A2AE_LIVE "Build the multiplayer ROM's program that recompiles its code at load time" OFF)
 # A2AE_LIVE runs the audio microcode from RDRAM, where the game loaded it from the ROM, with an interpreter of its own
-# (src/main/rsp_interpreter.cpp), so RSPRecomp's translation of it
-# is not built in either. A2AE_RSP_CHECK builds it with that translation beside the interpreter, to compare the two:
-# run with A2AE_RSP_CHECK=1 in the environment, every audio task runs both ways and the first byte that differs is
-# reported. A test program only, never one to give out. Build it in a build directory of its own.
+# (src/main/rsp_interpreter.cpp), so RSPRecomp's translation of it is not built in either. A2AE_RSP_CHECK builds it with
+# that translation beside the interpreter, to compare the two: run with A2AE_RSP_CHECK=1 in the environment, every
+# audio task runs both ways and the first byte that differs is reported. A test program only, never one to give out.
+# Build it in a build directory of its own.
 option(A2AE_RSP_CHECK "Build the load-time program with RSPRecomp's audio microcode beside the interpreter" OFF)
 if (A2AE_RSP_CHECK)
     set(A2AE_LIVE ON)
@@ -181,9 +182,10 @@ else()
     set(A2AE_FUNCS_DIR ${CMAKE_SOURCE_DIR}/RecompiledFuncs)
 endif()
 
-# RecompiledFuncs: the game's code, from N64Recomp us.toml, and its audio microcode, from RSPRecomp aspMain.us.toml
+# RecompiledFuncs: the game's code, from N64Recomp a2ae.toml, and its audio microcode, from RSPRecomp aspMain.us.toml
 # (tools/recompile.sh). A2AE_LIVE builds neither (A2AE_RSP_CHECK builds the microcode through
-# src/main/rsp_check_recompiled.cpp).
+# src/main/rsp_check_recompiled.cpp). The block inside is upstream's, left at its indentation so that its lines stay
+# upstream's.
 if (NOT A2AE_LIVE)
 add_library(RecompiledFuncs STATIC)
 
@@ -236,8 +238,8 @@ if (A2AE_MULTIPLAYER)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml)
     file(STRINGS ${CMAKE_SOURCE_DIR}/a2ae-mp.toml A2AE_MP_XXH3 REGEX "^xxh3 = \"[0-9a-f]+\"$")
     string(REGEX REPLACE "^xxh3 = \"([0-9a-f]+)\"$" "\\1" A2AE_MP_XXH3 "${A2AE_MP_XXH3}")
-    string(LENGTH "${A2AE_MP_XXH3}" length)
-    if (NOT length EQUAL 16)
+    string(LENGTH "${A2AE_MP_XXH3}" A2AE_MP_XXH3_LENGTH)
+    if (NOT A2AE_MP_XXH3_LENGTH EQUAL 16)
         message(FATAL_ERROR "a2ae-mp.toml has no [rom] table with one xxh3 (tools/recomp_a2ae.sh mp writes it)")
     endif()
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_MP_ROM_HASH=0x${A2AE_MP_XXH3}ULL)
@@ -253,6 +255,7 @@ if (A2AE_LIVE)
             -P ${CMAKE_SOURCE_DIR}/live_links.cmake
         DEPENDS ${CMAKE_SOURCE_DIR}/live_links.cmake
             ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src/symbol_lists.cpp
+        COMMENT "Writing live_links.inl from N64Recomp's symbol lists"
     )
     target_sources(SuperMario64Recompiled PRIVATE
         ${CMAKE_SOURCE_DIR}/src/main/live_recomp.cpp

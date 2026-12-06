@@ -1,4 +1,4 @@
-"""Writes the edits in the lib trees beyond N64Recomp-browser's patches and runtime-patches/, as lib-patches/.
+"""Write the edits in the lib trees beyond N64Recomp-browser's patches and runtime-patches/, as lib-patches/.
 
 The build takes rt64, N64ModernRuntime and RecompFrontend (with plume, hlslpp and N64Recomp inside them) at the
 commits this repository pins, with N64Recomp-browser's patches applied when it configures (apply.cmake), then
@@ -31,15 +31,21 @@ PROJECTS = [
 ]
 
 
-def git(tree: Path, *args: str, index: Path | None = None, data: bool = False) -> str:
+def git_bytes(tree: Path, *args: str, index: Path | None = None) -> bytes:
+    """What git prints for `args` in `tree`, with `index` as its index file if one is given; stops if git fails."""
     env = dict(os.environ)
     if index is not None:
         env["GIT_INDEX_FILE"] = str(index)
     result = subprocess.run(["git", *args], cwd=tree, env=env, capture_output=True, check=False)
     if result.returncode != 0:
-        message = result.stderr.decode(errors="replace")
-        raise SystemExit(f"git {' '.join(args)} in {tree} failed:\n{message}")
-    return result.stdout.decode("utf-8", errors="surrogateescape") if not data else result.stdout
+        message = f"git {' '.join(args)} in {tree} failed:\n{result.stderr.decode(errors='replace')}"
+        raise SystemExit(message)
+    return result.stdout
+
+
+def git(tree: Path, *args: str, index: Path | None = None) -> str:
+    """What git prints for `args` in `tree`, as text."""
+    return git_bytes(tree, *args, index=index).decode("utf-8", errors="surrogateescape")
 
 
 def tree_with(tree: Path, index: Path, patches: list[Path]) -> str:
@@ -62,11 +68,13 @@ def working_tree(tree: Path, index: Path) -> str:
 
 
 def changed(tree: Path, old: str, new: str) -> list[str]:
+    """The files that differ between two tree objects, a `<status> <path>` line each."""
     return git(tree, "diff", "--name-status", "--ignore-submodules=all", old, new).splitlines()
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    """Write each project's edits left over as lib-patches/<project>.patch, and say what each layer of patches holds."""
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--lib", type=Path, default=REPO / "lib")
     parser.add_argument("--runtime-patches", type=Path, default=REPO / "runtime-patches")
     parser.add_argument("--out", type=Path, default=REPO / "lib-patches")
@@ -79,8 +87,11 @@ def main() -> None:
             # Resolved: a checkout reached through a link (a junction) is not a git checkout to git.
             tree = (args.lib / folder).resolve()
             pinned = git(tree, "rev-parse", "HEAD").strip()
-            stamp = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-path",
-                             f"n64recomp-browser-{name}.patch").strip())
+            stamp = Path(
+                git(
+                    tree, "rev-parse", "--path-format=absolute", "--git-path", f"n64recomp-browser-{name}.patch"
+                ).strip()
+            )
             browser = [stamp] if stamp.exists() else []
             runtime = sorted(args.runtime_patches.glob(f"{name}-*.patch"))
             web = tree_with(tree, index, browser)
@@ -96,15 +107,17 @@ def main() -> None:
                 same = False
 
             print(f"== {name} ({folder}) at {pinned[:7]}")
-            print(f"   N64Recomp-browser's patch: {len(changed(tree, pinned, web))} files"
-                  f"{'' if browser else ' (none applied)'}, "
-                  f"{'the same as' if same else 'DIFFERENT from'} patches/{shipped.name} applied plainly")
+            print(
+                f"   N64Recomp-browser's patch: {len(changed(tree, pinned, web))} files"
+                f"{'' if browser else ' (none applied)'}, "
+                f"{'the same as' if same else 'DIFFERENT from'} patches/{shipped.name} applied plainly"
+            )
             for patch in runtime:
                 print(f"   {patch.name}: {', '.join(line.split(chr(9))[-1] for line in changed(tree, web, expected))}")
             left = changed(tree, expected, actual)
             target = args.out / f"{name}.patch"
             if left:
-                diff = git(tree, "diff", "--binary", "--ignore-submodules=all", expected, actual, data=True)
+                diff = git_bytes(tree, "diff", "--binary", "--ignore-submodules=all", expected, actual)
                 target.write_bytes(diff)
                 print(f"   left over, in {target.name}:")
                 for line in left:

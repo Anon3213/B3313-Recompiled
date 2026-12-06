@@ -31,6 +31,7 @@ __pycache__/
 /portable.txt
 /saves/
 /*.json
+!/pyrightconfig.json
 /mods/
 /*.log
 /*.bak

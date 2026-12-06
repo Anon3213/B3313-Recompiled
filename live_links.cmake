@@ -5,6 +5,7 @@
 #   function that says so, as the game never calls most of them.
 # Usage: cmake -DSYMBOL_LISTS=<symbol_lists.cpp> -DOUT=<file> -P live_links.cmake
 
+# Sets `out` to the quoted names in symbol_lists.cpp's `set` (N64Recomp::<set> { "name", ... }).
 function(names_in_set file set out)
     file(READ ${file} text)
     string(FIND "${text}" "N64Recomp::${set} {" start)

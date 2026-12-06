@@ -1,0 +1,29 @@
+# clang-format's settings for this fork's own C++ (src/game/hooks.cpp, src/main/live_recomp.*, src/main/rsp_*), in the
+# style the code was written in: four spaces, namespaces indented, braces attached, 120 columns. It is kept here, not
+# as the root's .clang-format, so that no editor restyles upstream's files, which have no settings of their own and
+# keep upstream's style, this fork's lines in them included. Run as:
+#   clang-format -i --style=file:tools/own.clang-format src/game/hooks.cpp src/main/live_recomp.* src/main/rsp_*
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+NamespaceIndentation: All
+AccessModifierOffset: -4
+PointerAlignment: Left
+QualifierAlignment: Left
+# A class's one-line methods (the generator's that only pass a call on) stay on one line.
+AllowShortFunctionsOnASingleLine: InlineOnly
+# Braced lists are written { a, b }, with an element of a table on each line.
+Cpp11BracedListStyle: false
+BinPackArguments: true
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: true
+BreakTemplateDeclarations: Yes
+# recomp.h must come before the headers that use its types, so includes keep the order they are written in.
+SortIncludes: Never
+IncludeBlocks: Preserve
+# Comments are wrapped by hand at 120 columns; clang-format only indents them.
+ReflowComments: IndentOnly
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0

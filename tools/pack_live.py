@@ -1,5 +1,6 @@
-"""Packs the load-time build for giving out: the program and what it needs to run, the complete source it is built
-from (it is GPL-3), and SHA-256 sums of both.
+"""Pack the load-time build for giving out, with the complete source it is built from (it is GPL-3).
+
+The program and what it needs to run go in one zip, the source in another, and SHA-256 sums of both beside them.
 
 The program is build-live-release/B3313LiveRecompiled.exe, which `tools/build_a2ae.sh live-release` builds
 (Release: a windowed program with no console). Every file is picked by name: the build folder also holds files of no
@@ -92,8 +93,12 @@ LIB_LEFT_OUT = [
 # The source releases of the libraries the program carries prebuilt, which go in the source archive's sources/ as
 # they were published: the GPL's corresponding source covers them, though their own licenses ask nothing of the kind.
 # Fetched into dist/sources/ the first time, and checked against the SHA-256 here.
+
+
 @dataclass
 class Source:
+    """A library's source release, as published, pinned by its SHA-256."""
+
     what: str
     file: str
     url: str
@@ -101,21 +106,30 @@ class Source:
 
 
 SOURCES = [
-    Source("SDL2 2.30.3, whose SDL2.dll the program carries (CMake fetches SDL2-devel-2.30.3-VC.zip)",
-           "SDL2-2.30.3.tar.gz", "https://github.com/libsdl-org/SDL/releases/download/release-2.30.3/SDL2-2.30.3.tar.gz",
-           "820440072f8f5b50188c1dae104f2ad25984de268785be40c41a099a510f0aec"),
-    Source("FreeType 2.14.1, whose freetype.lib (RecompFrontend's freetype-windows-binaries) is linked in",
-           "freetype-2.14.1.tar.xz", "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.xz",
-           "32427e8c471ac095853212a37aef816c60b42052d4d9e48230bab3bdf2936ccc"),
+    Source(
+        "SDL2 2.30.3, whose SDL2.dll the program carries (CMake fetches SDL2-devel-2.30.3-VC.zip)",
+        "SDL2-2.30.3.tar.gz",
+        "https://github.com/libsdl-org/SDL/releases/download/release-2.30.3/SDL2-2.30.3.tar.gz",
+        "820440072f8f5b50188c1dae104f2ad25984de268785be40c41a099a510f0aec",
+    ),
+    Source(
+        "FreeType 2.14.1, whose freetype.lib (RecompFrontend's freetype-windows-binaries) is linked in",
+        "freetype-2.14.1.tar.xz",
+        "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.xz",
+        "32427e8c471ac095853212a37aef816c60b42052d4d9e48230bab3bdf2936ccc",
+    ),
 ]
 SOURCES_FOLDER = REPO / "dist" / "sources"
 # What the program carries prebuilt with no source to give.
 MISSING_SOURCES = [
-    ("dxcompiler.dll (Microsoft's DirectX Shader Compiler 1.7.0.4147, prebuilt in rt64): its source is "
-     "https://github.com/microsoft/DirectXShaderCompiler at commit 0dc8d9060, too large to carry here"),
+    (
+        "dxcompiler.dll (Microsoft's DirectX Shader Compiler 1.7.0.4147, prebuilt in rt64): its source is "
+        "https://github.com/microsoft/DirectXShaderCompiler at commit 0dc8d9060, too large to carry here"
+    ),
 ]
 
-MIT_TEXT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+MIT_TEXT = """\
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
 rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
 persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -132,6 +146,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 
 @dataclass
 class Component:
+    """A part of the program, and the license it is under."""
+
     name: str
     license: str
     # Files holding its license, under REPO (a header's leading comment is taken alone), or text written here.
@@ -149,8 +165,12 @@ COMPONENTS = [
     Component("a2ae-recomp (this program)", "GPL-3.0", [], GPL),
     Component("N64ModernRuntime", "GPL-3.0", [], GPL),
     Component("N64Recomp-browser", "GPL-3.0", [], GPL),
-    Component("RecompFrontend", "GPL-3.0", [], GPL + "; the commit built carries no license file, and upstream's "
-              "later COPYING is GPL-3.0"),
+    Component(
+        "RecompFrontend",
+        "GPL-3.0",
+        [],
+        GPL + "; the commit built carries no license file, and upstream's later COPYING is GPL-3.0",
+    ),
     Component("xBRZ", "GPL-3.0", [], GPL),
     Component("RT64", "MIT", [L + "rt64/LICENSE"]),
     Component("N64Recomp", "MIT", [L + "N64ModernRuntime/N64Recomp/LICENSE"]),
@@ -179,41 +199,75 @@ COMPONENTS = [
     Component("stb", "MIT or public domain", [RT + "stb/LICENSE"]),
     Component("sljit", "BSD-2-Clause", [NR + "sljit/LICENSE"]),
     Component("xxHash", "BSD-2-Clause", [RT + "xxHash/LICENSE"]),
-    Component("moodycamel::ConcurrentQueue", "BSD-2-Clause or BSL-1.0",
-              [L + "N64ModernRuntime/thirdparty/concurrentqueue/concurrentqueue.h"]),
-    Component("miniz", "MIT", [L + "N64ModernRuntime/thirdparty/miniz/LICENSE"],
-              "rt64's copy (src/contrib/miniz) states the Unlicense at the end of miniz.h"),
+    Component(
+        "moodycamel::ConcurrentQueue",
+        "BSD-2-Clause or BSL-1.0",
+        [L + "N64ModernRuntime/thirdparty/concurrentqueue/concurrentqueue.h"],
+    ),
+    Component(
+        "miniz",
+        "MIT",
+        [L + "N64ModernRuntime/thirdparty/miniz/LICENSE"],
+        "rt64's copy (src/contrib/miniz) states the Unlicense at the end of miniz.h",
+    ),
     Component("Zstandard", "BSD-3-Clause", [RT + "zstd/LICENSE"]),
     Component("Native File Dialog Extended", "Zlib", [RT + "nativefiledialog-extended/LICENSE"]),
-    Component("SDL2", "Zlib", ["build-live-release/_deps/sdl2-src/COPYING.txt"],
-              "SDL2.dll is SDL 2.30.3's; rt64 is compiled with the headers of SDL 2.26.3 (mupen64plus-win32-deps)"),
+    Component(
+        "SDL2",
+        "Zlib",
+        ["build-live-release/_deps/sdl2-src/COPYING.txt"],
+        "SDL2.dll is SDL 2.30.3's; rt64 is compiled with the headers of SDL 2.26.3 (mupen64plus-win32-deps)",
+    ),
     Component("SPIRV-Cross", "Apache-2.0", [RT + "spirv-cross/LICENSE"]),
     Component("Vulkan-Headers", "Apache-2.0 or MIT", [RT + "plume/contrib/Vulkan-Headers/LICENSE.md"]),
-    Component("Mupen64Plus API headers", "GPL-2.0-or-later",
-              [RT + "mupen64plus-core/LICENSES", RT + "mupen64plus-core/doc/gpl-license"],
-              "only the plugin API's headers are compiled in"),
-    Component("FreeType", "FTL (FreeType License)", [UI + "freetype-windows-binaries/FTL.TXT"],
-              "Portions of this software are copyright (c) 2025 The FreeType Project (https://freetype.org). "
-              "All rights reserved."),
-    Component("utf8conv", "UNCONFIRMED", [RT + "utf8conv/utf8conv.h"],
-              "Giovanni Dicanio's; the file states a copyright and no license"),
-    Component("DirectX Shader Compiler (dxcompiler.dll)", "NCSA (LLVM) and MIT",
-              ["third_party/DirectXShaderCompiler/LICENSE-LLVM.txt", "third_party/DirectXShaderCompiler/LICENSE-MIT.txt"],
-              "the open-source compiler, prebuilt in rt64; its licenses as Microsoft's release 1.7.2212 carries them"),
-    Component("Microsoft Visual C++ runtime (" + ", ".join(RUNTIME_DLLS) + ")",
-              "Microsoft Visual Studio 2022's distributable code", [],
-              "Visual Studio's redistributable files, carried beside the program as its license allows"),
+    Component(
+        "Mupen64Plus API headers",
+        "GPL-2.0-or-later",
+        [RT + "mupen64plus-core/LICENSES", RT + "mupen64plus-core/doc/gpl-license"],
+        "only the plugin API's headers are compiled in",
+    ),
+    Component(
+        "FreeType",
+        "FTL (FreeType License)",
+        [UI + "freetype-windows-binaries/FTL.TXT"],
+        "Portions of this software are copyright (c) 2025 The FreeType Project (https://freetype.org). "
+        "All rights reserved.",
+    ),
+    Component(
+        "utf8conv",
+        "UNCONFIRMED",
+        [RT + "utf8conv/utf8conv.h"],
+        "Giovanni Dicanio's; the file states a copyright and no license",
+    ),
+    Component(
+        "DirectX Shader Compiler (dxcompiler.dll)",
+        "NCSA (LLVM) and MIT",
+        ["third_party/DirectXShaderCompiler/LICENSE-LLVM.txt", "third_party/DirectXShaderCompiler/LICENSE-MIT.txt"],
+        "the open-source compiler, prebuilt in rt64; its licenses as Microsoft's release 1.7.2212 carries them",
+    ),
+    Component(
+        "Microsoft Visual C++ runtime (" + ", ".join(RUNTIME_DLLS) + ")",
+        "Microsoft Visual Studio 2022's distributable code",
+        [],
+        "Visual Studio's redistributable files, carried beside the program as its license allows",
+    ),
     Component("PromptFont (assets/promptfont)", "OFL-1.1", ["assets/promptfont/LICENSE.txt"]),
-    Component("Lato and Noto Emoji (assets/LatoLatin-*.ttf, assets/NotoEmoji-Regular.ttf)", "OFL-1.1",
-              ["assets/FONTS-LICENSE.txt"], "RmlUi's copy of both fonts' license"),
+    Component(
+        "Lato and Noto Emoji (assets/LatoLatin-*.ttf, assets/NotoEmoji-Regular.ttf)",
+        "OFL-1.1",
+        ["assets/FONTS-LICENSE.txt"],
+        "RmlUi's copy of both fonts' license",
+    ),
 ]
 
 
 def git(*args: str, cwd: Path = REPO) -> bytes:
+    """What git prints for `args` in `cwd`; raises if git fails."""
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout
 
 
 def license_text(component: Component) -> str:
+    """The component's license, from its files or as written here, each file under its name."""
     parts = [component.text] if component.text else []
     for name in component.files:
         path = REPO / name
@@ -221,19 +275,26 @@ def license_text(component: Component) -> str:
         if path.suffix in {".h", ".hpp"}:
             # A header's license is its leading comment.
             lines = text.splitlines()
-            end = next((i for i, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("//")),
-                       len(lines))
+            end = next(
+                (i for i, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("//")), len(lines)
+            )
             text = "\n".join(lines[:end]) + "\n"
         parts.append(f"--- {name}\n{text}")
     return "\n".join(parts)
 
 
 def notices() -> str:
-    out = ["THIRD-PARTY NOTICES for B3313LiveRecompiled", "",
-           ("The program is free software under the GNU General Public License version 3 (COPYING). It is built "
-            "from the components below, each under the license named. UNCONFIRMED marks terms not yet confirmed."), ""]
-    for component in COMPONENTS:
-        out.append(f"  {component.name}: {component.license}" + (f" ({component.note})" if component.note else ""))
+    """THIRD-PARTY-NOTICES.txt: every component and its license, then each license's text."""
+    out = [
+        "THIRD-PARTY NOTICES for B3313LiveRecompiled",
+        "",
+        (
+            "The program is free software under the GNU General Public License version 3 (COPYING). It is built "
+            "from the components below, each under the license named. UNCONFIRMED marks terms not yet confirmed."
+        ),
+        "",
+    ]
+    out.extend(f"  {c.name}: {c.license}" + (f" ({c.note})" if c.note else "") for c in COMPONENTS)
     out.append("")
     for component in COMPONENTS:
         text = license_text(component)
@@ -246,6 +307,7 @@ class Pack:
     """A zip being written, which keeps every file's sum and refuses one that names the home folder."""
 
     def __init__(self, path: Path, home: re.Pattern[bytes]) -> None:
+        """Start a new zip at `path`, watching for `home` in what goes in."""
         self.path = path
         self.home = home
         self.zip = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
@@ -254,6 +316,7 @@ class Pack:
         self.files = 0
 
     def add(self, name: str, data: bytes) -> None:
+        """Put `data` in the zip as `name`, noting its sum and whether it names the home folder."""
         if self.home.search(data):
             self.named_home.append(name)
         self.zip.writestr(name, data)
@@ -261,35 +324,48 @@ class Pack:
         self.files += 1
 
     def close(self) -> None:
+        """Finish the zip."""
         self.zip.close()
 
 
 def home_pattern() -> re.Pattern[bytes]:
-    """Users\\<name> or Users/<name>, in any case, as bytes and as UTF-16, for the user running this."""
+    r"""Users\<name> or Users/<name>, in any case, as bytes and as UTF-16, for the user running this."""
 
-    def spelled(text: str, wide: bool) -> bytes:
+    def spelled(text: str, *, wide: bool) -> bytes:
         return b"".join(re.escape(c.encode()) + (b"\x00" if wide else b"") for c in text)
 
     user = Path.home().name
-    forms = [spelled("Users", wide) + (rb"[\\/]\x00" if wide else rb"[\\/]") + spelled(user, wide)
-             for wide in (False, True)]
+    forms = [
+        spelled("Users", wide=wide) + (rb"[\\/]\x00" if wide else rb"[\\/]") + spelled(user, wide=wide)
+        for wide in (False, True)
+    ]
     return re.compile(rb"(?i)(?:" + b"|".join(forms) + rb")(?![a-z0-9])")
 
 
 def redist_folder() -> Path:
     """Visual Studio's newest x64 folder of the Visual C++ runtime's redistributable DLLs, found by vswhere."""
-    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
-                   "Microsoft Visual Studio/Installer/vswhere.exe")
-    found = subprocess.run([str(vswhere), "-latest", "-products", "*", "-property", "installationPath"],
-                           capture_output=True, text=True, check=True).stdout.strip()
-    folders = sorted(Path(found, "VC/Redist/MSVC").glob("*/x64/Microsoft.VC*.CRT"),
-                     key=lambda path: [int(part) for part in path.parent.parent.name.split(".") if part.isdigit()])
-    if not found or not folders:
+    # The variable's name is as Windows spells it; Windows reads names in any case.
+    program_files = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")  # noqa: SIM112
+    vswhere = Path(program_files, "Microsoft Visual Studio/Installer/vswhere.exe")
+    found = subprocess.run(
+        [str(vswhere), "-latest", "-products", "*", "-property", "installationPath"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if not found:
+        sys.exit("vswhere found no Visual Studio")
+    folders = sorted(
+        Path(found, "VC/Redist/MSVC").glob("*/x64/Microsoft.VC*.CRT"),
+        key=lambda path: [int(part) for part in path.parent.parent.name.split(".") if part.isdigit()],
+    )
+    if not folders:
         sys.exit("no Visual C++ redistributable folder found in Visual Studio (VC/Redist/MSVC)")
     return folders[-1]
 
 
 def runtime_pack(pack: Pack, top: str, assets: list[str]) -> None:
+    """Fill the zip players get, under the folder `top`."""
     for name in BUILT_FILES:
         pack.add(f"{top}/{name}", (BUILD / name).read_bytes())
     redist = redist_folder()
@@ -311,7 +387,8 @@ def fetched(source: Source) -> bytes:
     if not path.is_file():
         SOURCES_FOLDER.mkdir(parents=True, exist_ok=True)
         print(f"downloading {source.url}")
-        with urllib.request.urlopen(source.url, timeout=60) as response:
+        # Only the https addresses pinned in SOURCES are opened.
+        with urllib.request.urlopen(source.url, timeout=60) as response:  # noqa: S310
             data = response.read()
         if hashlib.sha256(data).hexdigest() != source.sha256:
             sys.exit(f"{source.url} is not the file pinned (SHA-256 {source.sha256})")
@@ -323,6 +400,7 @@ def fetched(source: Source) -> bytes:
 
 
 def building_text(commit: str, pins: dict[str, str]) -> str:
+    """BUILDING.txt, for the commit packed and the lib trees' commits."""
     pinned = "\n".join(f"  {name}: {pin}" for name, pin in pins.items())
     missing = "\n".join(f"  {line}" for line in MISSING_SOURCES)
     sources = "\n".join(f"  sources/{source.file}: {source.what}" for source in SOURCES)
@@ -359,6 +437,7 @@ Not in this source:
 
 
 def source_archive(pack: Pack, top: str, commit: str) -> None:
+    """Fill the source zip, under the folder `top`: the repository, the lib trees and the libraries' sources."""
     left_out = set(SOURCE_LEFT_OUT)
     with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", "HEAD"))) as tar:
         for member in tar:
@@ -388,21 +467,30 @@ def source_archive(pack: Pack, top: str, commit: str) -> None:
 
 
 def main() -> None:
+    """Write both zips and their sums, or nothing if a file names the home folder."""
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "dist"
-    changed = git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", "--", ".",
-                  ":(exclude)lib").decode().strip()
+    changed = (
+        git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", "--", ".", ":(exclude)lib")
+        .decode()
+        .strip()
+    )
     if changed:
         sys.exit(f"the repository has uncommitted changes; commit them first:\n{changed}")
     commit = git("rev-parse", "HEAD").decode().strip()
-    version = re.search(r'^const std::string version_string = "([^"]+)";$',
-                        (REPO / "src/main/main.cpp").read_text(encoding="utf-8"), re.MULTILINE)
+    version = re.search(
+        r'^const std::string version_string = "([^"]+)";$',
+        (REPO / "src/main/main.cpp").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
     if version is None:
         sys.exit("no version_string in src/main/main.cpp")
     name = f"B3313Recompiled-{version[1]}-windows-x64"
 
     tracked = git("ls-files", "assets").decode().splitlines()
-    assets = sorted(path.removeprefix("assets/") for path in tracked
-                    if Path(path).suffix.lower() not in {".otf", ".ttf"}) + FONTS
+    assets = (
+        sorted(path.removeprefix("assets/") for path in tracked if Path(path).suffix.lower() not in {".otf", ".ttf"})
+        + FONTS
+    )
     for font in FONTS:
         if not (REPO / "assets" / font).is_file():
             sys.exit(f"no font assets/{font}")

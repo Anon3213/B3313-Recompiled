@@ -34,16 +34,16 @@ extern "C" void recomp_load_overlays(uint8_t* rdram, recomp_context* ctx) {
 // a page pair at 0 and unmaps it at once; that is copied the same way, 8 KB. osUnmapTLBAll is the runtime's, which
 // does nothing: an unmapped copy stays readable, and the next mapping copies again.
 extern "C" void osMapTLB_recomp(uint8_t* rdram, recomp_context* ctx) {
-    uint32_t pagemask = _arg<1, uint32_t>(rdram, ctx);
-    uint32_t vaddr = _arg<2, uint32_t>(rdram, ctx);
-    uint32_t paddrs[2] = { _arg<3, uint32_t>(rdram, ctx), _arg<4, uint32_t>(rdram, ctx) };
+    const uint32_t pagemask = _arg<1, uint32_t>(rdram, ctx);
+    const uint32_t vaddr = _arg<2, uint32_t>(rdram, ctx);
+    const uint32_t paddrs[2] = { _arg<3, uint32_t>(rdram, ctx), _arg<4, uint32_t>(rdram, ctx) };
     // The page mask's bits 13 to 24 give the page size, from 4 KB (none set) to 16 MB (all set).
-    uint32_t page_size = (((pagemask & 0x01FFE000u) >> 1) | 0xFFFu) + 1;
-    uint32_t first = vaddr & ~(2 * page_size - 1);
+    const uint32_t page_size = (((pagemask & 0x01FFE000U) >> 1) | 0xFFFU) + 1;
+    const uint32_t first = vaddr & ~((2 * page_size) - 1);
     for (uint32_t page = 0; page < 2; page++) {
-        uint32_t paddr = paddrs[page];
-        uint32_t at = first + page * page_size;
-        if (paddr == 0xFFFFFFFFu) {
+        const uint32_t paddr = paddrs[page];
+        const uint32_t at = first + (page * page_size);
+        if (paddr == 0xFFFFFFFFU) {
             continue;
         }
         if ((paddr & (page_size - 1)) != 0 || paddr >= recomp::mem_size || page_size > recomp::mem_size - paddr ||

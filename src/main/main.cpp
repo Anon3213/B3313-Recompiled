@@ -481,7 +481,7 @@ static std::filesystem::path argument_path(int index, const char* argument) {
     LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
     std::filesystem::path path = (wide != nullptr && index < count) ? std::filesystem::path{ wide[index] }
                                                                      : std::filesystem::path{ argument };
-    LocalFree(wide);
+    LocalFree(static_cast<HLOCAL>(wide));
     return path;
 #else
     return std::filesystem::path{ argument };
@@ -528,8 +528,8 @@ void reorder_texture_pack(recomp::mods::ModContext&) {
 static void set_xbox_layout() {
     using recompinput::GameInput;
     using recompinput::InputField;
-    auto button = [](SDL_GameControllerButton b) { return InputField::controller_digital(b); };
-    auto axis = [](SDL_GameControllerAxis a, bool positive) { return InputField::controller_analog(a, positive); };
+    const auto button = [](SDL_GameControllerButton b) { return InputField::controller_digital(b); };
+    const auto axis = [](SDL_GameControllerAxis a, bool positive) { return InputField::controller_analog(a, positive); };
     recompinput::set_default_mapping_for_controller(GameInput::A, { button(SDL_CONTROLLER_BUTTON_Y) });
     recompinput::set_default_mapping_for_controller(GameInput::B, { button(SDL_CONTROLLER_BUTTON_B) });
     recompinput::set_default_mapping_for_controller(GameInput::Z, { axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, true) });
@@ -560,14 +560,14 @@ static LONG WINAPI write_crash_dump(EXCEPTION_POINTERS* exception) {
 }
 
 static void catch_crashes() {
-    DWORD length = GetEnvironmentVariableW(L"A2AE_CRASH_DUMP", crash_dump_path, MAX_PATH);
+    const DWORD length = GetEnvironmentVariableW(L"A2AE_CRASH_DUMP", crash_dump_path, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) {
         return;
     }
     SetUnhandledExceptionFilter(write_crash_dump);
     // A2AE_CRASH_TEST crashes on purpose, to check that a dump is written and lldb reads it.
     if (GetEnvironmentVariableW(L"A2AE_CRASH_TEST", nullptr, 0) != 0) {
-        *(volatile int*)nullptr = 0;
+        *static_cast<volatile int*>(nullptr) = 0; // NOLINT(clang-analyzer-core.NullDereference): on purpose
     }
 }
 #endif
@@ -628,7 +628,7 @@ int main(int argc, char** argv) {
     // The configuration must have been made for the ROM this program takes, which the runtime holds every ROM to, or
     // the code would be recompiled wrong: checked before anything opens. Started with --rom, by another program that
     // reads what it prints, it only prints; started by a player, it shows the message too.
-    if (std::string wrong = a2ae_live::check_configuration(A2AE_MP_ROM_HASH); !wrong.empty()) {
+    if (const std::string wrong = a2ae_live::check_configuration(A2AE_MP_ROM_HASH); !wrong.empty()) {
         fprintf(stderr, "%s\n", wrong.c_str());
         fflush(stderr);
         if (rom_argument == 0) {
@@ -658,7 +658,7 @@ int main(int argc, char** argv) {
     }
 
     if (rom_argument != 0) {
-        recomp::RomValidationError error = recomp::select_rom(argument_path(rom_argument, argv[rom_argument]),
+        const recomp::RomValidationError error = recomp::select_rom(argument_path(rom_argument, argv[rom_argument]),
             supported_games[0].game_id);
         if (error != recomp::RomValidationError::Good) {
             fprintf(stderr, "--rom %s: %s\n", argv[rom_argument], rom_error_text(error));

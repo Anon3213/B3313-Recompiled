@@ -1,0 +1,40 @@
+# Ruff's settings for this fork's own scripts in tools/. Upstream's scripts keep upstream's style
+# and are left out, so that a change to them stays a change upstream would read.
+line-length = 120
+target-version = "py312"
+# Python alone: newer Ruff also formats the code in Markdown files, which here are upstream's or prose.
+include = ["*.py"]
+extend-exclude = [
+    "lib",
+    "tools/ci",
+    "tools/gen_syms.py",
+    "tools/icon.py",
+]
+
+[lint]
+select = ["ALL"]
+ignore = [
+    # Command-line tools: printing is what they are for.
+    "T201",
+    # The licence is the repository's, in LICENSE, not a header in each file.
+    "CPY001",
+    # tools/ holds scripts, not a package.
+    "INP001",
+    # The formatter decides trailing commas; this rule fights it.
+    "COM812",
+    # The two pairs that contradict each other: blank line after the class line, summary on the first line.
+    "D203",
+    "D213",
+    # A docstring names what a function gives ("The segment whose code holds `vram`."), the style these scripts
+    # keep throughout, rather than the imperative.
+    "D401",
+    # The scripts run the build's own programs (git, tar, the recompiler) with arguments they make themselves.
+    "S603",
+    "S607",
+]
+
+[lint.pydocstyle]
+convention = "pep257"
+
+[format]
+line-ending = "lf"
