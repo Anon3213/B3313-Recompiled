@@ -1,3 +1,80 @@
+diff --git a/src/common/rt64_dynamic_libraries.cpp b/src/common/rt64_dynamic_libraries.cpp
+index 56b2b04..324e9e0 100644
+--- a/src/common/rt64_dynamic_libraries.cpp
++++ b/src/common/rt64_dynamic_libraries.cpp
+@@ -16,7 +16,8 @@ namespace RT64 {
+     typedef std::pair<std::string, bool> NameRequiredPair;
+     
+     const auto DynamicLibraryList = {
+-        NameRequiredPair("dxil.dll", true),
++        // Optional (hasDxil): B3313 Recompiled gives none out, as its licence allows no redistribution.
++        NameRequiredPair("dxil.dll", false),
+         NameRequiredPair("dxcompiler.dll", true),
+ #   if DLSS_ENABLED
+         NameRequiredPair("nvngx_dlssd.dll", false),
+@@ -25,8 +26,14 @@ namespace RT64 {
+ 
+     void LocalFunction() { }
+ 
++    static bool dxilLoaded = false;
++
+     // DynamicLibraries
+ 
++    bool DynamicLibraries::hasDxil() {
++        return dxilLoaded;
++    }
++
+     bool DynamicLibraries::load() {
+ #   if defined(_WIN32)
+         HMODULE moduleHandle = nullptr;
+@@ -54,6 +61,10 @@ namespace RT64 {
+                 fprintf(stderr, "LoadLibraryW with path %ls failed with error code 0x%lX\n", libraryPath.c_str(), GetLastError());
+                 return false;
+             }
++
++            if (pair.first == "dxil.dll") {
++                dxilLoaded = (libraryModule != nullptr);
++            }
+         }
+ #   endif
+ 
+diff --git a/src/common/rt64_dynamic_libraries.h b/src/common/rt64_dynamic_libraries.h
+index f86ade5..3c08b50 100644
+--- a/src/common/rt64_dynamic_libraries.h
++++ b/src/common/rt64_dynamic_libraries.h
+@@ -9,5 +9,9 @@
+ namespace RT64 {
+     struct DynamicLibraries {
+         static bool load();
++
++        // Whether dxil.dll, Microsoft's signer of the shaders Direct3D 12 runs, was found beside the program. It is
++        // optional: without it D3D12 cannot run the shaders compiled while the game runs, so only Vulkan is used.
++        static bool hasDxil();
+     };
+ };
+\ No newline at end of file
+diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
+index 5fadc88..5cdd551 100644
+--- a/src/hle/rt64_application.cpp
++++ b/src/hle/rt64_application.cpp
+@@ -147,8 +147,16 @@ namespace RT64 {
+         chosenGraphicsAPI = UserConfiguration::resolveGraphicsAPI(userConfig.graphicsAPI);
+ 
+ #   ifdef _WIN64
++        // Without dxil.dll, D3D12 cannot sign the shaders compiled while the game runs: Vulkan alone, with nothing to
++        // fall back to (DynamicLibraries::hasDxil).
++        const bool d3d12Usable = DynamicLibraries::hasDxil();
++        if (!d3d12Usable && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12)) {
++            fprintf(stderr, "There is no dxil.dll beside the program, which Direct3D 12 needs: using Vulkan.\n");
++            chosenGraphicsAPI = UserConfiguration::GraphicsAPI::Vulkan;
++        }
++
+         // Windows can try falling back to the other API option in case of failure.
+-        const uint32_t CreationAttempts = (userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) ? 2 : 1;
++        const uint32_t CreationAttempts = (d3d12Usable && (userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic)) ? 2 : 1;
+ #   else
+         const uint32_t CreationAttempts = 1;
+ #   endif
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
 index ec0ee19..d9702e5 100644
 --- a/src/hle/rt64_game_frame.cpp

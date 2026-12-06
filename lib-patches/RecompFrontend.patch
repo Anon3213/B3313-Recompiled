@@ -74,3 +74,59 @@ index 24d499f..2269078 100644
          if (!recompinput::game_input_disabled()) {
              auto check_buttons = [&](int profile_index) {
                  if (profile_index < 0) {
+diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
+index 4fdf81f..abde970 100644
+--- a/recompui/src/config/ui_config_tab_graphics.cpp
++++ b/recompui/src/config/ui_config_tab_graphics.cpp
+@@ -2,6 +2,9 @@
+ #include "recompui/config.h"
+ #include "recompui/renderer.h"
+ #include "util/steam_deck.h"
++#include "util/file.h"
++
++#include <filesystem>
+ 
+ static bool created_graphics_config = false;
+ 
+@@ -51,18 +54,26 @@ namespace recompui {
+         #define ALLOW_METAL
+         #endif
+ 
+-        static EnumOptionVector graphics_api_options = {
+-            {ultramodern::renderer::GraphicsApi::Auto, "Auto"},
++        // D3D12 only with dxil.dll beside the program, which RT64 needs for it and B3313 Recompiled does not give out
++        // (RT64's DynamicLibraries::hasDxil).
++        static std::vector<recomp::config::ConfigOptionEnumOption> graphics_api_options() {
++            std::vector<recomp::config::ConfigOptionEnumOption> options = {
++                {ultramodern::renderer::GraphicsApi::Auto, "Auto"},
++            };
+         #ifdef ALLOW_D3D12
+-            {ultramodern::renderer::GraphicsApi::D3D12, "D3D12"},
++            std::error_code error;
++            if (std::filesystem::is_regular_file(recompui::file::get_program_path() / "dxil.dll", error)) {
++                options.push_back({ultramodern::renderer::GraphicsApi::D3D12, "D3D12"});
++            }
+         #endif
+         #ifdef ALLOW_VULKAN
+-            {ultramodern::renderer::GraphicsApi::Vulkan, "Vulkan"},
++            options.push_back({ultramodern::renderer::GraphicsApi::Vulkan, "Vulkan"});
+         #endif
+         #ifdef ALLOW_METAL
+-            {ultramodern::renderer::GraphicsApi::Metal, "Metal"},
++            options.push_back({ultramodern::renderer::GraphicsApi::Metal, "Metal"});
+         #endif
+-        };
++            return options;
++        }
+ 
+         static EnumOptionVector aspect_ratio_options = {
+             {ultramodern::renderer::AspectRatio::Original, "Original"},
+@@ -345,7 +356,7 @@ namespace recompui {
+                 graphics::options::api_option,
+                 "Graphics API",
+                 "Selects the graphics API to use.",
+-                graphics_api_options,
++                graphics_api_options(),
+                 ultramodern::renderer::GraphicsApi::Auto,
+                 true
+             );

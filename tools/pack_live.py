@@ -44,11 +44,15 @@ LIB = REPO / "lib"
 FONTS = ["LatoLatin-Regular.ttf", "LatoLatin-Bold.ttf", "NotoEmoji-Regular.ttf", "promptfont/promptfont.ttf"]
 
 PROGRAM = "B3313LiveRecompiled.exe"
-BUILT_FILES = [PROGRAM, "SDL2.dll", "dxcompiler.dll", "dxil.dll"]
+# Not dxil.dll, which the build copies beside the program: Microsoft's licence allows no redistribution of rt64's copy,
+# so the program runs on Vulkan without it, and on Direct3D 12 for a player who puts Microsoft's own beside it
+# (lib-patches/rt64.patch).
+BUILT_FILES = [PROGRAM, "SDL2.dll", "dxcompiler.dll"]
 REPO_FILES = ["recompcontrollerdb.txt", "a2ae-mp.toml", "syms/a2ae-mp.syms.toml", "COPYING"]
 # The Visual C++ runtime's DLLs, from Visual Studio's redistributable folder, put beside the program: the program has
-# the runtime linked in (CMakeLists.txt), but the prebuilt dxcompiler.dll and dxil.dll load these, so a player needs no
-# redistributable installed. Visual Studio's license lets a program carry them so ("app-local").
+# the runtime linked in (CMakeLists.txt), but the prebuilt dxcompiler.dll (and dxil.dll, if a player adds it) loads
+# these, so a player needs no redistributable installed. Visual Studio's license lets a program carry them so
+# ("app-local").
 RUNTIME_DLLS = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 
 # The repository's files the source leaves out: the decomp's symbols and what reads them (vanilla Super Mario 64's
@@ -107,7 +111,8 @@ SOURCES = [
 SOURCES_FOLDER = REPO / "dist" / "sources"
 # What the program carries prebuilt with no source to give.
 MISSING_SOURCES = [
-    "dxcompiler.dll and dxil.dll (Microsoft's DirectX Shader Compiler, prebuilt in rt64): not built from source here",
+    ("dxcompiler.dll (Microsoft's DirectX Shader Compiler 1.7.0.4147, prebuilt in rt64): its source is "
+     "https://github.com/microsoft/DirectXShaderCompiler at commit 0dc8d9060, too large to carry here"),
 ]
 
 MIT_TEXT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
@@ -192,8 +197,9 @@ COMPONENTS = [
               "All rights reserved."),
     Component("utf8conv", "UNCONFIRMED", [RT + "utf8conv/utf8conv.h"],
               "Giovanni Dicanio's; the file states a copyright and no license"),
-    Component("DirectX Shader Compiler (dxcompiler.dll, dxil.dll)", "UNCONFIRMED", [],
-              "prebuilt Microsoft binaries in rt64 with no license file beside them: their terms are not confirmed"),
+    Component("DirectX Shader Compiler (dxcompiler.dll)", "NCSA (LLVM) and MIT",
+              ["third_party/DirectXShaderCompiler/LICENSE-LLVM.txt", "third_party/DirectXShaderCompiler/LICENSE-MIT.txt"],
+              "the open-source compiler, prebuilt in rt64; its licenses as Microsoft's release 1.7.2212 carries them"),
     Component("Microsoft Visual C++ runtime (" + ", ".join(RUNTIME_DLLS) + ")",
               "Microsoft Visual Studio 2022's distributable code", [],
               "Visual Studio's redistributable files, carried beside the program as its license allows"),
@@ -361,7 +367,7 @@ def source_archive(pack: Pack, top: str, commit: str) -> None:
                 if handle is not None:
                     pack.add(f"{top}/a2ae-recomp/{member.name}", handle.read())
 
-    pins = {}
+    pins: dict[str, str] = {}
     for project in LIB_PROJECTS:
         # Resolved: a checkout reached through a link (a junction) is not a git checkout to git.
         real = (LIB / project).resolve()

@@ -25,10 +25,15 @@ N64Recomp.patch         src/analysis.cpp, src/recompilation.cpp: up to four bad 
                         ones are a hole (Troll Engine keeps data in a switch's table), recorded as 0 and given no case
                         or label; used by the load-time recompiler too (src/main/live_recomp.cpp)
 RecompFrontend.patch    recompinput/src/profiles.cpp: RECOMP_INPUT_SCRIPT, player 1's buttons and stick played from a
-                        file, for tests with nobody at the keyboard; does nothing without the variable
+                        file, for tests with nobody at the keyboard; does nothing without the variable.
+                        recompui/src/config/ui_config_tab_graphics.cpp: the Graphics API setting offers D3D12 only
+                        with dxil.dll beside the program (see rt64.patch)
 rt64.patch              src/hle/rt64_game_frame.cpp, rt64_workload_queue.cpp and .h: RT64_FRAME_STATS, the share of
                         transforms paired and the frames drawn a second, printed for tests; does nothing without the
-                        variable
+                        variable. src/common/rt64_dynamic_libraries.cpp and .h, src/hle/rt64_application.cpp:
+                        dxil.dll is optional (B3313 Recompiled gives none out, as Microsoft's licence allows no
+                        redistribution); without it Direct3D 12 cannot sign the shaders compiled while the game
+                        runs, so RT64 uses Vulkan, with no fallback to D3D12
 ```
 
 plume and hlslpp have no edits beyond step 2. RecompFrontend's texture-pack edits are `runtime-patches/RecompFrontend-0001`.
