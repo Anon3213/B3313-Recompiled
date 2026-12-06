@@ -113,8 +113,9 @@ your saves and the ROMs you loaded are kept in the program's own folder. Without
 **Vulkan and Direct3D 12.** The program draws through Vulkan. It can use Direct3D 12 instead, but that needs
 Microsoft's `dxil.dll`, which this project isn't allowed to give out. If you want Direct3D 12, download a
 [DirectX Shader Compiler release](https://github.com/microsoft/DirectXShaderCompiler/releases) and put its
-`bin\x64\dxil.dll` next to the program; it then uses Direct3D 12 by itself. There is no setting to choose between the
-two.
+`bin\x64\dxil.dll` next to the program; it then uses Direct3D 12 by itself. The menu has no choice between the two,
+but `graphics.json` in the program's folder has one: its `"api_option"` is `"Auto"`, which picks Direct3D 12 when
+`dxil.dll` is there; set it to `"Vulkan"` to keep Vulkan with the file there.
 
 ## Updating
 
@@ -124,11 +125,11 @@ from the old program's folder into the new one.
 
 ## Troubleshooting
 
-- **"This ROM is not one this program plays."** You loaded a B3313 ROM that isn't one of the multiplayer ROMs it
-  plays: a plain B3313 ROM, or a multiplayer ROM from a different Extended Multiplayer patch. Load a ROM the panel
-  builds.
-- **A message about a `.toml` file.** The program reads its `.toml` files, two for each version, from the folder it is
-  started in. Start it from its own folder, and don't mix files from different releases.
+- **"This ROM and this program do not match."** You loaded a B3313 ROM that isn't one of the multiplayer ROMs it
+  plays: a plain B3313 ROM, or a multiplayer ROM that another version of Extended Multiplayer's panel built. If the
+  panel built it, update B3313 Recompiled or Extended Multiplayer so that the two match.
+- **A message about a `.toml` file.** The program reads its `.toml` files, two for each version, from its own folder,
+  or from the folder it is started in if that holds an `assets` folder. Don't mix files from different releases.
 - **The panel says "Not with the recomp".** That server keeps its own save for its players, which the recompiled game
   can't play yet. Join that server with the emulator.
 - **The program shows nothing or closes at once.** It needs Vulkan, so make sure your graphics driver is up to date.
@@ -194,4 +195,4 @@ the authors of any of the projects above.
 ## License
 
 GPL-3.0 ([`COPYING`](COPYING)), like upstream. Each submodule keeps its own license: the decompilation in `lib/sm64` is
-CC0, and `lib/xbrz` is GPL-3.0 with its author's exception (`lib/xbrz/License.txt`).
+CC0, and `lib/xbrz` is GPL-3.0 (`lib/xbrz/License.txt`) with its author's exception, at the top of each of its files.

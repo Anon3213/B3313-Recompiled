@@ -12,7 +12,8 @@
 
 extern "C" void yield_self_1ms(uint8_t* rdram);
 
-// The game's variables these read, by their addresses in A2AE (syms/a2ae.datasyms.toml gives their names).
+// The game's variables these read, by their addresses, which are the same in all three versions (syms/a2ae.datasyms.toml
+// gives their names).
 namespace {
     using sm64::game_address;
 

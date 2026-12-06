@@ -344,8 +344,9 @@ namespace b3313_games {
         case recomp::RomValidationError::NotARom: return "The file is not an N64 ROM.";
         case recomp::RomValidationError::IncorrectVersion:
         case recomp::RomValidationError::NotYet:
-            return "This ROM is not one this program plays. It plays only the multiplayer ROMs that B3313 Extended "
-                   "Multiplayer's panel builds.";
+            return "This ROM and this program do not match: it plays only the multiplayer ROMs that the matching "
+                   "version of B3313 Extended Multiplayer's panel builds. If the panel built this one, update B3313 "
+                   "Recompiled or Extended Multiplayer so that the two match.";
         case recomp::RomValidationError::IncorrectRom: return "This ROM is not B3313.";
         default: return "The ROM could not be stored.";
         }
