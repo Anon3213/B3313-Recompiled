@@ -6,6 +6,13 @@
 # kept up for this fork.
 cmake_minimum_required(VERSION 3.20)
 
+# The C and C++ runtimes are linked into the program, in every target, the lib/ checkouts' included (their own
+# cmake_minimum_required may leave CMP0091 unset, so its default is given), so that players need no Visual C++
+# redistributable installed. Only the prebuilt dxcompiler.dll and dxil.dll still load the runtime's DLLs, which
+# tools/pack_live.py puts beside the program.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 if (APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum OS X deployment version")
 endif()

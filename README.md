@@ -98,7 +98,8 @@ tools\devenv.bat "tools/build_a2ae.sh live-release"
 `tools\devenv.bat` sets up Visual Studio's tools and clang-cl and runs the command in Git's bash. The program is
 `build-live-release\B3313LiveRecompiled.exe`, with `SDL2.dll`, `dxcompiler.dll` and `dxil.dll` beside it. Run it from
 the repository's folder, where `assets` and the two `.toml` files are. CMake's output is in
-`build-live-release\configure.log`.
+`build-live-release\configure.log`. The C and C++ runtimes are linked into the program (`CMakeLists.txt`); only the
+prebuilt `dxcompiler.dll` and `dxil.dll` load the Visual C++ runtime's DLLs, which the release pack carries beside them.
 
 The first configure downloads SDL2's development release from its GitHub releases. To use one already on the disk,
 name it after the build: `tools/build_a2ae.sh live-release -DFETCHCONTENT_SOURCE_DIR_SDL2=<folder>`; any option there
@@ -117,7 +118,8 @@ Three sets of patches are applied, each only if it is not in already:
 for development only: never publish recompiled code.
 
 `tools/pack_live.py` packs a built program and its complete source into two zips under `dist\`, refusing to run with
-uncommitted changes. It warns while the Chiaro fonts are in the pack (see ["Fonts"](#fonts)).
+uncommitted changes. The source zip holds the source releases of SDL2 and FreeType too, which it fetches into
+`dist\sources\` the first time and checks by SHA-256.
 
 ### Making the configuration files
 
@@ -144,10 +146,10 @@ workflow, which builds vanilla's program, is left out, as nothing here builds th
 
 ## Fonts
 
-The menus use upstream's fonts in `assets/`. Chiaro (`ChiaroNormal.otf`, `ChiaroBold.otf`) is Fontworks' typeface,
-all rights reserved; it is in this repository because it is in upstream's. This fork's release packs will not carry
-it until it is replaced: changing `FONTS` in `tools/pack_live.py`, the font names in `src/main/main.cpp` and the
-family in `assets/recomp.rcss` swaps it.
+The menus use Lato (`assets/LatoLatin-Regular.ttf`, `LatoLatin-Bold.ttf`), with Noto Emoji and PromptFont, all
+under the SIL Open Font License (`assets/FONTS-LICENSE.txt` for the first two, RmlUi's copy of their license). Lato
+replaced upstream's Chiaro, which is Fontworks' typeface, all rights reserved, and so is not in this fork. `FONTS` in
+`tools/pack_live.py` and the names `src/main/main.cpp` registers swap a font.
 
 ## Credits
 

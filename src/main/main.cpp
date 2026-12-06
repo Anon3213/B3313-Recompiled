@@ -68,7 +68,8 @@
 #include "window_icon_bmp.h"
 #endif
 
-const std::string version_string = "0.1.16";
+// B3313 Recompiled's own version (Semantic Versioning), apart from upstream's 0.1.x releases.
+const std::string version_string = "0.1.0";
 
 template<typename... Ts>
 void exit_error(const char* str, Ts ...args) {
@@ -645,8 +646,10 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Failed to load controller mappings: %s\n", SDL_GetError());
     }
 
-    recompui::register_primary_font("ChiaroNormal.otf", "Chiaro");
-    recompui::register_extra_font("ChiaroBold.otf");
+    // Lato, under the SIL Open Font License like Noto Emoji (assets/FONTS-LICENSE.txt, RmlUi's copy of both), in place
+    // of upstream's Chiaro, which is Fontworks' and may not be given out.
+    recompui::register_primary_font("LatoLatin-Regular.ttf", "LatoLatin");
+    recompui::register_extra_font("LatoLatin-Bold.ttf");
 
     recomp::register_config_path(recompui::file::get_app_folder_path());
 

@@ -6,25 +6,30 @@ The program is build-live-release/B3313LiveRecompiled.exe, which `tools/build_a2
 use to a player (file_to_c.exe, stale libraries). This repository must have no uncommitted changes, so that the program,
 its files and the source all come from its commit.
 
-Writes, into the output folder (dist/ in this repository unless named):
-  <name>.zip         the program, its DLLs, assets, controller mappings, portable.txt, the two .toml files it
-                     recompiles the game by, COPYING, THIRD-PARTY-NOTICES.txt and SHA256SUMS.txt of those
+Writes, into the output folder (dist/ in this repository unless named), where <name> is
+B3313Recompiled-<version>-windows-x64 by version_string in src/main/main.cpp:
+  <name>.zip         the program, its DLLs and the Visual C++ runtime's, assets, controller mappings, portable.txt,
+                     the two .toml files it recompiles the game by, COPYING, THIRD-PARTY-NOTICES.txt and
+                     SHA256SUMS.txt of those
   <name>-source.zip  this repository at its commit (its build scripts in tools/ included), less the files taken from
                      the decomp it does not need (SOURCE_LEFT_OUT), the lib trees as the program was built from them
                      (patched) less binaries the build does not use (LIB_LEFT_OUT), and BUILDING.txt
   SHA256SUMS.txt     of the two zips
-It refuses to finish if a file it packed names the home folder, and lists what the source lacks: the sources of the
-prebuilt libraries the program carries (MISSING_SOURCES).
+The source archive also holds the source releases of the prebuilt libraries the program carries (SOURCES), fetched
+into dist/sources/ the first time and checked against their pinned SHA-256. It refuses to finish if a file it packed
+names the home folder, and lists what the source lacks (MISSING_SOURCES).
 
 Usage: pack_live.py [<output folder>]
 """
 
 import hashlib
 import io
+import os
 import re
 import subprocess
 import sys
 import tarfile
+import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,15 +39,17 @@ REPO = Path(__file__).resolve().parent.parent
 BUILD = REPO / "build-live-release"
 LIB = REPO / "lib"
 
-# The fonts the menus use, under assets/: change this list (and the names main.cpp registers and assets/recomp.rcss
-# asks for) to swap one. Chiaro is Fontworks', all rights reserved: it may not be given out (README.md, "Fonts"), so
-# this script warns while it is listed.
-FONTS = ["ChiaroNormal.otf", "ChiaroBold.otf", "NotoEmoji-Regular.ttf", "promptfont/promptfont.ttf"]
-NOT_REDISTRIBUTABLE = {"ChiaroNormal.otf", "ChiaroBold.otf"}
+# The fonts the menus use, under assets/: change this list (and the names main.cpp registers) to swap one. Every one
+# must be free to give out: upstream's Chiaro, Fontworks' and all rights reserved, is why Lato took its place.
+FONTS = ["LatoLatin-Regular.ttf", "LatoLatin-Bold.ttf", "NotoEmoji-Regular.ttf", "promptfont/promptfont.ttf"]
 
 PROGRAM = "B3313LiveRecompiled.exe"
 BUILT_FILES = [PROGRAM, "SDL2.dll", "dxcompiler.dll", "dxil.dll"]
 REPO_FILES = ["recompcontrollerdb.txt", "a2ae-mp.toml", "syms/a2ae-mp.syms.toml", "COPYING"]
+# The Visual C++ runtime's DLLs, from Visual Studio's redistributable folder, put beside the program: the program has
+# the runtime linked in (CMakeLists.txt), but the prebuilt dxcompiler.dll and dxil.dll load these, so a player needs no
+# redistributable installed. Visual Studio's license lets a program carry them so ("app-local").
+RUNTIME_DLLS = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]
 
 # The repository's files the source leaves out: the decomp's symbols and what reads them (vanilla Super Mario 64's
 # configuration and audio microcode's), and plain A2AE's syms file, named by them; none builds the load-time program.
@@ -78,10 +85,28 @@ LIB_LEFT_OUT = [
     "RecompFrontend/recompui/lib/freetype-windows-binaries/release dll",
     "RecompFrontend/recompui/lib/freetype-windows-binaries/release static/vs2015-2022/win32",
 ]
-# What the program carries prebuilt, whose source is not in the source archive (not fetched: that is a download).
+# The source releases of the libraries the program carries prebuilt, which go in the source archive's sources/ as
+# they were published: the GPL's corresponding source covers them, though their own licenses ask nothing of the kind.
+# Fetched into dist/sources/ the first time, and checked against the SHA-256 here.
+@dataclass
+class Source:
+    what: str
+    file: str
+    url: str
+    sha256: str
+
+
+SOURCES = [
+    Source("SDL2 2.30.3, whose SDL2.dll the program carries (CMake fetches SDL2-devel-2.30.3-VC.zip)",
+           "SDL2-2.30.3.tar.gz", "https://github.com/libsdl-org/SDL/releases/download/release-2.30.3/SDL2-2.30.3.tar.gz",
+           "820440072f8f5b50188c1dae104f2ad25984de268785be40c41a099a510f0aec"),
+    Source("FreeType 2.14.1, whose freetype.lib (RecompFrontend's freetype-windows-binaries) is linked in",
+           "freetype-2.14.1.tar.xz", "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.xz",
+           "32427e8c471ac095853212a37aef816c60b42052d4d9e48230bab3bdf2936ccc"),
+]
+SOURCES_FOLDER = REPO / "dist" / "sources"
+# What the program carries prebuilt with no source to give.
 MISSING_SOURCES = [
-    "SDL2 2.30.3 (SDL2.dll, from SDL2-devel-2.30.3-VC.zip, which CMake fetches): its source release",
-    "FreeType 2.14.1 (freetype.lib from RecompFrontend's freetype-windows-binaries, linked in): its source release",
     "dxcompiler.dll and dxil.dll (Microsoft's DirectX Shader Compiler, prebuilt in rt64): not built from source here",
 ]
 
@@ -169,11 +194,12 @@ COMPONENTS = [
               "Giovanni Dicanio's; the file states a copyright and no license"),
     Component("DirectX Shader Compiler (dxcompiler.dll, dxil.dll)", "UNCONFIRMED", [],
               "prebuilt Microsoft binaries in rt64 with no license file beside them: their terms are not confirmed"),
+    Component("Microsoft Visual C++ runtime (" + ", ".join(RUNTIME_DLLS) + ")",
+              "Microsoft Visual Studio 2022's distributable code", [],
+              "Visual Studio's redistributable files, carried beside the program as its license allows"),
     Component("PromptFont (assets/promptfont)", "OFL-1.1", ["assets/promptfont/LICENSE.txt"]),
-    Component("Noto Emoji (assets/NotoEmoji-Regular.ttf)", "UNCONFIRMED (OFL-1.1 by its publisher)", [],
-              "no license file for it in the tree"),
-    Component("Chiaro (assets/ChiaroNormal.otf, ChiaroBold.otf)", "PROPRIETARY", [],
-              "Fontworks', all rights reserved: not to be given out; to be replaced"),
+    Component("Lato and Noto Emoji (assets/LatoLatin-*.ttf, assets/NotoEmoji-Regular.ttf)", "OFL-1.1",
+              ["assets/FONTS-LICENSE.txt"], "RmlUi's copy of both fonts' license"),
 ]
 
 
@@ -244,9 +270,25 @@ def home_pattern() -> re.Pattern[bytes]:
     return re.compile(rb"(?i)(?:" + b"|".join(forms) + rb")(?![a-z0-9])")
 
 
+def redist_folder() -> Path:
+    """Visual Studio's newest x64 folder of the Visual C++ runtime's redistributable DLLs, found by vswhere."""
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                   "Microsoft Visual Studio/Installer/vswhere.exe")
+    found = subprocess.run([str(vswhere), "-latest", "-products", "*", "-property", "installationPath"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    folders = sorted(Path(found, "VC/Redist/MSVC").glob("*/x64/Microsoft.VC*.CRT"),
+                     key=lambda path: [int(part) for part in path.parent.parent.name.split(".") if part.isdigit()])
+    if not found or not folders:
+        sys.exit("no Visual C++ redistributable folder found in Visual Studio (VC/Redist/MSVC)")
+    return folders[-1]
+
+
 def runtime_pack(pack: Pack, top: str, assets: list[str]) -> None:
     for name in BUILT_FILES:
         pack.add(f"{top}/{name}", (BUILD / name).read_bytes())
+    redist = redist_folder()
+    for name in RUNTIME_DLLS:
+        pack.add(f"{top}/{name}", (redist / name).read_bytes())
     for name in REPO_FILES:
         pack.add(f"{top}/{name}", (REPO / name).read_bytes())
     # Empty, and git ignores it in a checkout: it makes the program keep its settings and saves in its own folder.
@@ -257,9 +299,27 @@ def runtime_pack(pack: Pack, top: str, assets: list[str]) -> None:
     pack.add(f"{top}/SHA256SUMS.txt", ("\n".join(line.replace(f"*{top}/", "*") for line in pack.sums) + "\n").encode())
 
 
+def fetched(source: Source) -> bytes:
+    """A source release, from dist/sources/ or downloaded there, refused unless its SHA-256 is the one pinned."""
+    path = SOURCES_FOLDER / source.file
+    if not path.is_file():
+        SOURCES_FOLDER.mkdir(parents=True, exist_ok=True)
+        print(f"downloading {source.url}")
+        with urllib.request.urlopen(source.url, timeout=60) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != source.sha256:
+            sys.exit(f"{source.url} is not the file pinned (SHA-256 {source.sha256})")
+        path.write_bytes(data)
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != source.sha256:
+        sys.exit(f"{path} is not the file pinned (SHA-256 {source.sha256}): delete it to fetch it again")
+    return data
+
+
 def building_text(commit: str, pins: dict[str, str]) -> str:
     pinned = "\n".join(f"  {name}: {pin}" for name, pin in pins.items())
     missing = "\n".join(f"  {line}" for line in MISSING_SOURCES)
+    sources = "\n".join(f"  sources/{source.file}: {source.what}" for source in SOURCES)
     return f"""Building B3313LiveRecompiled from this source
 
 a2ae-recomp/ is the repository at commit {commit}, less the decomp's files it does not need. a2ae-recomp/lib/ holds the
@@ -284,7 +344,10 @@ tools/recomp_a2ae.sh live (find_funcs.py), which also needs vanilla Super Mario 
 name the ROM they were made for, and the program refuses others. CMake takes the ROM the program plays from
 a2ae-mp.toml's [rom] table.
 
-Not in this source: the prebuilt libraries' sources,
+The prebuilt libraries' source releases, as published:
+{sources}
+
+Not in this source:
 {missing}
 """
 
@@ -313,6 +376,8 @@ def source_archive(pack: Pack, top: str, commit: str) -> None:
     for nested in ["rt64/src/contrib/plume", "rt64/src/contrib/hlslpp", "N64ModernRuntime/N64Recomp"]:
         pins[nested] = git("rev-parse", "HEAD", cwd=(LIB / nested).resolve()).decode().strip()
 
+    for source in SOURCES:
+        pack.add(f"{top}/sources/{source.file}", fetched(source))
     pack.add(f"{top}/BUILDING.txt", building_text(commit, pins).encode())
 
 
@@ -323,7 +388,11 @@ def main() -> None:
     if changed:
         sys.exit(f"the repository has uncommitted changes; commit them first:\n{changed}")
     commit = git("rev-parse", "HEAD").decode().strip()
-    name = f"B3313LiveRecompiled-{commit[:7]}"
+    version = re.search(r'^const std::string version_string = "([^"]+)";$',
+                        (REPO / "src/main/main.cpp").read_text(encoding="utf-8"), re.MULTILINE)
+    if version is None:
+        sys.exit("no version_string in src/main/main.cpp")
+    name = f"B3313Recompiled-{version[1]}-windows-x64"
 
     tracked = git("ls-files", "assets").decode().splitlines()
     assets = sorted(path.removeprefix("assets/") for path in tracked
@@ -354,9 +423,6 @@ def main() -> None:
     for pack in (runtime, source):
         print(f"{pack.path}: {pack.files} files, {pack.path.stat().st_size / 1048576:.1f} MB")
     print(f"{out / 'SHA256SUMS.txt'}")
-    for font in FONTS:
-        if font in NOT_REDISTRIBUTABLE:
-            print(f"warning: assets/{font} may not be given out: replace it (FONTS in this script)")
     print("The source lacks:")
     for line in MISSING_SOURCES:
         print(f"  {line}")
