@@ -567,7 +567,9 @@ int main(int argc, char** argv) {
 #ifdef A2AE_LIVE
     // Each game's configuration must have been made for the ROM the runtime takes as that game, or its code would be
     // recompiled wrong: checked before anything opens. Started with --rom, by another program that
-    // reads what it prints, it only prints; started by a player, it shows the message too.
+    // reads what it prints, it only prints; started by a player, it shows the message too, as it does a failure to
+    // recompile when the game starts.
+    a2ae_live::show_failures(rom_argument == 0);
     if (const std::string wrong = b3313_games::check_configurations(); !wrong.empty()) {
         fprintf(stderr, "%s\n", wrong.c_str());
         fflush(stderr);

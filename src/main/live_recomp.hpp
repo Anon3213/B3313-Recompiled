@@ -9,6 +9,9 @@
 #include "recomp.h"
 
 namespace a2ae_live {
+    // Whether a failure to recompile is shown to the player in a box as well as printed: not when another program
+    // started this one with --rom, which reads what it prints.
+    void show_failures(bool shown);
     // What is wrong with the configuration at `path` (a version's <version>-mp.toml) and its syms file for the ROM
     // whose XXH3 is `rom_hash`, or nothing: each names the ROM it was made for, and one made for another ROM would
     // recompile the wrong code.

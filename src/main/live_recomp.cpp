@@ -40,6 +40,8 @@
 #include "librecomp/overlays.hpp"
 #include "librecomp/sections.h"
 
+#include "ultramodern/error_handling.hpp"
+
 #include "recompiler/context.h"
 #include "recompiler/generator.h"
 #include "recompiler/live_recompiler.h"
@@ -87,10 +89,20 @@ namespace {
 #undef LIVE_NATIVE
     };
 
+    // Whether fail shows its message to the player as well (show_failures).
+    std::atomic<bool> failures_shown{ false };
+
+    // It runs on the game thread while the window's and RT64's threads go on, so it leaves without the static
+    // destructors std::exit would run under them.
     [[noreturn]] void fail(const std::string& message) {
-        fprintf(stderr, "load-time recompiler: %s\n", message.c_str());
-        fflush(stderr);
-        std::exit(EXIT_FAILURE);
+        const std::string text = "load-time recompiler: " + message;
+        if (failures_shown.load()) {
+            ultramodern::error_handling::message_box(text.c_str()); // printed to stderr too
+        } else {
+            fprintf(stderr, "%s\n", text.c_str());
+        }
+        fflush(nullptr);
+        ULTRAMODERN_QUICK_EXIT();
     }
 
     // Finds the static functions (jumps into the middle of a function of the same section) without generating code,
@@ -628,7 +640,11 @@ namespace {
     Hooks read_hooks(const N64Recomp::Config& config, const N64Recomp::Context& context) {
         Hooks hooks{};
         for (const N64Recomp::FunctionTextHook& hook : config.function_hooks) {
-            const size_t index = context.functions_by_name.at(hook.func_name);
+            const auto found = context.functions_by_name.find(hook.func_name);
+            if (found == context.functions_by_name.end()) {
+                fail("the configuration hooks " + hook.func_name + ", a function the syms file does not name");
+            }
+            const size_t index = found->second;
             const NativeHook* native = native_hook_for(hook);
             if (native != nullptr && native->at_return) {
                 check_before_one_return(context.functions[index], hook);
@@ -779,6 +795,10 @@ namespace {
 } // namespace
 
 namespace a2ae_live {
+    void show_failures(bool shown) {
+        failures_shown.store(shown);
+    }
+
     std::string check_configuration(const char* path, uint64_t rom_hash) {
         N64Recomp::Config config{ path };
         if (!config.good()) {
