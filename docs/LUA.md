@@ -39,7 +39,8 @@ console's own, recompiled, with its memory as the console had it. So:
 | | |
 |---|---|
 | Lua | 5.3.6 (sm64coopdx has 5.3.5), each mod with globals of its own, sm64coopdx's additions to `math` and `table` |
-| Events | `HOOK_UPDATE`, `HOOK_BEFORE_MARIO_UPDATE`, `HOOK_MARIO_UPDATE`, `HOOK_BEFORE_SET_MARIO_ACTION` (a returned action is taken; cancelling is not), `HOOK_ON_SET_MARIO_ACTION`, `HOOK_BEFORE_PHYS_STEP` (the returned step result is not used), `HOOK_ON_LEVEL_INIT`, `HOOK_ON_WARP`, `HOOK_ON_SYNC_VALID`, `HOOK_ON_HUD_RENDER`, `HOOK_ON_HUD_RENDER_BEHIND`, `HOOK_ON_INTERACTIONS`, `HOOK_ON_INTERACT`, `HOOK_ON_DEATH`, `HOOK_ON_MODS_LOADED` |
+| Events | `HOOK_UPDATE`, `HOOK_BEFORE_MARIO_UPDATE`, `HOOK_MARIO_UPDATE`, `HOOK_BEFORE_SET_MARIO_ACTION` (a returned action is taken, and 1 leaves Mario's action as it is), `HOOK_ON_SET_MARIO_ACTION`, `HOOK_BEFORE_PHYS_STEP` (a returned number is the step's result, in place of the game's step), `HOOK_ALLOW_INTERACT` (false and the game does not interact), `HOOK_ON_INTERACT`, `HOOK_ON_INTERACTIONS`, `HOOK_ON_PLAY_SOUND` (a returned sound is played instead, `NO_SOUND` none), `HOOK_ON_DEATH` (false keeps Mario from his death's warp), `HOOK_ON_LEVEL_INIT`, `HOOK_ON_WARP`, `HOOK_ON_SYNC_VALID`, `HOOK_ON_HUD_RENDER`, `HOOK_ON_HUD_RENDER_BEHIND`, `HOOK_ON_MODS_LOADED` |
+| Mario's actions | `allocate_mario_action` and `hook_mario_action`: an action's function is run in place of the game's code for it, for a new action or one of the game's (the `gravity` function is not called) |
 | Structs | `gMarioStates[0]`, objects, the camera's `gLakituState`, `gControllers`, `gHudDisplay`, and what their fields lead to; vectors as `.x`, `.y`, `.z`; arrays from 1 |
 | Game functions | by name, with vectors given as tables written back after the call |
 | Constants | 3,861 of the game's (`ACT_*`, `INPUT_*`, `SOUND_*`, `LEVEL_*`, `MODEL_*`, …) and sm64coopdx's own enums |
@@ -53,10 +54,10 @@ console's own, recompiled, with its memory as the console had it. So:
 - **Other players.** `gMarioStates[1]` to `[15]` are Marios of zeros, `gNetworkPlayers[0]` alone is connected,
   `network_is_server()` is true, and the sync tables are ordinary tables of this game's own. Extended Multiplayer's
   other players are not yet shown to mods, and nothing is sent.
-- **Stopping the game from doing something:** `HOOK_ALLOW_INTERACT`, `HOOK_ALLOW_PVP_ATTACK`,
-  `HOOK_ALLOW_HAZARD_SURFACE`, a cancelling `HOOK_BEFORE_SET_MARIO_ACTION`, an overriding `HOOK_BEFORE_PHYS_STEP`,
-  `HOOK_ON_PLAY_SOUND`, the collision hooks. A mod may register for them; they are not called.
-- **New moves:** `hook_mario_action` and `allocate_mario_action`.
+- **Some of the events that stop or change what the game does:** `HOOK_ALLOW_PVP_ATTACK` (there are no other
+  Marios), `HOOK_ALLOW_HAZARD_SURFACE`, `HOOK_ALLOW_FORCE_WATER_ACTION`, the collision hooks
+  (`HOOK_ON_FIND_FLOOR` and its kin), the camera's, the dialogs'. A mod may register for them; they are not called.
+  Each needs the game function it belongs to found and hooked, as the ones above were.
 - **Chat commands and the mod menu:** `hook_chat_command` and `hook_mod_menu_*` register nothing yet.
 - **sm64coopdx's own drawing (DJUI)** beyond the text above, and its sounds from files (`audio_stream_*`,
   `audio_sample_*`).
@@ -74,12 +75,20 @@ On one PC, in the A2AE version, while a script played the game from the title sc
   jump, and saved to and read from `mod_storage`.
 - A Lua behavior was spawned, had its init once and its loop every frame, counted in a custom field, and was deleted;
   a goomba's behavior was replaced; a coin's was watched beside the game's own.
+- `HOOK_ALLOW_INTERACT` kept Mario from a coin spawned on him (20 interactions refused, the coin still there, none
+  counted); `HOOK_BEFORE_SET_MARIO_ACTION` cancelled 384 jumps; a new action from `allocate_mario_action` held Mario
+  for its 90 frames, lifted him as its function said, and gave way to the game's freefall. The same in 1.0.2
+  hotfix 3. `HOOK_ON_PLAY_SOUND` was called; a sound replaced or silenced was not listened for.
 - sm64coopdx's five shipped mods that are Lua alone (`cheats`, `day-night-cycle`, `faster-swimming`, `hide-and-seek`,
   `personal-starcount-ex`) loaded and ran 70 seconds with no Lua error. That they *do* what they are for was not
   checked: cheats are switched from the mod menu, hide-and-seek needs other players, the star counter and the day and
   night draw with DJUI and DynOS, none of which is here.
 
-Not tested: the 1.0.2 versions, a session with Extended Multiplayer, and a person playing.
+Not tested: 1.0.2 with the Unabandoned tweaks, a session with Extended Multiplayer, and a person playing.
+
+A mod can make the game go round for good: Mario's action is run again whenever it gives way to another, and an
+action that asks for a change every time, refused every time by `HOOK_BEFORE_SET_MARIO_ACTION`, never ends. After
+64 rounds in one frame the frame's actions are ended, and the program says so.
 
 ## For this fork's builders
 

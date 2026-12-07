@@ -23,7 +23,11 @@ N64ModernRuntime.patch  librecomp/src/pi.cpp: a ROM read past the ROM's end copi
                         64 KB at 0x3FF0000 from its 48 MB ROM at boot)
 N64Recomp.patch         src/analysis.cpp, src/recompilation.cpp: up to four bad jump-table entries followed by good
                         ones are a hole (Troll Engine keeps data in a switch's table), recorded as 0 and given no case
-                        or label; used by the load-time recompiler too (src/main/live_recomp.cpp)
+                        or label; used by the load-time recompiler too (src/main/live_recomp.cpp).
+                        LiveRecomp/live_generator.cpp, include/recompiler/live_recompiler.h: a hook at a function's
+                        entry may have the function skipped, by a byte the generator is given the address of
+                        (`skip_function`; null, as upstream leaves it, and nothing changes): what the Lua mods'
+                        hooks that stop the game's own code are made of (src/lua)
 RecompFrontend.patch    recompinput/src/profiles.cpp: RECOMP_INPUT_SCRIPT, player 1's buttons and stick played from a
                         file, for tests with nobody at the keyboard; does nothing without the variable.
                         recompui/src/config/ui_config_tab_graphics.cpp: the Graphics API setting offers D3D12 only

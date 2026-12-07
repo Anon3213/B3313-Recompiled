@@ -85,6 +85,8 @@ SEGMENTS = [
 CODE_ADDRESSES = range(0x8016F000, 0x80800000)
 # The words of the game's scripts that come before a function's address.
 BHV_CALL_NATIVE = 0x0C000000
+# How far past a vanilla function's start, over blanked instructions, a function is still taken for it.
+SHIFTED_START_MOST = 16
 GEO_ASM = 0x18000000
 
 # The MIPS instructions' opcodes and fields decoded here, by the VR4300 manual's names.
@@ -533,6 +535,7 @@ def main() -> None:
         print(f"{len(back)} more starts where a call comes back")
         starts.update(dict.fromkeys(back, CALLED))
         functions = walk(rom, kept, starts)
+    name_shifted_starts(vanilla_syms, rom, functions, names)
     write_syms(functions, names, rom, args.out)
 
 
@@ -552,6 +555,27 @@ class Functions:
     def free(self, vram: int) -> bool:
         """Whether `vram` is a word of code that no function found holds."""
         return vram % 4 == 0 and segment_of(vram) is not None and self.containing(vram) is None
+
+
+def name_shifted_starts(
+    vanilla_syms: dict[str, Any], rom: bytes, functions: dict[int, int], names: dict[int, str]
+) -> None:
+    """Give a function that starts just past a vanilla one's blanked beginning the vanilla function's name.
+
+    B3313 blanks the first instructions of some of the game's functions and calls them past the blanks
+    (mario_execute_airborne_action at 0x8026FB10 for vanilla's 0x8026FB04): the function is the same one, and what
+    hooks or calls it by name (the Lua mods' layer) should find it.
+    """
+    for section in vanilla_syms["section"]:
+        for func in section.get("functions", []):
+            start, seg = func["vram"], segment_of(func["vram"])
+            if seg is None or start in functions:
+                continue  # the vanilla start is a function here, and has the name
+            pc = start
+            while pc < start + SHIFTED_START_MOST and seg.word(rom, pc) == 0:
+                pc += 4
+            if pc != start and pc in functions and pc not in names:
+                names[pc] = func["name"]
 
 
 def returns_for_callers(rom: bytes, functions: dict[int, int]) -> set[int]:

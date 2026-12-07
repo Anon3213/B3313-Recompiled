@@ -426,6 +426,8 @@ namespace {
     // As the configuration's hooks on main_func, troll_frame_start and display_and_vsync (a2ae.toml), whose words these
     // are but for the slow frames printed, and its hooks that call src/game/hooks.cpp.
     void run_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
+        // Only a Lua hook has its function skipped, and the generated code looks after every entry hook.
+        a2ae_lua::clear_skip();
         if (hook >= Traced) {
             const size_t at = trace_next.fetch_add(1);
             trace[at % trace_size].thread.store(GetCurrentThreadId());
@@ -964,6 +966,7 @@ namespace a2ae_live {
             .entry_func_hooks = std::move(hooks.entry),
             .return_func_hooks = std::move(hooks.at_return),
             .original_section_indices = {},
+            .skip_function = a2ae_lua::skip_function(),
         };
         if (getenv("A2AE_LIVE_DIAGNOSE") != nullptr) {
             name_functions_not_generated(context, inputs, by_lookup);

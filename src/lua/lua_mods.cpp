@@ -97,7 +97,9 @@ namespace {
         AirStepBegin,
         WaterStepBegin,
         HangStepBegin,
-        InteractFirst, // and one entry and one return for each of interact_functions after it
+        PlaySoundBegin,
+        ActionGroupFirst, // seven: one for each of the game's groups of actions
+        InteractFirst = ActionGroupFirst + 7, // and one entry and one return for each of interact_functions after it
     };
 
     // The game's interaction handlers: each is (MarioState*, u32 interactType, Object*) and returns whether it acted.
@@ -121,6 +123,11 @@ namespace {
             { "cur_obj_update", false },             { "cur_obj_update", true },
             { "perform_ground_step", false },        { "perform_air_step", false },
             { "perform_water_step", false },         { "perform_hanging_step", false },
+            { "play_sound", false },
+            { "mario_execute_stationary_action", false }, { "mario_execute_moving_action", false },
+            { "mario_execute_airborne_action", false },   { "mario_execute_submerged_action", false },
+            { "mario_execute_cutscene_action", false },   { "mario_execute_automatic_action", false },
+            { "mario_execute_object_action", false },
         };
         for (const char* name : interact_functions) {
             hooks.push_back({ name, false });
@@ -164,6 +171,8 @@ namespace {
     uint16_t type_controller = 0;
     uint16_t type_lakitu = 0;
     uint16_t type_hud = 0;
+    uint16_t type_vec3f = 0;
+    uint32_t mario_action_offset = 0;
     std::filesystem::path storage_folder;
 
     // --- The console's memory ---
@@ -1263,6 +1272,60 @@ namespace {
         return 1;
     }
 
+    // --- Stopping the game's function, and Mario's actions in Lua ---
+
+    // Set by a hook at a function's entry to have the function skipped: the generated code returns when it is set as
+    // the hook comes back (live_recomp.cpp gives the generator its address, and clears it before every hook).
+    uint8_t skip_flag = 0;
+
+    // Has the hooked function return `value` without running.
+    void skip_function_with(recomp_context* ctx, uint32_t value) {
+        ctx->r2 = reg(value);
+        skip_flag = 1;
+    }
+
+    // hook_mario_action's functions, by the action: called in place of the game's own code for the action's group.
+    std::map<uint32_t, int> action_hooks;
+    uint32_t allocated_actions = 0;
+    // How often the game has run one of its groups' functions for Mario this frame. It does so again whenever an
+    // action gives way to another, a few times at most; a mod that refuses the change the action asks for every
+    // time would have it go round for good, so past this many the frame's actions are ended.
+    int action_rounds = 0;
+    constexpr int action_rounds_most = 64;
+    constexpr uint32_t custom_action_flag = 0x40000000; // sm64coopdx's ACT_FLAG_CUSTOM_ACTION
+    constexpr uint32_t custom_action_index_bits = 0x3F;
+
+    // allocate_mario_action(flags): a new action's number, the flags with an index of its own in the low bits.
+    int l_allocate_mario_action(lua_State* L) {
+        const auto flags = static_cast<uint32_t>(to_integer(L, 1));
+        lua_pushinteger(L, (flags & ~custom_action_index_bits) | custom_action_flag | (allocated_actions++ & custom_action_index_bits));
+        return 1;
+    }
+
+    // hook_mario_action(action, function or { every_frame = function, gravity = function }): the gravity function is
+    // not called yet.
+    int l_hook_mario_action(lua_State* L) {
+        const auto action = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+        if (lua_istable(L, 2)) {
+            if (lua_getfield(L, 2, "every_frame") != LUA_TFUNCTION) {
+                lua_pop(L, 1);
+                lua_rawgeti(L, 2, 0); // ACTION_HOOK_EVERY_FRAME
+            }
+            lua_getfield(L, 2, "gravity");
+            if (!lua_isnil(L, -1)) {
+                complain("hook_mario_action's gravity function is not called here yet");
+            }
+            lua_pop(L, 1);
+        } else {
+            lua_pushvalue(L, 2);
+        }
+        if (!lua_isfunction(L, -1)) {
+            return luaL_error(L, "hook_mario_action: no function for action 0x%08x", action);
+        }
+        action_hooks[action] = luaL_ref(L, LUA_REGISTRYINDEX);
+        return 0;
+    }
+
     // --- sm64coopdx's own functions ---
 
     int l_hook_event(lua_State* L) {
@@ -1656,6 +1719,7 @@ gGlobalSoundSource = { x = 0, y = 0, z = 0 }
 RESOLUTION_DJUI, RESOLUTION_N64 = 0, 1
 FONT_NORMAL, FONT_MENU, FONT_HUD, FONT_ALIASED, FONT_CUSTOM_HUD, FONT_RECOLOR_HUD, FONT_SPECIAL, FONT_TINY = 0, 1, 2, 3, 4, 5, 6, 7
 ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
+ACT_FLAG_CUSTOM_ACTION = 0x40000000
 )lua";
 
     void register_functions(lua_State* L) {
@@ -1700,6 +1764,8 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
             { "mod_storage_remove", l_storage_remove },
             { "mod_storage_clear", l_storage_clear },
             { "hook_behavior", l_hook_behavior },
+            { "hook_mario_action", l_hook_mario_action },
+            { "allocate_mario_action", l_allocate_mario_action },
             { "obj_get_first", l_obj_get_first },
             { "obj_get_next", l_obj_get_next },
             { "obj_get_first_with_behavior_id", l_obj_get_first_with_behavior_id },
@@ -1725,7 +1791,7 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
         lua_pushglobaltable(L);
         luaL_setfuncs(L, functions, 0);
         // What a mod may call and nothing here acts on yet: registering is taken, and said once.
-        for (const char* name : { "hook_mario_action", "hook_chat_command", "hook_on_sync_table_change",
+        for (const char* name : { "hook_chat_command", "hook_on_sync_table_change",
                                   "hook_mod_menu_text", "hook_mod_menu_button", "hook_mod_menu_checkbox",
                                   "hook_mod_menu_slider", "hook_mod_menu_inputbox", "network_send", "network_send_to",
                                   "network_init_object", "network_send_object", "djui_hud_render_rect",
@@ -1910,12 +1976,14 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
         type_controller = type_index("Controller");
         type_lakitu = type_index("LakituState");
         type_hud = type_index("HudDisplay");
+        type_vec3f = type_index("Vec3f");
         object_offsets = {
             offset_of("Object", "behavior"),  offset_of("Object", "curBhvCommand"), offset_of("Object", "bhvStackIndex"),
             offset_of("Object", "activeFlags"), offset_of("Object", "unused1"),     offset_of("Object", "oPosX"),
             offset_of("Object", "oPosY"),     offset_of("Object", "oPosZ"),
             offset_of("Object", "header") + offset_of("ObjectNode", "gfx") + offset_of("GraphNodeObject", "sharedChild"),
         };
+        mario_action_offset = offset_of("MarioState", "action");
         recomp::overlays::add_loaded_function(static_cast<int32_t>(init_shim), init_shim_native);
         recomp::overlays::add_loaded_function(static_cast<int32_t>(loop_shim), loop_shim_native);
         register_functions(L);
@@ -1995,6 +2063,14 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
     std::vector<Interaction> interactions;
 } // namespace
 
+const uint8_t* a2ae_lua::skip_function() {
+    return &skip_flag;
+}
+
+void a2ae_lua::clear_skip() {
+    skip_flag = 0;
+}
+
 std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
     static const std::vector<GameHook> hooks = hook_list();
     return hooks;
@@ -2026,6 +2102,7 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
     lua_State* L = state;
     switch (hook) {
     case MarioUpdateBegin:
+        action_rounds = 0;
         push_local_mario();
         call_event(BEFORE_MARIO_UPDATE, 1);
         break;
@@ -2041,6 +2118,8 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         if (call_event_for_result(BEFORE_SET_MARIO_ACTION, 3)) {
             if (lua_isinteger(L, -1) != 0 && lua_tointeger(L, -1) > 1) {
                 ctx->r5 = reg(static_cast<uint32_t>(lua_tointeger(L, -1)));
+            } else if (lua_isinteger(L, -1) != 0 && lua_tointeger(L, -1) == 1) {
+                skip_function_with(ctx, 0);
             }
             lua_pop(L, 1);
         }
@@ -2073,18 +2152,70 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
         lua_pushinteger(L, static_cast<lua_Integer>(hook - GroundStepBegin) + 1);
         lua_pushinteger(L, hook == AirStepBegin ? static_cast<uint32_t>(ctx->r5) : 0);
-        call_event(BEFORE_PHYS_STEP, 3);
+        if (call_event_for_result(BEFORE_PHYS_STEP, 3)) {
+            if (lua_isinteger(L, -1) != 0) {
+                skip_function_with(ctx, static_cast<uint32_t>(lua_tointeger(L, -1)));
+            }
+            lua_pop(L, 1);
+        }
+        break;
+    case PlaySoundBegin:
+        // ON_PLAY_SOUND(sound, position): a sound returned is played in its place, and NO_SOUND (0) plays none.
+        lua_pushinteger(L, static_cast<uint32_t>(ctx->r4));
+        push_struct(L, type_vec3f, static_cast<uint32_t>(ctx->r5));
+        if (call_event_for_result(ON_PLAY_SOUND, 2)) {
+            if (lua_isinteger(L, -1) != 0 && lua_tointeger(L, -1) == 0) {
+                skip_function_with(ctx, 0);
+            } else if (lua_isinteger(L, -1) != 0) {
+                ctx->r4 = reg(static_cast<uint32_t>(lua_tointeger(L, -1)));
+            }
+            lua_pop(L, 1);
+        }
         break;
     case TriggerWarpBegin:
         // level_trigger_warp(m, warpOp): a death is one of two of its operations.
         if (const auto op = static_cast<uint32_t>(ctx->r5); op == warp_op_death || op == warp_op_warp_floor) {
             push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
-            call_event(ON_DEATH, 1);
+            if (call_event_for_result(ON_DEATH, 1)) {
+                if (lua_isboolean(L, -1) && lua_toboolean(L, -1) == 0) {
+                    skip_function_with(ctx, 0);
+                }
+                lua_pop(L, 1);
+            }
         }
         break;
     default:
-        if (hook >= InteractFirst) {
+        if (hook >= ActionGroupFirst && hook < InteractFirst) {
+            // The game is about to run Mario's action by its group's function: an action a mod hooked is run by
+            // the mod's function instead, whose true has the game look at Mario's action again this frame.
+            const auto m = static_cast<uint32_t>(ctx->r4);
+            if (++action_rounds > action_rounds_most) {
+                complain("Mario's action kept asking for a change a mod refused: this frame's actions were ended");
+                skip_function_with(ctx, 0);
+            } else if (const auto found = action_hooks.find(read_u32(m + mario_action_offset)); found != action_hooks.end()) {
+                lua_rawgeti(L, LUA_REGISTRYINDEX, found->second);
+                push_struct(L, type_mario, m);
+                uint32_t again = 0;
+                if (call(L, 1, 1, "a Mario action")) {
+                    again = lua_isinteger(L, -1) != 0 ? static_cast<uint32_t>(lua_tointeger(L, -1) != 0) : static_cast<uint32_t>(lua_toboolean(L, -1));
+                    lua_pop(L, 1);
+                }
+                skip_function_with(ctx, again);
+            }
+        } else if (hook >= InteractFirst) {
             if ((hook - InteractFirst) % 2 == 0) {
+                // ALLOW_INTERACT(m, object, type): false and the game does not interact.
+                push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
+                push_struct(L, type_object, static_cast<uint32_t>(ctx->r6));
+                lua_pushinteger(L, static_cast<uint32_t>(ctx->r5));
+                if (call_event_for_result(ALLOW_INTERACT, 3)) {
+                    const bool refused = lua_isboolean(L, -1) && lua_toboolean(L, -1) == 0;
+                    lua_pop(L, 1);
+                    if (refused) {
+                        skip_function_with(ctx, 0);
+                        break;
+                    }
+                }
                 interactions.push_back(
                     { static_cast<uint32_t>(ctx->r4), static_cast<uint32_t>(ctx->r5), static_cast<uint32_t>(ctx->r6) });
             } else if (!interactions.empty()) {

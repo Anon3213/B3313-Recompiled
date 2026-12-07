@@ -1,3 +1,36 @@
+diff --git a/LiveRecomp/live_generator.cpp b/LiveRecomp/live_generator.cpp
+index 9bac60b..ef1c873 100644
+--- a/LiveRecomp/live_generator.cpp
++++ b/LiveRecomp/live_generator.cpp
+@@ -1319,6 +1319,13 @@ void N64Recomp::LiveGenerator::emit_function_start(const std::string& function_n
+         // Load the hook's index into R2.
+         sljit_emit_op1(compiler, SLJIT_MOV, SLJIT_R2, 0, SLJIT_IMM, find_hook_it->second);
+         sljit_emit_icall(compiler, SLJIT_CALL, SLJIT_ARGS3V(P, P, W), SLJIT_IMM, sljit_sw(inputs.run_hook));
++        // The hook may have asked for the function to be skipped: return if its byte is set.
++        if (inputs.skip_function != nullptr) {
++            sljit_emit_op1(compiler, SLJIT_MOV_U8, SLJIT_R0, 0, SLJIT_MEM0(), sljit_sw(inputs.skip_function));
++            sljit_jump* not_skipped = sljit_emit_cmp(compiler, SLJIT_EQUAL, SLJIT_R0, 0, SLJIT_IMM, 0);
++            sljit_emit_return_void(compiler);
++            sljit_set_label(not_skipped, sljit_emit_label(compiler));
++        }
+     }
+ }
+ 
+diff --git a/include/recompiler/live_recompiler.h b/include/recompiler/live_recompiler.h
+index ef71748..287c31e 100644
+--- a/include/recompiler/live_recompiler.h
++++ b/include/recompiler/live_recompiler.h
+@@ -86,6 +86,10 @@ namespace N64Recomp {
+         // Maps section index in the generated code to original section index. Used by regenerated
+         // code to relocate using the corresponding original section's address.
+         std::vector<size_t> original_section_indices;
++        // If not null, a byte an entry hook may set: when it is not zero as the hook returns, the hooked function
++        // returns at once, with whatever the hook left in the context, and its return hook is not run. The hook's
++        // caller clears it.
++        const uint8_t* skip_function = nullptr;
+     };
+     class LiveGenerator final : public Generator {
+     public:
 diff --git a/src/analysis.cpp b/src/analysis.cpp
 index 4564ec7..cd1cab1 100644
 --- a/src/analysis.cpp

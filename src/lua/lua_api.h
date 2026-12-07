@@ -108,6 +108,11 @@ namespace a2ae_lua {
     // A hooked function was entered or is returning, on the game's thread, its registers in ctx.
     void run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook);
 
+    // The byte a hook at a function's entry sets to have the function skipped (the live generator returns from
+    // the function when it is set as the hook comes back), and its clearing, for the hooks that are not Lua's.
+    const uint8_t* skip_function();
+    void clear_skip();
+
     // Once a frame, from the game's thread, before the game's own work.
     void run_frame(uint8_t* rdram, recomp_context* ctx);
 } // namespace a2ae_lua
