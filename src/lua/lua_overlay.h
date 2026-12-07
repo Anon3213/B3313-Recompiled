@@ -1,9 +1,11 @@
-// What sm64coopdx shows a player of a mod outside the game's own picture, drawn here over the game (lua_draw.h):
-// the lines mods say in the chat, the mod menu (hook_mod_menu_*), and chat commands (hook_chat_command).
+// What sm64coopdx shows a player of its mods outside the game's own picture, drawn here over the game (lua_draw.h):
+// the mod menu, chat commands, the lines mods say in the chat, popups, and the notice that a mod's script failed.
 //
-// sm64coopdx has a chat box and a pause menu of the PC port's own for these. This program has neither, so one key
-// (F2) opens a list over the game: each mod's menu elements, then the commands mods gave, which are chosen from the
-// list or typed. The keyboard is read as it stands each frame, as the game has none: letters are taken by a US layout.
+// sm64coopdx has a pause panel, a chat box and a console of the PC port's own for these. This program has one list
+// over the game instead, opened much as sm64coopdx's panel is, with L while the game is paused (sm64coopdx has R,
+// which B3313's own pause screen uses), or with F2 at any time,
+// and worked with the controller or the keyboard: each mod's menu, the commands mods gave (chosen, or typed on a
+// keyboard), the mods there are with a switch for each, and a log of what mods printed and where they failed.
 
 #ifndef B3313_LUA_OVERLAY_H
 #define B3313_LUA_OVERLAY_H
@@ -12,7 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <string_view>
+#include <vector>
 
 namespace a2ae_lua::overlay {
     enum class Kind : uint8_t { Text, Button, Checkbox, Slider, Inputbox };
@@ -21,7 +23,7 @@ namespace a2ae_lua::overlay {
     struct Element {
         Kind kind = Kind::Text;
         std::string mod;  // the mod's name as the list shows it
-        int index = 0;    // its place among its mod's elements, which the mod is told and names it by
+        int index = 0;    // its number among all mods' elements, which a mod is told and names it by
         std::string name; // for Text, the text itself
         bool checked = false;
         double value = 0;
@@ -32,28 +34,60 @@ namespace a2ae_lua::overlay {
         int callback = 0; // the mod's function, as the caller keeps it
     };
 
+    // A mod as the list of mods shows it, with its switch.
+    struct ModRow {
+        std::string id;
+        std::string name;
+        std::string description;
+        bool enabled = true;
+    };
+
+    // The game's first controller as the game read it this frame: its buttons held and its stick, and whether the game
+    // is paused.
+    struct Pad {
+        uint16_t down = 0;
+        int stick_x = 0;
+        int stick_y = 0;
+        bool paused = false;
+    };
+
+    // The two sounds sm64coopdx's panels make: on moving to another row, and on choosing, opening and going back.
+    enum class Sound : uint8_t { Move, Choose };
+
     struct Handlers {
         // The player pressed a button or changed an element's value.
         std::function<void(const Element&)> changed;
         // The player entered a command line, without its slash: the command's name and what follows it.
         std::function<void(const std::string&)> command;
+        // The player switched a mod on or off.
+        std::function<void(const ModRow&)> switched;
+        std::function<void(Sound)> sound;
     };
 
-    // Adds an element to its mod's menu and gives its index there.
+    // Adds an element to its mod's menu and gives its number.
     int add(Element element);
-    // A mod's element by its index, or nullptr.
-    Element* find(std::string_view mod, int index);
+    Element* find(int index);
     // A command for the list: its name without the slash, and what the mod says of it.
     void add_command(std::string name, std::string description);
-    // A line for the chat, shown a few seconds. sm64coopdx's colour marks (\#rrggbb\) colour what follows them.
+    void set_mods(std::vector<ModRow> mods);
+
+    // A line for the chat, shown ten seconds as sm64coopdx shows one. Its colour marks colour what follows them.
     void message(const std::string& line);
+    // A popup, at the upper right for six seconds.
+    void popup(const std::string& text);
+    // A line for the log; a fault is one a mod's script failed with.
+    void log(const std::string& line, bool is_fault);
+    // The notice sm64coopdx gives of a mod whose script failed, for five seconds from its latest failure.
+    void fault(const std::string& mod);
 
     // How high this program's window is, in its own pixels; 0 before there is one.
     int window_height();
 
-    // Once a frame, where the frame's drawing may be added to: reads the keys and draws. True while the list is
-    // open, when the game's controller is to be held still.
-    bool frame(const Handlers& handlers);
+    // Once a frame, when the game has read its controllers: takes the keys and buttons. True while the list is open,
+    // when the game's controllers are to read as untouched.
+    bool input(const Pad& pad, const Handlers& handlers);
+    // Once a frame, where the frame's drawing may be added to.
+    void draw();
 } // namespace a2ae_lua::overlay
 
 #endif

@@ -3,42 +3,67 @@
 // sm64coopdx draws through the PC port's renderer. Here whatever is drawn must be in the display list the game sends
 // for the frame, whose pool has little room to spare (Extended Multiplayer counts its text against it), so the commands
 // are written into memory of this program's own past the console's 8 MB, which the renderer reads as it reads the
-// console's, and the game's list is given one command for each stretch of them: a call. Text is drawn in a font
-// of filled rectangles (tools/gen_lua_font.py), which needs no texture and is sharp at any size.
+// console's, and the game's list is given one command for each stretch of them: a call. Text is drawn in one font
+// (tools/gen_lua_font.py), whose glyphs are rectangles: where one of the font's pixels is a whole number of the
+// game's they are drawn as such, and text of any other size is drawn as a picture of it, made here at the window's
+// fineness.
 
 #ifndef B3313_LUA_DRAW_H
 #define B3313_LUA_DRAW_H
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace a2ae_lua::draw {
-    // The console's memory this module keeps its lists in: two frames' worth, as the renderer may still be reading
-    // the last frame's while the game builds the next.
+    // The console's memory this module keeps its lists and its pictures of text in: two frames' worth, as the
+    // renderer may still be reading the last frame's while the game builds the next.
     constexpr uint32_t memory_begin = 0x80A10000;
-    constexpr uint32_t memory_end = 0x80A50000;
+    constexpr uint32_t memory_end = 0x80E10000;
 
     // The screen drawn on, in the game's pixels, from its upper left corner.
     constexpr float screen_width = 320;
     constexpr float screen_height = 240;
 
-    // The font's glyphs are drawn in a box this many of its pixels high, capitals 8 of them.
+    // The font's glyphs are drawn in a box this many of its pixels high, capitals 8 of them; most are 5 wide, and
+    // one of its pixels is left between two.
     constexpr float font_height = 10;
+    constexpr float font_capital_height = 8;
+    constexpr float font_usual_advance = 6;
 
     struct Color {
         uint8_t r, g, b, a;
     };
 
-    // A new frame: what is drawn from here on is this frame's.
-    void begin_frame(uint8_t* rdram);
+    // How large one of the font's pixels is drawn, across and down: sm64coopdx's fonts are narrower for their height
+    // than this one, so text that is to be as wide and as high as theirs has two sizes.
+    struct Size {
+        float x, y;
+    };
+
+    // A new frame: what is drawn from here on is this frame's. The window's height in its own pixels says how fine
+    // the pictures of text are to be.
+    void begin_frame(uint8_t* rdram, int window_height);
 
     // A filled rectangle, cut to the screen.
     void rect(float x, float y, float width, float height, Color color);
 
-    // Text with its upper left corner at (x, y), each of the font's pixels `pixel` of the screen's wide and high.
-    // Characters the font has none for are drawn as `?`.
-    void text(std::string_view text, float x, float y, float pixel, Color color);
+    // Text with its upper left corner at (x, y), of any size. Characters the font has none for are drawn as `?`.
+    void text(std::string_view text, float x, float y, Size pixel, Color color);
     float text_width(std::string_view text, float pixel);
+
+    // sm64coopdx's colour mark at the text's start, if there is one: \#rgb\, \#rgba\, \#rrggbb\ or \#rrggbbaa\ for
+    // a colour, \#\ for the colour the text began in. Gives how long the mark is, 0 for none, and for a colour
+    // sets it.
+    size_t color_mark(std::string_view text, Color& color, bool& is_reset);
+
+    // The text without its colour marks, as it is measured.
+    std::string unmarked(std::string_view text);
+
+    // Text as `text` draws it, with its colour marks obeyed and every colour's alpha scaled by `opacity`. Gives where
+    // the text ends, across.
+    float marked_text(std::string_view text, float x, float y, Size pixel, Color color, float opacity = 1);
 
     // One of the game's own square pictures of 16-bit colour, 8 or 16 pixels a side, at the address the game's
     // display lists name it by, drawn over the rectangle given and tinted by the colour. Nothing is drawn of one that

@@ -3,8 +3,8 @@
 sm64coopdx draws a mod's text in fonts of the PC port's own. The game's own HUD text has only capitals and digits, so
 text in any letters is drawn here in B3313 Extended Multiplayer's font (its `TrollEngine/Multiplayer/font.txt`, 0BSD,
 the same owner's as this fork's own code): each glyph up to 5 pixels wide and 10 high, drawn as `#` and `.`. The game
-is given no texture for it: a glyph is drawn as filled rectangles, one for each run of pixels in a row, so the output
-is each glyph's width and its runs.
+is given no texture for it: a glyph is drawn as filled rectangles, so the output is each glyph's width and its
+rectangles: a run of pixels in a row, taken together with the same run in the rows under it.
 
 Usage: gen_lua_font.py <B3313 Extended Multiplayer's TrollEngine/Multiplayer/font.txt>
 """
@@ -32,8 +32,8 @@ def read_glyphs(font: Path) -> dict[str, list[str]]:
     return glyphs
 
 
-def runs_of(rows: list[str]) -> list[tuple[int, int, int]]:
-    """A glyph's runs of pixels: (column, row, length)."""
+def rectangles_of(rows: list[str]) -> list[tuple[int, int, int, int]]:
+    """A glyph's pixels as rectangles: (column, row, width, height)."""
     runs: list[tuple[int, int, int]] = []
     for y, row in enumerate(rows):
         x = 0
@@ -45,7 +45,18 @@ def runs_of(rows: list[str]) -> list[tuple[int, int, int]]:
             while x < len(row) and row[x] == "#":
                 x += 1
             runs.append((start, y, x - start))
-    return runs
+    # A run right under the same run is one rectangle with it: an upright stroke is then one rectangle, not a row each.
+    rectangles: list[tuple[int, int, int, int]] = []
+    left = set(runs)
+    for x, y, width in runs:
+        if (x, y, width) not in left:
+            continue
+        height = 0
+        while (x, y + height, width) in left:
+            left.remove((x, y + height, width))
+            height += 1
+        rectangles.append((x, y, width, height))
+    return rectangles
 
 
 def main() -> None:
@@ -53,13 +64,13 @@ def main() -> None:
     if len(sys.argv) != 2:  # noqa: PLR2004
         sys.exit(__doc__)
     glyphs = read_glyphs(Path(sys.argv[1]))
-    all_runs: list[tuple[int, int, int]] = []
+    all_runs: list[tuple[int, int, int, int]] = []
     table: list[tuple[int, int, int]] = []
     for code in range(FIRST, LAST + 1):
         rows = glyphs.get(chr(code))
         if rows is None:
             sys.exit(f"the font has no glyph for {chr(code)!r}")
-        runs = runs_of(rows)
+        runs = rectangles_of(rows)
         table.append((max(len(row) for row in rows), len(all_runs), len(runs)))
         all_runs += runs
     lines = [
@@ -67,14 +78,14 @@ def main() -> None:
         f"constexpr int font_first = {FIRST};",
         f"constexpr int font_space_width = {SPACE_WIDTH};",
         "constexpr FontRun font_runs[] = {",
-        *(f"    {{ {x}, {y}, {length} }}," for x, y, length in all_runs),
+        *(f"    {{ {x}, {y}, {width}, {height} }}," for x, y, width, height in all_runs),
         "};",
         "constexpr FontGlyph font_glyphs[] = {",
         *(f"    {{ {width}, {first}, {count} }}," for width, first, count in table),
         "};",
     ]
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    print(f"{OUT.name}: {len(table)} glyphs, {len(all_runs)} runs")
+    print(f"{OUT.name}: {len(table)} glyphs, {len(all_runs)} rectangles")
 
 
 if __name__ == "__main__":

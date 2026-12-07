@@ -10,23 +10,38 @@ mod does is sent to them.
 ## Using it
 
 Make a folder named `lua-mods` beside the program and put mods in it, laid out as sm64coopdx lays them out: a single
-`.lua` file, or a folder with a `main.lua` in it (every `.lua` file at the folder's top is run, in alphabetical order).
-With no `lua-mods` folder, or an empty one, the program starts no Lua at all. `B3313_LUA_MODS` names another folder.
+`.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
+this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 
-**F2** opens a list over the game: each mod's menu (what sm64coopdx shows in its pause menu's mod menu), and the chat
-commands mods have (what sm64coopdx takes typed into its chat). The arrow keys move, Enter chooses, Left and Right
-change a slider, and F2 closes it. A command is chosen from the list or typed after "Type a command"; either way what
-follows its name is typed, then Enter. While the list is open the game's controller reads as untouched. Typing takes
-the keys as a US keyboard has them. With Extended Multiplayer its own keys still work while the list is open: T and /
-open its chat, so there a command's name is better chosen from the list than typed.
+**The list.** With the game paused, **L** opens a list over it (sm64coopdx has R for its own, which B3313's pause
+screen uses); **F2** opens it wherever the game is. It has:
 
-What mods say in the chat (`djui_chat_message_create`) is shown at the lower left for a few seconds. What mods print,
-and anything of the API a mod uses that is not here, is written to the program's output with `lua:` before it. Each
-such thing is said once.
+- each mod's menu (what sm64coopdx shows in its pause panel's mod menu): where one mod alone has a menu it is the
+  list's first page, and where several have one each has a page;
+- the chat commands mods have, to choose or to type;
+- the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the next time
+  the game starts;
+- a log of what mods printed and of where their scripts failed.
 
-A mod is a program someone else wrote, running on your PC. As in sm64coopdx, mods get no file, network or system
-access from Lua: only the `base`, `math`, `string`, `table`, `coroutine` and `utf8` libraries, without `load`,
-`loadfile`, `dofile` and `collectgarbage`. `mod_storage_*` keeps a text file for each mod in `lua-storage`.
+It is worked as sm64coopdx's panels are. The stick, the D-pad or the arrow keys move, and go on moving while held. A,
+Enter or Space chooses. B or Backspace goes back a page, and closes the list from its first. Left and Right change a
+slider. L and R, or Page Up and Page Down, move half a page. Start or F2 closes it. A command chosen with the
+controller is run as it is; chosen with Enter, what follows its name can be typed first. While the list is open the
+game reads its controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended
+Multiplayer its own keys still work while the list is open: T and / open its chat, so there a command's name is better
+chosen than typed.
+
+**What mods say.** A line a mod says in the chat is shown at the lower left for ten seconds, and a popup at the upper
+right for six. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
+sm64coopdx, and the fault is in the list's log. All of it is also in `log.txt` in the mods folder, written anew each
+time the game starts, and in the program's output with `lua:` before it. A fault, or a part of the API a mod uses that
+is not here, is said once.
+
+**Safety.** A mod is a program someone else wrote, running on your PC. As in sm64coopdx, mods get no file, network or
+system access from Lua: only the `base`, `math`, `string`, `table`, `coroutine` and `utf8` libraries, without `load`,
+`loadfile`, `dofile` and `collectgarbage`. `mod_storage_*` keeps a text file for each mod in `lua-storage`. Unlike
+sm64coopdx, a function of a mod's that runs for five seconds is stopped and not called again, so a mod that loops for
+good costs you five seconds and not the game.
 
 ## How it differs from sm64coopdx underneath
 
@@ -34,96 +49,123 @@ sm64coopdx is a PC port: its mods read C structs in the port's memory and call i
 console's own, recompiled, with its memory as the console had it. So:
 
 - **A struct** (`MarioState`, `Object`, …) is an address in the console's memory and a table of its fields' offsets,
-  generated from the Super Mario 64 decompilation's headers (`tools/gen_lua_api.py`). 48 structs are described.
+  generated from the Super Mario 64 decompilation's headers (`tools/gen_lua_api.py`). 48 structs are described. As in
+  sm64coopdx there is one Lua value for a struct however often it is read, so a struct can be a key of a mod's table.
 - **A function** of the game is the recompiled function of that name, called with its arguments where the console's
   calling convention puts them. 1,377 are described; one works if this ROM still has it under the decompilation's name,
-  which B3313 kept for most. One B3313 rewrote is `nil` to a mod.
+  which B3313 kept for most. One B3313 rewrote is `nil` to a mod. sm64coopdx's own C functions return when they are
+  given a `nil` for a struct; the console's read through it, which stops the game, so here a game function given no
+  struct where it takes one is not called, and the log says so.
 - **A hook** is this program's own code at the entry or the return of a game function, which calls into Lua.
 - **sm64coopdx's own functions** (1,987 in its reference) are written here one by one. One that is not written yet does
   nothing and returns 0, `false`, an empty string or `nil`, by what the real one returns, so that a mod which calls it
   goes on.
 - **Drawing** is display list commands added to the frame the game sends, not a renderer of the PC port's. Text is
-  drawn in one font, B3313 Extended Multiplayer's, as filled rectangles (`tools/gen_lua_font.py`).
+  in one font, B3313 Extended Multiplayer's, at sm64coopdx's fonts' sizes: where the font's pixel is a whole number of
+  the game's its strokes are rectangles, and text of any other size is drawn as a picture of it made at the window's
+  resolution (the console draws no rectangle thinner than its own pixels reliably).
 
 ## What is here
 
 | | |
 |---|---|
-| Lua | 5.3.6 (sm64coopdx has 5.3.5), each mod with globals of its own, sm64coopdx's additions to `math` and `table` |
-| Events | `HOOK_UPDATE`, `HOOK_BEFORE_MARIO_UPDATE`, `HOOK_MARIO_UPDATE`, `HOOK_BEFORE_SET_MARIO_ACTION` (a returned action is taken, and 1 leaves Mario's action as it is), `HOOK_ON_SET_MARIO_ACTION`, `HOOK_BEFORE_PHYS_STEP` (a returned number is the step's result, in place of the game's step), `HOOK_ALLOW_INTERACT` (false and the game does not interact), `HOOK_ON_INTERACT`, `HOOK_ON_INTERACTIONS`, `HOOK_ON_PLAY_SOUND` (a returned sound is played instead, `NO_SOUND` none), `HOOK_ON_DEATH` (false keeps Mario from his death's warp), `HOOK_ALLOW_HAZARD_SURFACE` (lava floor, quicksand, the two winds), `HOOK_ALLOW_FORCE_WATER_ACTION` (the plunge into water), `HOOK_BEFORE_WARP` (a returned table names another place), `HOOK_ON_LEVEL_INIT`, `HOOK_ON_WARP`, `HOOK_ON_SYNC_VALID`, `HOOK_USE_ACT_SELECT`, `HOOK_ON_OBJECT_LOAD`, `HOOK_ON_OBJECT_UNLOAD`, `HOOK_ON_SET_CAMERA_MODE`, `HOOK_ON_CHANGE_CAMERA_ANGLE`, `HOOK_ON_SCREEN_TRANSITION`, `HOOK_ON_DIALOG` (false stops each of the last four), `HOOK_ON_HUD_RENDER`, `HOOK_ON_HUD_RENDER_BEHIND`, `HOOK_ON_MODS_LOADED` |
-| Mario's actions | `allocate_mario_action` and `hook_mario_action`: an action's function is run in place of the game's code for it, for a new action or one of the game's, and its `gravity` function in place of the game's gravity |
-| Structs | `gMarioStates[0]`, objects, the camera's `gLakituState`, `gControllers`, `gHudDisplay`, and what their fields lead to; vectors as `.x`, `.y`, `.z`; arrays from 1 |
-| Game functions | by name, with vectors given as tables written back after the call |
+| Lua | 5.3.6 (sm64coopdx has 5.3.5), each mod with globals of its own, a mod's files run in sm64coopdx's order (by name, `main.lua` in its place), `require` for the files in a mod's folders, sm64coopdx's additions to `math` and `table` |
+| Events | `HOOK_UPDATE`, `HOOK_BEFORE_MARIO_UPDATE`, `HOOK_MARIO_UPDATE`, `HOOK_BEFORE_SET_MARIO_ACTION` (a returned action is taken, and 1 leaves Mario's action as it is), `HOOK_ON_SET_MARIO_ACTION`, `HOOK_BEFORE_PHYS_STEP` (a returned number is the step's result, in place of the game's step), `HOOK_ALLOW_INTERACT` (false and the game does not interact), `HOOK_ON_INTERACT`, `HOOK_ON_INTERACTIONS`, `HOOK_ON_PLAY_SOUND` (a returned sound is played instead, `NO_SOUND` none), `HOOK_ON_DEATH` (false keeps Mario from his death's warp), `HOOK_ALLOW_HAZARD_SURFACE` (lava floor, quicksand, the winds), `HOOK_ALLOW_FORCE_WATER_ACTION` (the plunge into water), `HOOK_BEFORE_WARP` (a returned table names another place), `HOOK_ON_LEVEL_INIT`, `HOOK_ON_WARP`, `HOOK_ON_SYNC_VALID`, `HOOK_USE_ACT_SELECT`, `HOOK_ON_OBJECT_LOAD`, `HOOK_ON_OBJECT_UNLOAD`, `HOOK_ON_SET_CAMERA_MODE`, `HOOK_ON_CHANGE_CAMERA_ANGLE`, `HOOK_ON_SCREEN_TRANSITION`, `HOOK_ON_DIALOG` (false stops each of the last four), `HOOK_ON_HUD_RENDER`, `HOOK_ON_HUD_RENDER_BEHIND`, `HOOK_ON_MODS_LOADED`. Where several mods answer one event, the answer taken is sm64coopdx's: the last of the right kind for most, the first for `BEFORE_PHYS_STEP`, `ON_PLAY_SOUND`, `BEFORE_WARP` and `USE_ACT_SELECT` |
+| Mario's actions | `allocate_mario_action` and `hook_mario_action`: an action's function is run in place of the game's code for it, after the game's own checks for the action's group (into water, squished, quicksand), and its `gravity` function in place of the game's gravity. Several mods' functions for one action are asked in turn, and one that returns -1 leaves the frame to the next, or to the game |
+| Structs | `gMarioStates[0]`, objects, the camera's `gLakituState`, `gControllers`, `gHudDisplay`, `gGlobalSoundSource`, and what their fields lead to; vectors as `.x`, `.y`, `.z`; arrays from 1. A surface (`m.floor`, `m.wall`) has sm64coopdx's fields, `normal` among them, in A2AE's layout and in 1.0.2's |
+| Game functions | by name. A vector may be a table, which is written back after the call and is what the game's vector functions return; the game may keep it past the call, as `play_sound` does |
 | Constants | 3,861 of the game's (`ACT_*`, `INPUT_*`, `SOUND_*`, `LEVEL_*`, `MODEL_*`, …) and sm64coopdx's own enums |
 | Behaviors | `hook_behavior` beside one of the game's behaviors, in its place, or for a new one; `id_bhv*` and `E_MODEL_*` by sm64coopdx's numbers; `spawn_non_sync_object`, `obj_get_first`, `obj_get_next`, the `…_with_behavior_id` functions, `obj_set_model_extended`, `get_id_from_behavior` |
-| Custom object fields | `define_custom_obj_fields`, kept beside the game, as the console's object has no room for them |
-| Drawing | `djui_hud_print_text`, `djui_hud_print_outlined_text`, `djui_hud_render_rect`, their interpolated forms (drawn where they are now), `djui_hud_measure_text`, colour with its alpha, `RESOLUTION_N64` and `RESOLUTION_DJUI` (the window's own pixels, for a picture four wide to three high), the fonts as sizes of the one font, `djui_hud_world_pos_to_screen_pos`, and `djui_hud_render_texture` for the game's own HUD pictures in `gTextures` (star, coin, Mario's head, the camera's marks), tinted and at any size |
-| Mod menu, chat | `hook_mod_menu_text`, `_button`, `_checkbox`, `_slider`, `_inputbox` and `update_mod_menu_element_*`; `hook_chat_command`; `djui_chat_message_create` and `djui_popup_create` with their colour marks |
+| Custom object fields | `define_custom_obj_fields`, kept beside the game, as the console's object has no room for them, and cleared when the game makes a new object where one was |
+| Drawing | `djui_hud_print_text`, `djui_hud_print_outlined_text`, `djui_hud_render_rect`, their interpolated forms (drawn where they are now), `djui_hud_measure_text`, `djui_hud_set_text_alignment`, colour with its alpha, colour marks and line ends in text, `RESOLUTION_N64` and `RESOLUTION_DJUI` (sm64coopdx's units, for a picture four wide to three high), the fonts at sm64coopdx's sizes with the HUD fonts' capitals, star and coin, `djui_hud_world_pos_to_screen_pos`, and `djui_hud_render_texture` for the game's own HUD pictures in `gTextures`, tinted and at any size. What a mod sets for its drawing is put back before the next mod's function draws |
+| Mod menu, chat | `hook_mod_menu_text`, `_button`, `_checkbox`, `_slider`, `_inputbox` and `update_mod_menu_element_*`, with sm64coopdx's numbering of the elements; `hook_chat_command`; `djui_chat_message_create` and `djui_popup_create` with their colour marks |
+| Sync tables | `gGlobalSyncTable` and `gPlayerSyncTable` as sm64coopdx's are on one's own game: the values they take, nested tables, and `hook_on_sync_table_change`, whose function is called when a field is given another value. Nothing is sent |
 | Other players | In an Extended Multiplayer session, `gNetworkPlayers[1]` to `[15]` are the others (`connected`, `name`, level and area), `network_player_connected_count` counts them, and for one in your level and area `gMarioStates[i]` has their place, the way they face, their health and `marioObj`, the object the game draws them with. To read only |
 | Other | `mod_storage_*`, `warp_to_level` and its relatives, `hud_get_value`/`hud_set_value`, `hud_hide`/`hud_show`, `get_date_and_time`, `get_dialog_id`, `get_current_fov`, `sins`/`coss`, `is_game_paused`, `get_global_timer`; sm64coopdx's own vector functions (`vec3f_dist`, `vec3f_dif`, … for `vec3f`, `vec3s` and `vec3i`), its angle conversions, `smooth_step`, and the `obj_set_*` helpers for an object's velocity, angles, hitbox and what it is drawn as |
 
 ## What is not
 
-- **Anything sent to other players.** `network_is_server()` is true, the sync tables (`gGlobalSyncTable`,
-  `gPlayerSyncTable`) are ordinary tables of this game's own, `network_send` sends nothing, and objects spawned
-  "synced" are this game's alone. So a mod that changes only what its own player sees or does works beside other
-  players, and one that needs every game to agree (a game mode, a shared setting) runs in each game by itself. Sending
-  would ride Extended Multiplayer's server and protocol, and has not been started. Of another player a mod is given
-  no action, velocity or controller, and nothing while they are in another level or area but where that is.
+- **Anything sent to other players.** `network_is_server()` is true, a sync table's value stays on this game,
+  `network_send` sends nothing, and objects spawned "synced" are this game's alone. So a mod that changes only what its
+  own player sees or does works beside other players, and one that needs every game to agree (a game mode, a shared
+  setting) runs in each game by itself. Sending would ride Extended Multiplayer's server and protocol, and has not been
+  started. Of another player a mod is given no action, velocity or controller, and nothing while they are in another
+  level or area but where that is.
 - **Some events:** `HOOK_ALLOW_PVP_ATTACK` and `HOOK_ON_PVP_ATTACK` (hits between players are Extended
   Multiplayer's), the collision hooks (`HOOK_ON_FIND_FLOOR` and its kin), the drawing hooks on objects and the scene
   (`HOOK_ON_OBJECT_RENDER`, `HOOK_ON_GEO_PROCESS`), `HOOK_ON_PAUSE_EXIT`, `HOOK_ON_CHAT_MESSAGE`,
   `HOOK_OBJECT_SET_MODEL`, `HOOK_CHARACTER_SOUND`, the lava wall of `HOOK_ALLOW_HAZARD_SURFACE` and the way out of
   the water of `HOOK_ALLOW_FORCE_WATER_ACTION`. A mod may register for them; they are not called.
+- **Of `hook_mario_action`:** its third argument, what an action does to what Mario touches.
 - **In drawing:** textures of a mod's own (`get_texture_info`), tiles of a texture, rotation, lines, scissors, the
-  mouse. sm64coopdx's eight fonts are one font here at eight sizes, so text is not exactly as wide as there.
+  mouse. sm64coopdx's fonts are one font here, so a line is about as wide as there and not exactly.
 - **Sounds from files** (`audio_stream_*`, `audio_sample_*`), the sky, fog and lighting functions, and the camera's
   settings of the PC port (`camera_config_*`, `rom_hack_cam_*`).
 - **DynOS content,** and this will stay so: custom models, levels, textures, behaviors from `.bhv` files, and
   characters are the PC port's own systems. A mod's `actors`, `data`, `levels`, `sound` and `textures` folders are not
-  read, so mods that are mostly content (character packs, level hacks such as Star Road) do not work.
-- **B3313's own additions** to the game's structs and objects are not named: the tables are vanilla's.
+  read, so mods that are mostly content (character packs, level hacks such as Star Road) do not work. Compiled Lua
+  (`.luac`) is not run.
+- **B3313's own additions** to the game's structs and objects are not named: the tables are vanilla's, but for a
+  surface's.
 
-Where it differs in small ways: `HOOK_ALLOW_HAZARD_SURFACE` is asked whenever the game looks for the hazard, not only
-when Mario is on such a floor; `HOOK_ON_HUD_RENDER` is called as the frame's picture is finished, over everything, also
-at the game's menus; another player's name is as Extended Multiplayer's list has it, which may have their health or
-the session's timer after it.
+Where it differs in small ways: `HOOK_ON_HUD_RENDER` is also called at the game's menus; another player's name is as
+Extended Multiplayer's list has it, which may have their health or the session's timer after it; a chat command that
+does not return true is answered with what the mod says of the command, where sm64coopdx says it does not know it; an
+inputbox tells its mod when Enter is pressed, not at each letter; a game function given a `nil` pointer that is not to
+a struct (a bare `void *`) is still called.
 
 ## What it was tested with
 
 On one PC, while a script played the game from the title screen into the first level, in all three versions unless
-said otherwise:
+said otherwise. Pictures are of the window, 640 by 480 unless said.
 
 - A test mod read Mario's position, velocity, health, action and floor as he moved, got level and action events, called
   `find_floor_height`, `atan2s`, `set_mario_action`, `play_sound` and `vec3f_copy` with right results, made Mario triple
-  jump, and saved to and read from `mod_storage` (A2AE).
+  jump, and saved to and read from `mod_storage` (A2AE, before the changes below).
 - A Lua behavior was spawned, had its init once and its loop every frame, counted in a custom field, and was deleted;
-  a goomba's behavior was replaced; a coin's was watched beside the game's own (A2AE).
+  a goomba's behavior was replaced; a coin's was watched beside the game's own (A2AE, before the changes below).
 - `HOOK_ALLOW_INTERACT` kept Mario from a coin spawned on him; `HOOK_BEFORE_SET_MARIO_ACTION` cancelled jumps; a new
-  action from `allocate_mario_action` held Mario for its 90 frames and gave way to the game's freefall (A2AE and 1.0.2
-  hotfix 3). An action's `gravity` function was called each frame of the action and lifted Mario.
-- Drawing, looked at in pictures of the window: text at three sizes and outlined, rectangles with alpha, both
-  resolutions, the star, the coin at twice its size, Mario's head and a tinted star, and a mark placed on Mario by
-  `djui_hud_world_pos_to_screen_pos`. `hud_hide` took the game's HUD away (seen in A2AE).
-- The list on F2, with keys sent to the window: a button, a checkbox, a slider and an inputbox each called its function
-  with its index and value, `update_mod_menu_element_name` renamed a row, a command typed with its text was run, and a
-  command that returned false was answered in the chat (A2AE).
-- `HOOK_ON_OBJECT_LOAD` and `_UNLOAD`, `HOOK_ON_SET_CAMERA_MODE`, `HOOK_ON_SCREEN_TRANSITION`, `HOOK_ON_DIALOG`,
+  action from `allocate_mario_action` held Mario for its 90 frames and gave way to the game's freefall (A2AE). An
+  action's `gravity` function was called each frame of the action and lifted Mario.
+- What a mod should be able to rely on: a mod's files ran in order and `require` found a file in a folder, the file
+  beside it, gave the same table twice and `nil` for a file that is not there; hooking an event this program does not
+  know left the mod running; a sync table's hook was called with the old and new value for a change and not for the
+  same value again, a nested table worked and a function was refused; Mario's object was one key of a table over 400
+  frames; `m.floor.normal` was (0, 1, 0) on flat ground; `set_mario_action(nil, …)` and `obj_mark_for_deletion(nil)`
+  were not called and the game went on; `vec3f_copy` gave back its table; `play_sound` with a table and with
+  `gGlobalSoundSource` played (the first stopped the game before this was fixed); a function that failed was reported
+  with its mod's name; a function that looped for good was stopped after five seconds and the game went on, the mod's
+  other functions with it.
+- Drawing, looked at in pictures: text at several sizes in both resolutions (also in a window 1280 by 960), outlined,
+  centred, in two lines with a colour mark, rectangles with alpha, the HUD font's star and coin, the star, the coin
+  at twice its size, Mario's head and a tinted star, and a mark placed on Mario by `djui_hud_world_pos_to_screen_pos`.
+  `hud_hide` took the game's HUD away (A2AE). A popup and the notice of a failed script were shown.
+- The list, with a scripted controller: opened with L on the pause screen, a button, a checkbox and a slider each
+  called its function with its number and value, a command was run from the commands' page, and the mods' page and the
+  log were opened and left with B (A2AE). And with keys sent to the window: the same, an inputbox, a row renamed by
+  `update_mod_menu_element_name`, a command typed with its text, and one that returned false answered in the chat
+  (A2AE).
+- `HOOK_ON_OBJECT_LOAD` and `_UNLOAD`, `HOOK_ON_SET_CAMERA_MODE`, `HOOK_ON_SCREEN_TRANSITION`, `HOOK_ON_DIALOG` and
   `HOOK_USE_ACT_SELECT` were called; `warp_restart_level` restarted the level and `HOOK_BEFORE_WARP` was told of it.
-  `HOOK_ALLOW_HAZARD_SURFACE` was asked of quicksand and the winds, and quicksand refused each time (A2AE).
+  `HOOK_ALLOW_HAZARD_SURFACE` was not asked on plain ground.
 - In a session of Extended Multiplayer with three simulated players (A2AE): a mod counted four players, read the
-  others' names, level, area and places, and drew a name over one of them.
+  others' names, level, area, places and health, and drew a name over one of them.
 - sm64coopdx's five shipped mods that are Lua alone (`cheats`, `day-night-cycle`, `faster-swimming`, `hide-and-seek`,
-  `personal-starcount-ex`) loaded and ran with no Lua error (A2AE and 1.0.2 with the Unabandoned tweaks). Seen in
-  pictures: Hide and Seek's banner and its seeker as metal Mario, Day Night Cycle's clock going, the star counter's
-  stars and numbers in place of the game's, and the menus of Cheats and Day Night Cycle in the list, where two cheats
-  were switched on. Not checked: that a cheat then does what it says, the swimming, and the day and night's light and
+  `personal-starcount-ex`) loaded and ran with no Lua error (A2AE and 1.0.2 with the Unabandoned tweaks). Seen in pictures: Hide and Seek's banner and its seeker as metal Mario, Day Night Cycle's
+  clock going, the star counter's stars and numbers in place of the game's, and the menus of Cheats and Day Night
+  Cycle in the list. Not checked: that a cheat does what it says, the swimming, and the day and night's light and
   sky, which are DynOS's and the PC port's.
-- With those five mods the program spent 0.15 ms of a frame's 33 in Lua (a debug build; `B3313_LUA_TIMES` in the
-  environment prints it).
+- With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
+- Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
+  this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found
+  through Lua's own tables and a struct was one Lua value, and 11 ms after. `B3313_LUA_TIMES` in the environment
+  prints the time.
 
-Not tested: a hook asked about lava or refusing wind, the water's plunge, a dialog, a camera mode or a transition; a `BEFORE_WARP`
-that names another place; a list longer than the screen; and a person playing.
+Not tested: `HOOK_ALLOW_HAZARD_SURFACE` at a hazard; a hook refusing the water's plunge, a dialog, a camera mode or a
+transition; a `BEFORE_WARP` that names another place; two mods answering one event; two mods' functions for one
+action, and one that returns -1; a custom action falling into water; a mod switched off from the list (one named in
+`disabled.txt` was left out and listed); a list longer than the screen; typing on a keyboard whose layout is not the
+US one; and a person playing.
 
 A mod can make the game go round for good: Mario's action is run again whenever it gives way to another, and an
 action that asks for a change every time, refused every time by `HOOK_BEFORE_SET_MARIO_ACTION`, never ends. After
@@ -135,8 +177,17 @@ action that asks for a change every time, refused every time by `HOOK_BEFORE_SET
 for MIPS. `python tools/gen_lua_compat.py <folder>` writes `compat_data.inc` from sm64coopdx's `docs/lua` pages,
 downloaded into that folder: names and numbers only, none of its code. `python tools/gen_lua_font.py <font.txt>` writes
 `font_data.inc` from B3313 Extended Multiplayer's `TrollEngine/Multiplayer/font.txt` (0BSD). All three outputs are
-committed. The runtime is `src/lua/lua_mods.cpp`, with what mods draw in `lua_draw.cpp` and the list, the chat and the
-keyboard in `lua_overlay.cpp`; Lua itself is in `third_party/lua` (MIT).
+committed.
+
+The runtime is `src/lua/lua_mods.cpp` (the Lua state, structs, game calls, hooks, sm64coopdx's functions), with the
+mods folder in `lua_modlist.cpp`, what mods draw in `lua_draw.cpp`, and the list, the chat, the notices and the
+keyboard in `lua_overlay.cpp`. Lua itself is in `third_party/lua` (MIT), built as C++, so that a Lua error is a C++
+exception and runs the destructors of the functions it passes.
+
+Where this layer matches sm64coopdx it does so by what sm64coopdx's source was read to do (its commit `8cd6e59`, in
+December 2026): the order of a mod's files and `require`, how answers to an event are combined, what an action's
+function may return, the mod menu's numbering, the sync tables, the fonts' sizes and `RESOLUTION_DJUI`'s scale, the
+times of chat lines, popups and the notice of a failed script. None of its code is here.
 
 Other players are read from where Extended Multiplayer's game code keeps them (its `Multiplayer/mailbox.h` and
 `puppet.c`), at the places of its mailbox version 25: `lua_mods.cpp` has them under "The other players". A change to
