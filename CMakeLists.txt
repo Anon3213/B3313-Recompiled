@@ -277,6 +277,16 @@ if (A2AE_LIVE)
     target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/src
         ${CMAKE_BINARY_DIR})
     target_link_libraries(SuperMario64Recompiled PRIVATE LiveRecomp N64Recomp fmt tomlplusplus::tomlplusplus)
+    # Lua mods (src/lua): scripts written for sm64coopdx's Lua API, run by Lua 5.3, the version sm64coopdx has,
+    # built as sm64coopdx builds it (with 5.2's names kept). Its command line programs are left out.
+    file(GLOB LUA_SOURCES ${CMAKE_SOURCE_DIR}/third_party/lua/src/*.c)
+    list(FILTER LUA_SOURCES EXCLUDE REGEX "/(lua|luac)\\.c$")
+    add_library(lua STATIC ${LUA_SOURCES})
+    target_compile_definitions(lua PUBLIC LUA_COMPAT_5_2)
+    target_include_directories(lua PUBLIC ${CMAKE_SOURCE_DIR}/third_party/lua/src)
+    target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua/lua_mods.cpp)
+    target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua)
+    target_link_libraries(SuperMario64Recompiled PRIVATE lua)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)
     set_target_properties(SuperMario64Recompiled PROPERTIES OUTPUT_NAME B3313LiveRecompiled)
     # The audio microcode's interpreter, which calls librecomp's vector unit (rsp_vu_impl.hpp) as the recompiled

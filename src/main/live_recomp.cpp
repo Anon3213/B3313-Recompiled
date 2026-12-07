@@ -41,6 +41,8 @@
 #include "librecomp/overlays.hpp"
 #include "librecomp/sections.h"
 
+#include "lua_api.h"
+
 #include "ultramodern/error_handling.hpp"
 
 #include "recompiler/context.h"
@@ -315,7 +317,9 @@ namespace {
         TransitionBegin,
         TransitionEnd,
         FrameListDone,
-        Traced,
+        // A game function hooked for Lua mods (src/lua): Lua plus its index in a2ae_lua::game_hooks().
+        Lua,
+        Traced = Lua + 256,
     };
 
     // The configuration's hooks that call src/game/hooks.cpp, by the function hooked and whether before its return.
@@ -428,6 +432,10 @@ namespace {
             trace[at % trace_size].func.store(static_cast<uint32_t>(hook - Traced));
             return;
         }
+        if (hook >= Lua) {
+            a2ae_lua::run_game_hook(rdram, ctx, hook - Lua);
+            return;
+        }
         switch (hook) {
         case AudioWait: a2ae_wait_for_audio_frames(rdram, ctx); break;
         case MenusBegin: a2ae_menus_begin(rdram, ctx); break;
@@ -441,6 +449,7 @@ namespace {
             }
             break;
         case FrameStart: {
+            a2ae_lua::run_frame(rdram, ctx);
             a2ae_frame_start = clock();
             static int started;
             static int frames;
@@ -713,6 +722,26 @@ namespace {
         return hooks;
     }
 
+    // The game functions Lua mods are called from (src/lua): each that this ROM's syms name gets its hook, unless
+    // the function has one of this program's own there already.
+    void add_lua_hooks(const N64Recomp::Context& context, Hooks& hooks) {
+        const std::span<const a2ae_lua::GameHook> wanted = a2ae_lua::game_hooks();
+        for (size_t id = 0; id < wanted.size(); id++) {
+            const auto found = context.functions_by_name.find(wanted[id].func);
+            if (found == context.functions_by_name.end()) {
+                continue;
+            }
+            auto& hooked = wanted[id].at_return ? hooks.at_return : hooks.entry;
+            if (!hooked.emplace(found->second, Lua + id).second) {
+                printf("load-time recompiler: %s is hooked already, so Lua mods are not called there\n",
+                       wanted[id].func);
+            }
+        }
+    }
+
+    // Where each function the syms name is, for Lua mods' calls of the game's functions.
+    std::unordered_map<std::string, int32_t> function_addresses;
+
     // Which functions are called by address: those the runtime supplies. A static is made even when empty, as ahead
     // of time, where it returns at once.
     std::vector<bool> called_by_lookup(const N64Recomp::Context& context, size_t statics) {
@@ -895,6 +924,10 @@ namespace a2ae_live {
         prepare(context, config);
 
         Hooks hooks = read_hooks(config, context);
+        add_lua_hooks(context, hooks);
+        for (const N64Recomp::Function& func : context.functions) {
+            function_addresses.emplace(func.name, static_cast<int32_t>(func.vram));
+        }
 
         const auto finding = clock::now();
         const size_t statics = add_statics(context);
@@ -966,6 +999,11 @@ namespace a2ae_live {
         fflush(stdout);
     }
 } // namespace a2ae_live
+
+int32_t a2ae_live::function_address(std::string_view name) {
+    const auto found = function_addresses.find(std::string{ name });
+    return found == function_addresses.end() ? 0 : found->second;
+}
 
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx) {
     entrypoint(rdram, ctx);
