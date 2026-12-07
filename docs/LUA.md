@@ -5,11 +5,13 @@ B3313 Recompiled can run mods written in Lua for [sm64coopdx](https://github.com
 API is here. Mods run on your own game: in an Extended Multiplayer session a mod sees the other players, and nothing a
 mod does is sent to them.
 
-**Not in a release yet.** This is on the `lua-mods` branch.
+Releases since 0.3.0 have it. Whoever you play with needs nothing for it: they may play in the emulator, in this
+program without mods, or with mods of their own.
 
 ## Using it
 
-Make a folder named `lua-mods` beside the program and put mods in it, laid out as sm64coopdx lays them out: a single
+Make a folder named `lua-mods` beside the program (Extended Multiplayer's panel has a **Mods…** button on its Play page
+that makes it and opens it) and put mods in it, laid out as sm64coopdx lays them out: a single
 `.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
 this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 

@@ -59,8 +59,8 @@ You can also run it without the panel, but then it plays by itself, with no mult
 through the panel or the command-line bridge.
 
 1. Download the newest `B3313Recompiled-<version>-windows-x64.zip` from the
-   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Release 0.2.0 plays all three
-   versions, each only as the ROM Extended Multiplayer 0.6.0 builds. Release 0.1.0 plays A2AE alone, and only the ROM
+   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Releases 0.2.0 and 0.3.0 play all
+   three versions, each only as the ROM Extended Multiplayer 0.6.1 builds. Release 0.1.0 plays A2AE alone, and only the ROM
    Extended Multiplayer 0.5.2 builds.
 2. Run `B3313LiveRecompiled.exe` from its folder.
 3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
@@ -72,6 +72,15 @@ through the panel or the command-line bridge.
 
 You can skip the launcher with `B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"`, which checks the ROM
 and starts its version at once. `--window 1280x960` sets the size of the window it opens.
+
+## Lua mods
+
+Since release 0.3.0 the program runs mods written in Lua for
+[sm64coopdx](https://github.com/coop-deluxe/sm64coopdx), from a folder named `lua-mods` beside it. In the panel, the
+**Mods…** button beside the recompiled game opens that folder. A mod changes your own game alone: in a session the
+other players see nothing it adds, and they can play in the emulator or without mods as before. Mods that need
+sm64coopdx's own networking, models or levels do not work. [docs/LUA.md](docs/LUA.md) says how to use them and how
+much of sm64coopdx's API is here.
 
 ## Controls
 
