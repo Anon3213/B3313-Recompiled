@@ -75,6 +75,26 @@ namespace a2ae_lua {
         double value;
     };
 
+    // sm64coopdx's own names (tools/gen_lua_compat.py): a function of its API and the kind of value it returns, its
+    // number for a behavior with the behavior script's segmented address in the game, and its number for a model
+    // with the game's.
+    struct CompatFunction {
+        const char* name;
+        char returns;
+    };
+
+    struct CompatBehavior {
+        const char* name;
+        int id;
+        uint32_t address;
+    };
+
+    struct CompatModel {
+        const char* name;
+        int id;
+        int game;
+    };
+
     // A game function this program hooks for Lua, at its entry or at its returns.
     struct GameHook {
         const char* func;

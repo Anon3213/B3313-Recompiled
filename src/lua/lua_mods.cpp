@@ -23,18 +23,24 @@ extern "C" {
 #include "lualib.h"
 }
 
+#include "librecomp/overlays.hpp"
 #include "sm64.h"
 
 extern "C" recomp_func_t* get_function(int32_t addr);
 
 namespace a2ae_lua::data {
+    using a2ae_lua::CompatBehavior;
+    using a2ae_lua::CompatFunction;
+    using a2ae_lua::CompatModel;
 // NOLINTBEGIN: generated (tools/gen_lua_api.py)
 #include "generated/api_data.inc"
+#include "generated/compat_data.inc"
     // NOLINTEND
 } // namespace a2ae_lua::data
 
 namespace {
     using a2ae_lua::ArgInfo;
+    using a2ae_lua::CompatFunction;
     using a2ae_lua::FieldInfo;
     using a2ae_lua::FunctionInfo;
     using a2ae_lua::Kind;
@@ -85,6 +91,12 @@ namespace {
         HudRenderEnd,
         InteractionsEnd,
         TriggerWarpBegin,
+        ObjectUpdateBegin,
+        ObjectUpdateEnd,
+        GroundStepBegin,
+        AirStepBegin,
+        WaterStepBegin,
+        HangStepBegin,
         InteractFirst, // and one entry and one return for each of interact_functions after it
     };
 
@@ -106,6 +118,9 @@ namespace {
             { "set_mario_action", false },           { "set_mario_action", true },  { "init_level", true },
             { "init_mario_after_warp", true },       { "render_hud", true },        { "mario_process_interactions", true },
             { "level_trigger_warp", false },
+            { "cur_obj_update", false },             { "cur_obj_update", true },
+            { "perform_ground_step", false },        { "perform_air_step", false },
+            { "perform_water_step", false },         { "perform_hanging_step", false },
         };
         for (const char* name : interact_functions) {
             hooks.push_back({ name, false });
@@ -416,6 +431,20 @@ namespace {
         return true;
     }
 
+    // A field by the name the decompilation these tables come from has for it, where sm64coopdx's is another.
+    const char* decomp_name(const char* name) {
+        static const std::pair<const char*, const char*> renamed[] = {
+            { "oBehParams", "oBhvParams" },
+            { "oBehParams2ndByte", "oBhvParams2ndByte" },
+        };
+        for (const auto& [theirs, ours] : renamed) {
+            if (std::strcmp(name, theirs) == 0) {
+                return ours;
+            }
+        }
+        return name;
+    }
+
     int cobject_index(lua_State* L) {
         const CObject* object = to_cobject(L, 1);
         if (object->count != 0) {
@@ -435,6 +464,7 @@ namespace {
             return 1;
         }
         const TypeInfo& type = data::types[object->type];
+        key = decomp_name(key);
         if (const FieldInfo* field = find_field(type, key)) {
             const uint32_t address = object->address + field->offset;
             if (field->count > 1) {
@@ -476,6 +506,7 @@ namespace {
             return 0;
         }
         const TypeInfo& type = data::types[object->type];
+        key = decomp_name(key);
         if (const FieldInfo* field = find_field(type, key)) {
             if (field->count > 1 || !store_value(L, 3, field->kind, object->address + field->offset)) {
                 complain(std::string{ type.name } + "." + key + " cannot be given a value whole: set its parts");
@@ -675,6 +706,32 @@ namespace {
                std::none_of(function.args, function.args + function.arg_count, [&](const ArgInfo& arg) { return wide(arg.kind); });
     }
 
+    int l_unwritten(lua_State* L);
+
+    // One of sm64coopdx's own names: a behavior's or a model's number, a constant of its enums, or a function of
+    // its API that nothing here carries out.
+    bool push_compat_name(lua_State* L, const char* name) {
+        const auto by_name = [](const auto& entry, const char* wanted) { return std::strcmp(entry.name, wanted) < 0; };
+        const auto find = [&](const auto& table) {
+            const auto* found = std::lower_bound(std::begin(table), std::end(table), name, by_name);
+            return found != std::end(table) && std::strcmp(found->name, name) == 0 ? found : nullptr;
+        };
+        if (const auto* behavior = find(data::compat_behaviors)) {
+            lua_pushinteger(L, behavior->id);
+        } else if (const auto* model = find(data::compat_models)) {
+            lua_pushinteger(L, model->id);
+        } else if (const auto* constant = find(data::compat_constants)) {
+            lua_pushinteger(L, constant->value);
+        } else if (const CompatFunction* function = find(data::compat_functions)) {
+            lua_pushstring(L, name);
+            lua_pushinteger(L, function->returns);
+            lua_pushcclosure(L, l_unwritten, 2);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
     // A name a mod uses that Lua does not know: a game function or a constant of the generated tables, kept in the
     // globals once found.
     int global_index(lua_State* L) {
@@ -701,13 +758,507 @@ namespace {
             lua_pushlightuserdata(L, const_cast<FunctionInfo*>(function));
             lua_pushinteger(L, address);
             lua_pushcclosure(L, call_game_function, 2);
-        } else {
+        } else if (!push_compat_name(L, name)) {
             lua_pushnil(L);
             return 1;
         }
         lua_pushvalue(L, 2);
         lua_pushvalue(L, -2);
         lua_rawset(L, 1);
+        return 1;
+    }
+
+    bool call(lua_State* L, int arguments, int results, const std::string& what);
+    std::string storage_mod(lua_State* L);
+    std::map<std::string, std::string> read_storage(const std::string& mod);
+
+    // --- Behaviors and objects ---
+
+    // The game's object lists and the fields of an object this program reads itself, by the generated tables' offsets.
+    constexpr uint32_t object_lists = 0x803610E8;   // gObjectLists: the lists' array, an ObjectNode each
+    constexpr uint32_t segment_table = 0x8033B400;  // sSegmentTable
+    constexpr uint32_t loaded_models = 0x8032DDC4;  // gLoadedGraphNodes: the level's models, by number
+    constexpr uint32_t node_next = 0x60;            // ObjectNode.next
+    constexpr uint32_t node_size = 0x68;
+    constexpr int object_list_count = 13;
+    constexpr uint32_t lua_marker = 0x4C756121;     // "Lua!" in an object's unused1: its Lua init has run
+    constexpr int first_custom_behavior = 0x10000;  // sm64coopdx's own numbers end far below
+
+    struct ObjectOffsets {
+        uint32_t behavior, command, stack_index, active, unused1, pos_x, pos_y, pos_z, shared_child;
+    };
+    ObjectOffsets object_offsets{};
+
+    uint32_t offset_of(const char* type, const char* field) {
+        const TypeInfo* info = find_type(type);
+        const FieldInfo* found = info != nullptr ? find_field(*info, field) : nullptr;
+        if (found == nullptr) {
+            say(std::string{ "the generated tables have no " } + type + "." + field);
+            return 0;
+        }
+        return found->offset;
+    }
+
+    // A behavior a mod gave Lua functions: one of the game's, watched or replaced, or a new one. Those that run Lua
+    // alone have a behavior script of their own in the spare stretch, which calls back here.
+    struct LuaBehavior {
+        int id;
+        uint32_t original; // the game's script, in RAM; 0 for a new behavior
+        uint32_t script;   // its own script; 0 for one watched beside the game's
+        int init;          // registry references, or LUA_NOREF
+        int loop;
+    };
+    std::vector<LuaBehavior> lua_behaviors;
+
+    constexpr uint32_t scripts_begin = spare_begin + 0xC000;
+    constexpr uint32_t script_size = 0x20;
+    constexpr uint32_t init_shim = spare_begin + 0xF000; // addresses the natives below are called by
+    constexpr uint32_t loop_shim = spare_begin + 0xF008;
+
+    uint32_t to_virtual(uint32_t address) {
+        if (address >= 0x80000000U) {
+            return address;
+        }
+        return (read_u32(segment_table + 4 * (address >> 24)) + (address & 0x00FFFFFFU)) | 0x80000000U;
+    }
+
+    // The behavior script a number stands for, as the game's spawn functions take it; 0 if the game has none.
+    uint32_t behavior_script(lua_Integer id) {
+        for (const LuaBehavior& behavior : lua_behaviors) {
+            if (behavior.id == id && behavior.script != 0) {
+                return behavior.script;
+            }
+        }
+        for (const a2ae_lua::CompatBehavior& behavior : data::compat_behaviors) {
+            if (behavior.id == id) {
+                return behavior.address;
+            }
+        }
+        return 0;
+    }
+
+    // sm64coopdx's number for the behavior an object runs, or -1.
+    lua_Integer behavior_id(uint32_t script) {
+        for (const LuaBehavior& behavior : lua_behaviors) {
+            if (behavior.script == script) {
+                return behavior.id;
+            }
+        }
+        for (const a2ae_lua::CompatBehavior& behavior : data::compat_behaviors) {
+            if (behavior.address != 0 && to_virtual(behavior.address) == script) {
+                return behavior.id;
+            }
+        }
+        return -1;
+    }
+
+    bool runs_behavior(uint32_t object, lua_Integer id) {
+        const uint32_t script = behavior_script(id);
+        return script != 0 && read_u32(object + object_offsets.behavior) == to_virtual(script);
+    }
+
+    // Every object in the game's lists that is in use, in the lists' order.
+    template <typename Visit> void each_object(int only_list, Visit visit) {
+        const uint32_t lists = read_u32(object_lists);
+        for (int list = 0; lists != 0 && list < object_list_count; list++) {
+            if (only_list >= 0 && list != only_list) {
+                continue;
+            }
+            const uint32_t head = lists + static_cast<uint32_t>(list) * node_size;
+            int guard = 0;
+            for (uint32_t object = read_u32(head + node_next); object != head && object != 0 && guard < 512;
+                 object = read_u32(object + node_next), guard++) {
+                if (read_u16(object + object_offsets.active) != 0 && !visit(object)) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // A behavior's number as a mod gives it: one that is nil (a behavior the mod's DynOS files would have defined,
+    // which are not read here) is no behavior, and no object runs it.
+    lua_Integer behavior_argument(lua_State* L, int index) {
+        return lua_isinteger(L, index) != 0 ? lua_tointeger(L, index) : -1;
+    }
+
+    int l_obj_get_first(lua_State* L) {
+        uint32_t found = 0;
+        each_object(static_cast<int>(luaL_checkinteger(L, 1)), [&](uint32_t object) {
+            found = object;
+            return false;
+        });
+        push_struct(L, type_object, found);
+        return 1;
+    }
+
+    // The object after one in its own list, with a behavior if one is asked for.
+    uint32_t next_object(uint32_t object, lua_Integer id) {
+        const uint32_t lists = read_u32(object_lists);
+        int guard = 0;
+        for (uint32_t next = read_u32(object + node_next); next != 0 && guard < 512; next = read_u32(next + node_next), guard++) {
+            if (next >= lists && next < lists + object_list_count * node_size) {
+                return 0; // back at the list's head
+            }
+            if (read_u16(next + object_offsets.active) != 0 && (id < 0 || runs_behavior(next, id))) {
+                return next;
+            }
+        }
+        return 0;
+    }
+
+    int l_obj_get_next(lua_State* L) {
+        push_struct(L, type_object, next_object(to_address(L, 1), -1));
+        return 1;
+    }
+
+    int l_obj_get_first_with_behavior_id(lua_State* L) {
+        const lua_Integer id = behavior_argument(L, 1);
+        uint32_t found = 0;
+        each_object(-1, [&](uint32_t object) {
+            if (runs_behavior(object, id)) {
+                found = object;
+                return false;
+            }
+            return true;
+        });
+        push_struct(L, type_object, found);
+        return 1;
+    }
+
+    int l_obj_get_next_with_same_behavior_id(lua_State* L) {
+        const uint32_t object = to_address(L, 1);
+        const lua_Integer id = behavior_id(read_u32(object + object_offsets.behavior));
+        push_struct(L, type_object, id < 0 ? 0 : next_object(object, id));
+        return 1;
+    }
+
+    int l_obj_has_behavior_id(lua_State* L) {
+        const uint32_t object = to_address(L, 1);
+        lua_pushinteger(L, object != 0 && runs_behavior(object, behavior_argument(L, 2)) ? 1 : 0);
+        return 1;
+    }
+
+    int l_obj_count_objects_with_behavior_id(lua_State* L) {
+        const lua_Integer id = behavior_argument(L, 1);
+        lua_Integer count = 0;
+        each_object(-1, [&](uint32_t object) {
+            count += runs_behavior(object, id) ? 1 : 0;
+            return true;
+        });
+        lua_pushinteger(L, count);
+        return 1;
+    }
+
+    int l_obj_get_nearest_object_with_behavior_id(lua_State* L) {
+        const uint32_t from = to_address(L, 1);
+        const lua_Integer id = behavior_argument(L, 2);
+        uint32_t nearest = 0;
+        double best = 1e30;
+        each_object(-1, [&](uint32_t object) {
+            if (object != from && runs_behavior(object, id)) {
+                const double dx = read_f32(object + object_offsets.pos_x) - read_f32(from + object_offsets.pos_x);
+                const double dy = read_f32(object + object_offsets.pos_y) - read_f32(from + object_offsets.pos_y);
+                const double dz = read_f32(object + object_offsets.pos_z) - read_f32(from + object_offsets.pos_z);
+                if (const double distance = dx * dx + dy * dy + dz * dz; distance < best) {
+                    best = distance;
+                    nearest = object;
+                }
+            }
+            return true;
+        });
+        push_struct(L, type_object, nearest);
+        return 1;
+    }
+
+    int l_get_id_from_behavior(lua_State* L) {
+        lua_pushinteger(L, behavior_id(to_virtual(to_address(L, 1))));
+        return 1;
+    }
+
+    int l_get_behavior_from_id(lua_State* L) {
+        lua_pushinteger(L, behavior_script(luaL_checkinteger(L, 1)));
+        return 1;
+    }
+
+    // The game's number for one of sm64coopdx's models; a model the game has none of is no model.
+    uint32_t game_model(lua_Integer id) {
+        for (const a2ae_lua::CompatModel& model : data::compat_models) {
+            if (model.id == id) {
+                return model.game < 0 ? 0 : static_cast<uint32_t>(model.game);
+            }
+        }
+        return 0;
+    }
+
+    int l_obj_set_model_extended(lua_State* L) {
+        const uint32_t object = to_address(L, 1);
+        const uint32_t models = read_u32(loaded_models);
+        if (object != 0 && models != 0) {
+            write_u32(object + object_offsets.shared_child, read_u32(models + 4 * game_model(luaL_checkinteger(L, 2))));
+        }
+        return 0;
+    }
+
+    // spawn_non_sync_object(behavior, model, x, y, z, setup): by the game's spawn_object_at_origin, with Mario's object
+    // for the parent as sm64coopdx has it; then the mod's setup function is given the object.
+    int l_spawn_object(lua_State* L) {
+        static const int32_t spawn = a2ae_live::function_address("spawn_object_at_origin");
+        const uint32_t script = behavior_script(behavior_argument(L, 1));
+        const uint32_t parent = read_u32(mario_object);
+        if (spawn == 0 || script == 0 || parent == 0 || game_ctx == nullptr) {
+            lua_pushnil(L);
+            return 1;
+        }
+        uint32_t object = 0;
+        {
+            GameCall call;
+            call.integer(parent);
+            call.integer(0);
+            call.integer(game_model(behavior_argument(L, 2)));
+            call.integer(script);
+            call.run(spawn);
+            object = call.result_integer;
+        }
+        if (object == 0) {
+            lua_pushnil(L);
+            return 1;
+        }
+        write_f32(object + object_offsets.pos_x, static_cast<float>(lua_tonumber(L, 3)));
+        write_f32(object + object_offsets.pos_y, static_cast<float>(lua_tonumber(L, 4)));
+        write_f32(object + object_offsets.pos_z, static_cast<float>(lua_tonumber(L, 5)));
+        if (lua_isfunction(L, 6)) {
+            lua_pushvalue(L, 6);
+            push_struct(L, type_object, object);
+            call(L, 1, 0, "spawn's setup function");
+        }
+        push_struct(L, type_object, object);
+        return 1;
+    }
+
+    // hook_behavior(id or nil, object list, replace, init, loop): Lua functions for one of the game's behaviors, beside
+    // it or in its place, or for a new one. Returns the behavior's number.
+    int l_hook_behavior(lua_State* L) {
+        const bool is_new = lua_isnil(L, 1);
+        const lua_Integer list = luaL_optinteger(L, 2, 0);
+        const bool replaces = is_new || lua_toboolean(L, 3) != 0;
+        LuaBehavior behavior{};
+        behavior.id = is_new ? first_custom_behavior + static_cast<int>(lua_behaviors.size())
+                             : static_cast<int>(luaL_checkinteger(L, 1));
+        if (!is_new) {
+            const uint32_t script = behavior_script(behavior.id);
+            if (script == 0) {
+                complain("hook_behavior: the game has no behavior numbered " + std::to_string(behavior.id));
+                lua_pushinteger(L, behavior.id);
+                return 1;
+            }
+            behavior.original = to_virtual(script);
+        }
+        const auto reference = [L](int index) {
+            if (!lua_isfunction(L, index)) {
+                return LUA_NOREF;
+            }
+            lua_pushvalue(L, index);
+            return luaL_ref(L, LUA_REGISTRYINDEX);
+        };
+        behavior.init = reference(4);
+        behavior.loop = reference(5);
+        if (replaces) {
+            const size_t scripts = static_cast<size_t>(
+                std::count_if(lua_behaviors.begin(), lua_behaviors.end(), [](const LuaBehavior& b) { return b.script != 0; }));
+            if (scripts_begin + (scripts + 1) * script_size > init_shim) {
+                return luaL_error(L, "hook_behavior: no room for another behavior");
+            }
+            behavior.script = scripts_begin + static_cast<uint32_t>(scripts) * script_size;
+            // BEGIN(list); CALL_NATIVE(init); BEGIN_LOOP; CALL_NATIVE(loop); END_LOOP
+            const uint32_t words[] = { static_cast<uint32_t>(list & 0xFF) << 16, 0x0C000000, init_shim, 0x08000000, 0x0C000000, loop_shim, 0x09000000, 0 };
+            for (uint32_t i = 0; i < std::size(words); i++) {
+                write_u32(behavior.script + 4 * i, words[i]);
+            }
+        }
+        lua_behaviors.push_back(behavior);
+        lua_pushinteger(L, behavior.id);
+        return 1;
+    }
+
+    void call_behavior(int function, uint32_t object) {
+        if (function == LUA_NOREF || state == nullptr) {
+            return;
+        }
+        lua_rawgeti(state, LUA_REGISTRYINDEX, function);
+        push_struct(state, type_object, object);
+        call(state, 1, 0, "a behavior");
+    }
+
+    // The natives a Lua behavior's script calls: for the object the game is updating.
+    void behavior_shim(uint8_t* rdram, recomp_context* ctx, bool is_init) {
+        game_rdram = rdram;
+        recomp_context* const outer = game_ctx;
+        game_ctx = ctx;
+        const uint32_t object = read_u32(current_object);
+        const uint32_t script = read_u32(object + object_offsets.behavior);
+        for (const LuaBehavior& behavior : lua_behaviors) {
+            if (behavior.script == script) {
+                call_behavior(is_init ? behavior.init : behavior.loop, object);
+                break;
+            }
+        }
+        game_ctx = outer;
+    }
+
+    void init_shim_native(uint8_t* rdram, recomp_context* ctx) {
+        behavior_shim(rdram, ctx, true);
+    }
+
+    void loop_shim_native(uint8_t* rdram, recomp_context* ctx) {
+        behavior_shim(rdram, ctx, false);
+    }
+
+    // As the game is about to update an object: one whose behavior a mod replaced is given the mod's script.
+    void before_object_update() {
+        const uint32_t object = read_u32(current_object);
+        const uint32_t script = read_u32(object + object_offsets.behavior);
+        for (const LuaBehavior& behavior : lua_behaviors) {
+            if (behavior.original == script && behavior.script != 0) {
+                write_u32(object + object_offsets.behavior, behavior.script);
+                write_u32(object + object_offsets.command, behavior.script);
+                write_u32(object + object_offsets.stack_index, 0);
+                return;
+            }
+        }
+    }
+
+    // As the game has updated an object: a mod's functions beside the game's behavior, the init once for each object.
+    void after_object_update() {
+        const uint32_t object = read_u32(current_object);
+        const uint32_t script = read_u32(object + object_offsets.behavior);
+        // By index: a callback may hook another behavior.
+        for (size_t i = 0; i < lua_behaviors.size(); i++) {
+            const LuaBehavior behavior = lua_behaviors[i];
+            if (behavior.original == script && behavior.script == 0) {
+                if (read_u32(object + object_offsets.unused1) != lua_marker) {
+                    write_u32(object + object_offsets.unused1, lua_marker);
+                    call_behavior(behavior.init, object);
+                }
+                call_behavior(behavior.loop, object);
+            }
+        }
+    }
+
+    // --- The rest of sm64coopdx's API ---
+
+    // A function of the API that this program has not written: it does nothing and returns nothing of the kind the
+    // real one returns, and says so once.
+    int l_unwritten(lua_State* L) {
+        complain(std::string{ lua_tostring(L, lua_upvalueindex(1)) } + " does nothing here yet");
+        switch (lua_tointeger(L, lua_upvalueindex(2))) {
+        case 'n': lua_pushinteger(L, 0); return 1;
+        case 'b': lua_pushboolean(L, 0); return 1;
+        case 's': lua_pushstring(L, ""); return 1;
+        default: return 0;
+        }
+    }
+
+    int l_storage_remove(lua_State* L) {
+        const std::string mod = storage_mod(L);
+        std::map<std::string, std::string> values = read_storage(mod);
+        const bool removed = values.erase(luaL_checkstring(L, 1)) != 0;
+        std::ofstream file{ storage_folder / (mod + ".sav"), std::ios::trunc };
+        for (const auto& [name, text] : values) {
+            file << name << '=' << text << '\n';
+        }
+        lua_pushboolean(L, removed);
+        return 1;
+    }
+
+    int l_storage_clear(lua_State* L) {
+        std::error_code error;
+        lua_pushboolean(L, std::filesystem::remove(storage_folder / (storage_mod(L) + ".sav"), error));
+        return 1;
+    }
+
+    // get_date_and_time(): the PC's clock, as C's struct tm has it (the month from 0, the year from 1900).
+    int l_get_date_and_time(lua_State* L) {
+        const time_t now = time(nullptr);
+        tm local{};
+        localtime_s(&local, &now);
+        lua_newtable(L);
+        const std::pair<const char*, int> parts[] = {
+            { "year", local.tm_year }, { "month", local.tm_mon },   { "day", local.tm_mday },
+            { "hour", local.tm_hour }, { "minute", local.tm_min },  { "second", local.tm_sec },
+        };
+        for (const auto& [name, value] : parts) {
+            lua_pushinteger(L, value);
+            lua_setfield(L, -2, name);
+        }
+        return 1;
+    }
+
+    // hud_get_value and hud_set_value: sm64coopdx's HUD_DISPLAY_LIVES (0), _COINS, _STARS, _WEDGES, _KEYS, _FLAGS and
+    // _TIMER (6) are the game's HudDisplay's s16 fields, in that order.
+    constexpr lua_Integer hud_values = 7;
+
+    int l_hud_get_value(lua_State* L) {
+        const lua_Integer which = luaL_checkinteger(L, 1);
+        lua_pushinteger(L, which >= 0 && which < hud_values ? static_cast<int16_t>(read_u16(hud_display + 2 * static_cast<uint32_t>(which))) : 0);
+        return 1;
+    }
+
+    int l_hud_set_value(lua_State* L) {
+        const lua_Integer which = luaL_checkinteger(L, 1);
+        if (which >= 0 && which < hud_values) {
+            write_u16(hud_display + 2 * static_cast<uint32_t>(which), static_cast<uint16_t>(to_integer(L, 2)));
+        }
+        return 0;
+    }
+
+    // warp_to_level(level, area, act): by the game's initiate_warp to the node a level is entered by, and the play mode
+    // that carries a warp out. True if the game was told.
+    constexpr uint32_t entry_node = 0x0A;
+    constexpr int16_t play_mode_change_area = 3;
+    constexpr int16_t play_mode_change_level = 4;
+    constexpr uint8_t warp_type_change_level = 1;
+
+    bool warp_to(lua_Integer level, lua_Integer area, uint32_t node) {
+        static const int32_t initiate_warp = a2ae_live::function_address("initiate_warp");
+        if (initiate_warp == 0 || game_ctx == nullptr || level <= 0) {
+            return false;
+        }
+        {
+            GameCall call;
+            call.integer(static_cast<uint32_t>(level));
+            call.integer(static_cast<uint32_t>(area));
+            call.integer(node);
+            call.integer(0);
+            call.run(initiate_warp);
+        }
+        write_u16(play_mode, static_cast<uint16_t>(read_u8(warp_dest) == warp_type_change_level ? play_mode_change_level
+                                                                                            : play_mode_change_area));
+        return true;
+    }
+
+    int l_warp_to_level(lua_State* L) {
+        lua_pushboolean(L, warp_to(luaL_checkinteger(L, 1), luaL_optinteger(L, 2, 1), entry_node));
+        return 1;
+    }
+
+    int l_warp_to_warpnode(lua_State* L) {
+        lua_pushboolean(L, warp_to(luaL_checkinteger(L, 1), luaL_optinteger(L, 2, 1), static_cast<uint32_t>(luaL_optinteger(L, 4, entry_node))));
+        return 1;
+    }
+
+    int l_warp_restart_level(lua_State* L) {
+        lua_pushboolean(L, warp_to(static_cast<int16_t>(read_u16(curr_level)), static_cast<int16_t>(read_u16(curr_area_index)), entry_node));
+        return 1;
+    }
+
+    int l_warp_to_start_level(lua_State* L) {
+        constexpr lua_Integer castle_grounds = 16;
+        lua_pushboolean(L, warp_to(castle_grounds, 1, entry_node));
+        return 1;
+    }
+
+    int l_get_language(lua_State* L) {
+        lua_pushstring(L, "English");
         return 1;
     }
 
@@ -839,6 +1390,26 @@ namespace {
 
     int l_nothing(lua_State* /*L*/) {
         return 0;
+    }
+
+    // The colour a mod set for its drawing, kept for djui_hud_get_color.
+    std::array<lua_Integer, 4> hud_color{ 255, 255, 255, 255 };
+
+    int l_set_color(lua_State* L) {
+        for (size_t i = 0; i < hud_color.size(); i++) {
+            hud_color.at(i) = std::clamp<lua_Integer>(to_integer(L, static_cast<int>(i) + 1), 0, 255);
+        }
+        return 0;
+    }
+
+    int l_get_color(lua_State* L) {
+        static const char* const parts[] = { "r", "g", "b", "a" };
+        lua_newtable(L);
+        for (size_t i = 0; i < hud_color.size(); i++) {
+            lua_pushinteger(L, hud_color.at(i));
+            lua_setfield(L, -2, parts[i]);
+        }
+        return 1;
     }
 
     // The game's own text, which it draws with the HUD: capitals and digits, 16 pixels high, 12 a letter.
@@ -1076,6 +1647,7 @@ end
 function create_read_only_table(t)
     return setmetatable({}, { __index = t, __newindex = function() error('attempt to update a read-only table', 2) end })
 end
+gTextures = setmetatable({}, { __index = function(_, name) return { name = name, width = 16, height = 16 } end })
 gVec3fZero = { x = 0, y = 0, z = 0 }
 gVec3fOne = { x = 1, y = 1, z = 1 }
 gVec3sZero = { x = 0, y = 0, z = 0 }
@@ -1113,7 +1685,8 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
             { "djui_hud_print_text", l_print_text },
             { "djui_hud_set_resolution", l_nothing },
             { "djui_hud_set_font", l_nothing },
-            { "djui_hud_set_color", l_nothing },
+            { "djui_hud_set_color", l_set_color },
+            { "djui_hud_get_color", l_get_color },
             { "djui_hud_set_rotation", l_nothing },
             { "djui_hud_reset_color", l_nothing },
             { "mod_storage_save", l_storage_save },
@@ -1123,16 +1696,41 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
             { "mod_storage_load_number", l_storage_load_number },
             { "mod_storage_load_bool", l_storage_load_bool },
             { "mod_storage_exists", l_storage_exists },
+            { "mod_storage_remove", l_storage_remove },
+            { "mod_storage_clear", l_storage_clear },
+            { "hook_behavior", l_hook_behavior },
+            { "obj_get_first", l_obj_get_first },
+            { "obj_get_next", l_obj_get_next },
+            { "obj_get_first_with_behavior_id", l_obj_get_first_with_behavior_id },
+            { "obj_get_next_with_same_behavior_id", l_obj_get_next_with_same_behavior_id },
+            { "obj_has_behavior_id", l_obj_has_behavior_id },
+            { "obj_count_objects_with_behavior_id", l_obj_count_objects_with_behavior_id },
+            { "obj_get_nearest_object_with_behavior_id", l_obj_get_nearest_object_with_behavior_id },
+            { "get_id_from_behavior", l_get_id_from_behavior },
+            { "get_behavior_from_id", l_get_behavior_from_id },
+            { "obj_set_model_extended", l_obj_set_model_extended },
+            { "spawn_non_sync_object", l_spawn_object },
+            { "spawn_sync_object", l_spawn_object },
+            { "smlua_text_utils_get_language", l_get_language },
+            { "get_date_and_time", l_get_date_and_time },
+            { "hud_get_value", l_hud_get_value },
+            { "hud_set_value", l_hud_set_value },
+            { "warp_to_level", l_warp_to_level },
+            { "warp_to_warpnode", l_warp_to_warpnode },
+            { "warp_restart_level", l_warp_restart_level },
+            { "warp_to_start_level", l_warp_to_start_level },
             { nullptr, nullptr },
         };
         lua_pushglobaltable(L);
         luaL_setfuncs(L, functions, 0);
         // What a mod may call and nothing here acts on yet: registering is taken, and said once.
-        for (const char* name : { "hook_mario_action", "hook_behavior", "hook_chat_command", "hook_on_sync_table_change",
+        for (const char* name : { "hook_mario_action", "hook_chat_command", "hook_on_sync_table_change",
                                   "hook_mod_menu_text", "hook_mod_menu_button", "hook_mod_menu_checkbox",
                                   "hook_mod_menu_slider", "hook_mod_menu_inputbox", "network_send", "network_send_to",
                                   "network_init_object", "network_send_object", "djui_hud_render_rect",
-                                  "djui_hud_render_texture", "audio_sample_play", "audio_stream_play" }) {
+                                  "djui_hud_render_texture", "audio_sample_play", "audio_stream_play",
+                                  "rom_hack_cam_set_collisions", "camera_set_use_course_specific_settings",
+                                  "djui_hud_print_outlined_text", "djui_hud_set_adjusted_color" }) {
             lua_pushstring(L, name);
             lua_pushcclosure(L, l_not_yet, 1);
             lua_setfield(L, -2, name);
@@ -1311,6 +1909,14 @@ ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
         type_controller = type_index("Controller");
         type_lakitu = type_index("LakituState");
         type_hud = type_index("HudDisplay");
+        object_offsets = {
+            offset_of("Object", "behavior"),  offset_of("Object", "curBhvCommand"), offset_of("Object", "bhvStackIndex"),
+            offset_of("Object", "activeFlags"), offset_of("Object", "unused1"),     offset_of("Object", "oPosX"),
+            offset_of("Object", "oPosY"),     offset_of("Object", "oPosZ"),
+            offset_of("Object", "header") + offset_of("ObjectNode", "gfx") + offset_of("GraphNodeObject", "sharedChild"),
+        };
+        recomp::overlays::add_loaded_function(static_cast<int32_t>(init_shim), init_shim_native);
+        recomp::overlays::add_loaded_function(static_cast<int32_t>(loop_shim), loop_shim_native);
         register_functions(L);
         make_globals(L);
         if (luaL_dostring(L, prelude) != LUA_OK) {
@@ -1454,6 +2060,19 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
     case InteractionsEnd:
         push_local_mario();
         call_event(ON_INTERACTIONS, 1);
+        break;
+    case ObjectUpdateBegin: before_object_update(); break;
+    case ObjectUpdateEnd: after_object_update(); break;
+    case GroundStepBegin:
+    case AirStepBegin:
+    case WaterStepBegin:
+    case HangStepBegin:
+        // BEFORE_PHYS_STEP(m, step type, step argument): the types are sm64coopdx's STEP_TYPE_GROUND (1) to
+        // STEP_TYPE_HANG (4), and only the air step has an argument.
+        push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
+        lua_pushinteger(L, static_cast<lua_Integer>(hook - GroundStepBegin) + 1);
+        lua_pushinteger(L, hook == AirStepBegin ? static_cast<uint32_t>(ctx->r5) : 0);
+        call_event(BEFORE_PHYS_STEP, 3);
         break;
     case TriggerWarpBegin:
         // level_trigger_warp(m, warpOp): a death is one of two of its operations.
