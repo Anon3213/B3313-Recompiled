@@ -177,6 +177,11 @@ def sp_adjustment(instr: int) -> int:
     return signed_immediate(instr)
 
 
+def opens_frame(instr: int) -> bool:
+    """Whether `instr` takes a stack frame, `addiu $sp, $sp, -n`, as a function's first instructions do."""
+    return sp_adjustment(instr) < 0
+
+
 def segment_of(vram: int) -> Segment | None:
     """The segment whose code holds `vram`, if any."""
     return next((seg for seg in SEGMENTS if seg.contains(vram)), None)
@@ -588,6 +593,11 @@ def pointers_in_data(rom: bytes, kept: dict[int, int], known: Functions, sure: s
         # one, in a camera table); a jump table is a run of pointers into one function.
         inside = known.containing(word) if word % 4 == 0 and segment_of(word) else None
         if inside is None or inside in kept or word == inside:
+            continue
+        if opens_frame(segment_at(word).word(rom, word)):
+            # A table of functions names one that opens a stack frame, as no jump table's target does: tables
+            # Troll Engine keeps before a function read as code, and the walk ran through them into it.
+            sure.add(word)
             continue
         neighbors = (words[offset - 1], words[offset + 1])
         if any(known.containing(n) == inside for n in neighbors if n in CODE_ADDRESSES):
