@@ -21,9 +21,6 @@ steps 2 and 3 applied: edit a checkout, then run it. It also checks that step 2'
 ```
 N64ModernRuntime.patch  librecomp/src/pi.cpp: a ROM read past the ROM's end copies only what the ROM has (A2AE reads
                         64 KB at 0x3FF0000 from its 48 MB ROM at boot)
-                        librecomp/src/recomp.cpp: on Windows the console's 8 MB of RAM is one piece of memory seen
-                        twice, at kseg0 and from address 0 up, as an emulator shows it: B3313 reads and writes
-                        through null pointers, which stopped the program on an unmapped address
 N64Recomp.patch         src/analysis.cpp, src/recompilation.cpp: up to four bad jump-table entries followed by good
                         ones are a hole (Troll Engine keeps data in a switch's table), recorded as 0 and given no case
                         or label; used by the load-time recompiler too (src/main/live_recomp.cpp)

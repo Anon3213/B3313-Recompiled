@@ -107,6 +107,7 @@ if [[ $mode == mp || $mode == live ]]; then
 fi
 
 python -I tools/ra_returns.py "$syms" "$rom" "$config" lib/N64ModernRuntime/N64Recomp/src/symbol_lists.cpp || exit 1
+python -I tools/caller_returns.py "$syms" "$rom" "$config" || exit 1
 mkdir -p "$funcs"
 status=0
 if [[ $mode != live ]]; then

@@ -16,6 +16,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -335,7 +336,8 @@ namespace {
     // clang-format on
 
     // A2AE_LIVE_TRACE: every function's entry, kept in a ring with its thread, and printed when the game's frame count
-    // stops for three seconds, to find where a game that stopped is.
+    // stops for three seconds, to find where a game that stopped is, or when the program ends by itself, as on a
+    // function not found. Its value, a number over 150, is how many of each thread's calls are printed.
     struct Entry {
         std::atomic<uint32_t> thread;
         std::atomic<uint32_t> func;
@@ -362,19 +364,45 @@ namespace {
         for (size_t i = end > trace_size ? end - trace_size : 0; i < end; i++) {
             const Entry& e = trace[i % trace_size];
             std::vector<uint32_t>& calls = by_thread[e.thread.load()];
-            if (calls.empty() || calls.back() != e.func.load()) {
-                calls.push_back(e.func.load());
+            // One function over and over, or two in turn, is told once.
+            const uint32_t func = e.func.load();
+            const size_t n = calls.size();
+            const bool in_turn = n >= 3 && func == calls[n - 2] && calls[n - 1] == calls[n - 3];
+            if (!in_turn && (calls.empty() || calls.back() != func)) {
+                calls.push_back(func);
             }
         }
         printf("load-time recompiler: the game stopped at frame %d; the last functions entered:\n", frame);
         for (auto& [thread, calls] : by_thread) {
             printf("thread %u:", thread);
-            for (size_t i = calls.size() > 150 ? calls.size() - 150 : 0; i < calls.size(); i++) {
+            const size_t told = std::max(150, atoi(getenv("A2AE_LIVE_TRACE")));
+            for (size_t i = calls.size() > told ? calls.size() - told : 0; i < calls.size(); i++) {
                 printf(" %s", traced_names[calls[i]].c_str());
             }
             printf("\n");
         }
         fflush(stdout);
+    }
+
+    // The game's memory, for print_end.
+    const uint8_t* traced_rdram = nullptr;
+
+    // Prints the trace as the program ends, with the object the game was updating and Mario's.
+    void print_end() {
+        static std::atomic<bool> printed{ false };
+        if (traced_rdram == nullptr || printed.exchange(true)) {
+            return;
+        }
+        const uint8_t* rdram = traced_rdram;
+        const int32_t object = MEM_W(0, game_address(0x80361160)); // gCurrentObject
+        printf("load-time recompiler: the program is ending; gMarioObject %08X, gCurrentObject %08X",
+               static_cast<uint32_t>(MEM_W(0, game_address(0x80361158))), static_cast<uint32_t>(object));
+        if (object < 0 && object >= static_cast<int32_t>(0x80000000) && object < static_cast<int32_t>(0x80800000)) {
+            printf(" (behavior %08X, script at %08X)", static_cast<uint32_t>(MEM_W(0x20C, object)),
+                   static_cast<uint32_t>(MEM_W(0x1CC, object)));
+        }
+        putchar(10);
+        print_trace(MEM_W(0, global_timer));
     }
 
     void watch_frames(const uint8_t* rdram) {
@@ -878,6 +906,11 @@ namespace a2ae_live {
                 hooks.entry.emplace(index, Traced + index);
             }
             std::thread{ watch_frames, rdram }.detach();
+            // A game that ends on a function not found (the runtime's assert, which aborts, or its exit) says
+            // how it came there. printf in a signal's handler is no rule kept, and good enough for a test.
+            traced_rdram = rdram;
+            signal(SIGABRT, [](int) { print_end(); });
+            atexit(print_end);
         }
         const std::vector<bool> by_lookup = called_by_lookup(context, statics);
 

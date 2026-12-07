@@ -121,6 +121,19 @@ func = "calculate_skybox_scaled_x"
 before_vram = 0x802CF694
 text = "{ extern int printf(const char*, ...); extern int fflush(void*); extern double a2ae_wall_seconds(void); static int32_t last = -1; int32_t x = (int32_t)ctx->r2; if (last >= 0 && (x - last > 0x280 || last - x > 0x280)) { printf(\"sky wraps at %.4f: x %d -> %d\\n\", a2ae_wall_seconds(), last, x); fflush(NULL); } last = x; }"
 
+# BEGIN returns for the caller (tools/caller_returns.py)
+[[patches.instruction]]
+func = "func_80560C28"
+vram = 0x80560C80
+value = 0x0815834B # j func_80560D2C, for jal
+
+[[patches.instruction]]
+func = "func_80560D2C"
+vram = 0x80560D58
+value = 0x08158322 # j 0x80560C88, for jr $ra
+
+# END returns for the caller
+
 # BEGIN returns through a copy of $ra (tools/ra_returns.py)
 [[patches.instruction]]
 func = "func_802DB18C"

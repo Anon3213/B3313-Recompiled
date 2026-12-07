@@ -528,6 +528,11 @@ def main() -> None:
         starts.update(dict.fromkeys(found, MAYBE))
         starts.update(dict.fromkeys(sure, CALLED))
         functions = walk(rom, kept, starts)
+    # Where a function that returns for its caller comes back to is a function too (tools/caller_returns.py).
+    while back := returns_for_callers(rom, functions) - {start for start, kind in starts.items() if kind != MAYBE}:
+        print(f"{len(back)} more starts where a call comes back")
+        starts.update(dict.fromkeys(back, CALLED))
+        functions = walk(rom, kept, starts)
     write_syms(functions, names, rom, args.out)
 
 
@@ -547,6 +552,36 @@ class Functions:
     def free(self, vram: int) -> bool:
         """Whether `vram` is a word of code that no function found holds."""
         return vram % 4 == 0 and segment_of(vram) is not None and self.containing(vram) is None
+
+
+def returns_for_callers(rom: bytes, functions: dict[int, int]) -> set[int]:
+    """Where each call comes back to whose callee may leave by a branch into the caller instead.
+
+    A hand-written function that took no stack frame may do so, and the caller's end then returns for both.
+    tools/caller_returns.py makes such a call a jump, and the callee's returns jumps back to these addresses.
+    """
+    known = Functions(functions)
+    calls: dict[int, set[int]] = {}
+    for start, end in functions.items():
+        seg = segment_at(start)
+        for pc in range(start, end, 4):
+            instr = seg.word(rom, pc)
+            if opcode(instr) == OP_JAL:
+                calls.setdefault(jump_target(pc, instr), set()).add(pc)
+
+    found: set[int] = set()
+    for start, end in functions.items():
+        seg = segment_at(start)
+        for pc in range(start, end, 4):
+            instr = seg.word(rom, pc)
+            target = jump_target(pc, instr) if opcode(instr) == OP_J else branch_target(pc, instr)
+            if target is None or start <= target < end:
+                continue
+            for site in calls.get(start, ()):
+                caller = known.containing(site)
+                if caller is not None and caller < target < functions[caller]:
+                    found.add(site + 8)
+    return found
 
 
 def pointed_at(rom: bytes, kept: dict[int, int], functions: dict[int, int], sure: set[int]) -> set[int]:
