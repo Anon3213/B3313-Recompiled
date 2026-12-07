@@ -148,12 +148,22 @@ from the old program's folder into the new one.
     30 frames a second.
   - With Extended Multiplayer, in A2AE, it joined a server with three simulated players and showed the chat, the minimap
     with their dots and its own player's outfit, and a bot's warp took it into a level.
+  - Release 0.2.0's zip, unpacked on its own, joined a server in each of the three versions beside three simulated
+    players, where a bot warped it into a level, took it to another player and had it follow them.
+  - In the same zip a bot's warp took the game through every area of every level it could reach, a few seconds in
+    each: 313 areas in A2AE, 349 in 1.0.2 hotfix 3 and 350 in 1.0.2 with the Unabandoned tweaks, and it closed in
+    none. Left out were the areas Extended Multiplayer refuses to warp into because they stop B3313 itself (area 7 of
+    level 8 in every version, and three more in the 1.0.2 versions), and three areas of A2AE the warp did not reach
+    (8-4, 16-6 and level 34's first).
   - A person played a version of the program with the game's code converted ahead of time: sound, doors, a painting
     and a warp, and a star collected and saved that was still counted after a restart.
   - The 0.1.0 release zip (A2AE alone), unpacked on its own, played the same scripted route.
-- **Not tested yet:** a session in the 1.0.2 versions, a session together with emulator players (whether objects and the
-  world stay in sync between the two), typing in the chat from this program's window, other PCs and graphics cards, and
-  long play sessions.
+- **B3313's own traps stop it, as they stop an emulator:** the 1-up that crashes the game on purpose (the chasing
+  Luigi of Inside the Walls is one), and anything else that makes the game use a pointer to nothing. An emulator
+  freezes there; this program closes.
+- **Not tested yet:** a person playing the 1.0.2 versions, a session together with emulator players (whether objects
+  and the world stay in sync between the two), typing in the chat from this program's window, other PCs and graphics
+  cards, and long play sessions.
 
 ## How it works, in more detail
 

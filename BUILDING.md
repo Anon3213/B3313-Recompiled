@@ -83,7 +83,7 @@ To make a version's files, run `tools/recomp_a2ae.sh live <version>` with:
   `BUILDING.md` says how);
 - vanilla Super Mario 64 (USA) at `roms/sm64.us.z64`;
 - [uv](https://docs.astral.sh/uv/), which runs `tools/find_funcs.py`;
-- Python 3.11 or newer on `PATH` as `python`, which runs `tools/ra_returns.py`.
+- Python 3.11 or newer on `PATH` as `python`, which runs `tools/ra_returns.py` and `tools/caller_returns.py`.
 
 The script copies the multiplayer ROM into `roms/` (which git ignores) and finds its functions, starting from the ones
 the Super Mario 64 decompilation names (`tools/find_funcs.py`, with `syms/sm64.us.syms.toml`) and from what
@@ -91,6 +91,11 @@ the Super Mario 64 decompilation names (`tools/find_funcs.py`, with `syms/sm64.u
 Troll Engine functions the configuration hooks, which lie at different addresses in each version. Then it writes both
 files, with the ROM's hashes in a `[rom]` table. The build reads the ROMs the program plays from those tables, so a
 program and its files always belong together.
+
+Two more scripts then write instruction patches into the configuration, between marker lines, for hand-written code a
+recompiler would get wrong: `tools/ra_returns.py` for functions that return through a copy of `$ra`, and
+`tools/caller_returns.py` for a function that leaves by a branch into the function that called it. Their first lines
+say why. The whole run takes a few minutes for each version.
 
 Every version's `<version>-mp.toml` is written from `a2ae.toml`: edit that, never a `-mp` one. The three versions keep
 their code segments at the same places, and the game functions the configuration hooks are the same in each, so one
