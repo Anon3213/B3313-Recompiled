@@ -803,7 +803,8 @@ namespace {
     // alone have a behavior script of their own in the spare stretch, which calls back here.
     struct LuaBehavior {
         int id;
-        uint32_t original; // the game's script, in RAM; 0 for a new behavior
+        uint32_t original; // the game's script, by its segmented address, as the segments are not yet loaded when a
+                           // mod is; 0 for a new behavior
         uint32_t script;   // its own script; 0 for one watched beside the game's
         int init;          // registry references, or LUA_NOREF
         int loop;
@@ -1051,7 +1052,7 @@ namespace {
                 lua_pushinteger(L, behavior.id);
                 return 1;
             }
-            behavior.original = to_virtual(script);
+            behavior.original = script;
         }
         const auto reference = [L](int index) {
             if (!lua_isfunction(L, index)) {
@@ -1118,7 +1119,7 @@ namespace {
         const uint32_t object = read_u32(current_object);
         const uint32_t script = read_u32(object + object_offsets.behavior);
         for (const LuaBehavior& behavior : lua_behaviors) {
-            if (behavior.original == script && behavior.script != 0) {
+            if (behavior.original != 0 && behavior.script != 0 && to_virtual(behavior.original) == script) {
                 write_u32(object + object_offsets.behavior, behavior.script);
                 write_u32(object + object_offsets.command, behavior.script);
                 write_u32(object + object_offsets.stack_index, 0);
@@ -1134,7 +1135,7 @@ namespace {
         // By index: a callback may hook another behavior.
         for (size_t i = 0; i < lua_behaviors.size(); i++) {
             const LuaBehavior behavior = lua_behaviors[i];
-            if (behavior.original == script && behavior.script == 0) {
+            if (behavior.original != 0 && behavior.script == 0 && to_virtual(behavior.original) == script) {
                 if (read_u32(object + object_offsets.unused1) != lua_marker) {
                     write_u32(object + object_offsets.unused1, lua_marker);
                     call_behavior(behavior.init, object);
