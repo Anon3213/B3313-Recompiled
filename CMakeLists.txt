@@ -284,7 +284,10 @@ if (A2AE_LIVE)
     add_library(lua STATIC ${LUA_SOURCES})
     target_compile_definitions(lua PUBLIC LUA_COMPAT_5_2)
     target_include_directories(lua PUBLIC ${CMAKE_SOURCE_DIR}/third_party/lua/src)
-    target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua/lua_mods.cpp)
+    target_sources(SuperMario64Recompiled PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_mods.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_draw.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp)
     target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua)
     target_link_libraries(SuperMario64Recompiled PRIVATE lua)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)

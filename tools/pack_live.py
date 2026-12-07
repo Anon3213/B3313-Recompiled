@@ -190,6 +190,13 @@ COMPONENTS = [
     ),
     Component("RT64", "MIT", [L + "rt64/LICENSE"]),
     Component("N64Recomp", "MIT", [L + "N64ModernRuntime/N64Recomp/LICENSE"]),
+    Component("Lua", "MIT", [], text="Copyright (C) 1994-2020 Lua.org, PUC-Rio.\n\n" + MIT_TEXT),
+    Component(
+        "B3313 Extended Multiplayer's font",
+        "0BSD",
+        [],
+        "what Lua mods' text is drawn in; that project's own, and 0BSD asks for no notice",
+    ),
     Component("plume", "MIT", [RT + "plume/LICENSE"]),
     Component("re-spirv", "MIT", [RT + "re-spirv/LICENSE"]),
     Component("SPIRV-Headers", "MIT-style (Khronos)", [RT + "re-spirv/external/SPIRV-Headers/LICENSE"]),

@@ -2,9 +2,12 @@
 // its structs read and written in the console's memory, and the game's functions called from Lua.
 
 #include "lua_api.h"
+#include "lua_draw.h"
+#include "lua_overlay.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +18,8 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -46,6 +51,8 @@ namespace {
     using a2ae_lua::Kind;
     using a2ae_lua::TypeInfo;
     namespace data = a2ae_lua::data;
+    namespace draw = a2ae_lua::draw;
+    namespace overlay = a2ae_lua::overlay;
 
     // sm64coopdx's events, by its names. A mod may register for any of them; the ones this program calls are those
     // run_game_hook and run_frame name (docs/LUA.md lists them).
@@ -88,7 +95,7 @@ namespace {
         SetActionEnd,
         LevelInitEnd,
         AfterWarpEnd,
-        HudRenderEnd,
+        HudRenderBegin,
         InteractionsEnd,
         TriggerWarpBegin,
         ObjectUpdateBegin,
@@ -98,6 +105,24 @@ namespace {
         WaterStepBegin,
         HangStepBegin,
         PlaySoundBegin,
+        FrameListEndBegin,
+        ControllersEnd,
+        GravityBegin,
+        LavaBoostBegin, // the four hazards, in the order of hazard_types
+        QuicksandBegin,
+        HorizontalWindBegin,
+        VerticalWindBegin,
+        WaterPlungeBegin,
+        ObjectUnloadBegin,
+        ObjectLoadEnd,
+        CameraModeBegin,
+        CameraAngleBegin,
+        ScreenTransitionBegin,
+        InitiateWarpBegin,
+        DialogBegin, // three ways the game opens a dialog
+        DialogInvertedBegin,
+        DialogResponseBegin,
+        ActSelectEnd,
         ActionGroupFirst, // seven: one for each of the game's groups of actions
         InteractFirst = ActionGroupFirst + 7, // and one entry and one return for each of interact_functions after it
     };
@@ -118,12 +143,21 @@ namespace {
         std::vector<a2ae_lua::GameHook> hooks{
             { "thread5_game_loop", false },          { "bhv_mario_update", false }, { "bhv_mario_update", true },
             { "set_mario_action", false },           { "set_mario_action", true },  { "init_level", true },
-            { "init_mario_after_warp", true },       { "render_hud", true },        { "mario_process_interactions", true },
+            { "init_mario_after_warp", true },       { "render_hud", false },        { "mario_process_interactions", true },
             { "level_trigger_warp", false },
             { "cur_obj_update", false },             { "cur_obj_update", true },
             { "perform_ground_step", false },        { "perform_air_step", false },
             { "perform_water_step", false },         { "perform_hanging_step", false },
             { "play_sound", false },
+            { "end_master_display_list", false }, { "read_controller_inputs", true },
+            { "apply_gravity", false },           { "check_lava_boost", false },
+            { "mario_update_quicksand", false },  { "check_horizontal_wind", false },
+            { "apply_vertical_wind", false },     { "set_water_plunge_action", false },
+            { "unload_object", false },           { "create_object", true },
+            { "set_camera_mode", false },         { "set_cam_angle", false },
+            { "play_transition", false },         { "initiate_warp", false },
+            { "create_dialog_box", false },       { "create_dialog_inverted_box", false },
+            { "create_dialog_box_with_response", false }, { "lvl_set_current_level", true },
             { "mario_execute_stationary_action", false }, { "mario_execute_moving_action", false },
             { "mario_execute_airborne_action", false },   { "mario_execute_submerged_action", false },
             { "mario_execute_cutscene_action", false },   { "mario_execute_automatic_action", false },
@@ -149,6 +183,10 @@ namespace {
     constexpr uint32_t warp_dest = 0x8033B248;       // sWarpDest: type, levelNum, areaIdx, nodeId (u8 each), arg (u32)
     constexpr uint32_t mario_object = 0x80361158;    // gMarioObject
     constexpr uint32_t current_object = 0x80361160;  // gCurrentObject
+    constexpr uint32_t display_list_head = 0x8033B06C; // gDisplayListHead
+    constexpr uint32_t gfx_pool_end = 0x8033B070;    // gGfxPoolEnd
+    constexpr uint32_t fov_state = 0x8033C5A0;       // sFOVState: the camera's field of view is the float at 4
+    constexpr uint32_t dialog_id = 0x80331484;       // gDialogID, s16
     constexpr int16_t play_mode_paused = 2;
     constexpr uint32_t warp_op_death = 0x12;
     constexpr uint32_t warp_op_warp_floor = 0x13;
@@ -1272,6 +1310,94 @@ namespace {
         return 1;
     }
 
+    // --- The other players of an Extended Multiplayer session ---
+
+    // Extended Multiplayer's game code keeps a copy of each other player's state, as its bridge last wrote it whole,
+    // beside the object it draws them with (struct PuppetRuntime at MP_PRIVATE_ADDR, in that project's
+    // Multiplayer/mailbox.h and puppet.c). A mod is shown them as sm64coopdx shows its other players: gMarioStates[1]
+    // to [15] and gNetworkPlayers of the same numbers. They are to read: nothing a mod writes to them reaches the
+    // other player's game. The places are those of the mailbox's version below; with another, or with no bridge
+    // there, a mod sees nobody.
+    constexpr uint32_t mailbox = 0x807C0200;       // MP_MAILBOX_ADDR: its mark, its version, the bridge's lease
+    constexpr uint32_t mailbox_mark = 0x42334D50;  // "B3MP"
+    constexpr uint32_t mailbox_version = 25;
+    constexpr uint32_t mailbox_people = mailbox + 0x5170; // struct MpPeople
+    constexpr uint32_t people_local_name = 0x14;
+    constexpr uint32_t people_names = 0x28;
+    constexpr uint32_t name_bytes = 20;
+    constexpr uint32_t puppets = 0x807D0100; // MP_PRIVATE_ADDR: for each, its object's address and its slot
+    constexpr uint32_t puppet_size = 0x84;
+    constexpr int puppet_count = 15;
+    // struct MpPlayerSlot
+    constexpr uint32_t slot_active = 0x00;
+    constexpr uint32_t slot_area = 0x01;
+    constexpr uint32_t slot_level = 0x02;
+    constexpr uint32_t slot_pos = 0x04;
+    constexpr uint32_t slot_angle = 0x10;
+    constexpr uint32_t slot_health = 0x22; // 0 for not told, else one more than the power meter's wedges
+
+    bool in_session() {
+        return read_u32(mailbox) == mailbox_mark && read_u32(mailbox + 4) == mailbox_version && read_u32(mailbox + 8) != 0;
+    }
+
+    // The slot of sm64coopdx's player of that number (1 to 15), or 0 if nobody is in it.
+    uint32_t player_slot(lua_Integer index) {
+        if (index < 1 || index > puppet_count || !in_session()) {
+            return 0;
+        }
+        const uint32_t slot = puppets + static_cast<uint32_t>(index - 1) * puppet_size + 4;
+        return read_u8(slot + slot_active) != 0 ? slot : 0;
+    }
+
+    // Whether that player is in this game's level and area, where the game draws them.
+    bool player_is_here(lua_Integer index) {
+        if (index == 0) {
+            return true;
+        }
+        const uint32_t slot = player_slot(index);
+        return slot != 0 && read_u16(slot + slot_level) == read_u16(curr_level) &&
+               read_u8(slot + slot_area) == static_cast<uint8_t>(read_u16(curr_area_index));
+    }
+
+    std::string player_name(lua_Integer index) {
+        if (index == 0) {
+            const std::string name = in_session() ? read_string(mailbox_people + people_local_name) : "";
+            return name.empty() ? "Mario" : name;
+        }
+        return player_slot(index) != 0
+                   ? read_string(mailbox_people + people_names + static_cast<uint32_t>(index - 1) * name_bytes)
+                   : "";
+    }
+
+    // Once a frame: the other players who are here are written into the Marios kept for them, with the objects the
+    // game draws them with; one who is not here is a Mario with no object.
+    void mirror_players() {
+        static const uint32_t pos = offset_of("MarioState", "pos");
+        static const uint32_t face_angle = offset_of("MarioState", "faceAngle");
+        static const uint32_t health = offset_of("MarioState", "health");
+        static const uint32_t mario_obj = offset_of("MarioState", "marioObj");
+        constexpr uint16_t full_health = 0x880;
+        const uint32_t size = data::types[type_mario].size;
+        for (int index = 1; index <= puppet_count; index++) {
+            const uint32_t mario = spare_begin + static_cast<uint32_t>(index) * size;
+            const uint32_t slot = player_slot(index);
+            const uint32_t object = slot != 0 && player_is_here(index) ? read_u32(slot - 4) : 0;
+            if (object == 0 || read_u16(object + object_offsets.active) == 0) {
+                write_u32(mario + mario_obj, 0);
+                continue;
+            }
+            for (uint32_t axis = 0; axis < 3; axis++) {
+                write_u32(mario + pos + 4 * axis, read_u32(slot + slot_pos + 4 * axis));
+                write_u16(mario + face_angle + 2 * axis, read_u16(slot + slot_angle + 2 * axis));
+            }
+            // One more than the wedges of their power meter, or nothing told (0, or what no bridge writes).
+            constexpr uint8_t most_told = 9;
+            const uint8_t told = read_u8(slot + slot_health);
+            write_u16(mario + health, told == 0 || told > most_told ? full_health : static_cast<uint16_t>((told - 1) << 8));
+            write_u32(mario + mario_obj, object);
+        }
+    }
+
     // --- Stopping the game's function, and Mario's actions in Lua ---
 
     // Set by a hook at a function's entry to have the function skipped: the generated code returns when it is set as
@@ -1286,6 +1412,8 @@ namespace {
 
     // hook_mario_action's functions, by the action: called in place of the game's own code for the action's group.
     std::map<uint32_t, int> action_hooks;
+    // And their gravity functions, called in place of the game's apply_gravity while Mario is in the action.
+    std::map<uint32_t, int> gravity_hooks;
     uint32_t allocated_actions = 0;
     // How often the game has run one of its groups' functions for Mario this frame. It does so again whenever an
     // action gives way to another, a few times at most; a mod that refuses the change the action asks for every
@@ -1302,8 +1430,7 @@ namespace {
         return 1;
     }
 
-    // hook_mario_action(action, function or { every_frame = function, gravity = function }): the gravity function is
-    // not called yet.
+    // hook_mario_action(action, function or { every_frame = function, gravity = function }).
     int l_hook_mario_action(lua_State* L) {
         const auto action = static_cast<uint32_t>(luaL_checkinteger(L, 1));
         if (lua_istable(L, 2)) {
@@ -1311,11 +1438,15 @@ namespace {
                 lua_pop(L, 1);
                 lua_rawgeti(L, 2, 0); // ACTION_HOOK_EVERY_FRAME
             }
-            lua_getfield(L, 2, "gravity");
-            if (!lua_isnil(L, -1)) {
-                complain("hook_mario_action's gravity function is not called here yet");
+            if (lua_getfield(L, 2, "gravity") != LUA_TFUNCTION) {
+                lua_pop(L, 1);
+                lua_rawgeti(L, 2, 1); // ACTION_HOOK_GRAVITY
             }
-            lua_pop(L, 1);
+            if (lua_isfunction(L, -1)) {
+                gravity_hooks[action] = luaL_ref(L, LUA_REGISTRYINDEX);
+            } else {
+                lua_pop(L, 1);
+            }
         } else {
             lua_pushvalue(L, 2);
         }
@@ -1360,6 +1491,7 @@ namespace {
 
     int l_chat_message(lua_State* L) {
         say(std::string{ "chat: " } + luaL_checkstring(L, 1));
+        overlay::message(lua_tostring(L, 1));
         return 0;
     }
 
@@ -1394,8 +1526,12 @@ namespace {
         return 1;
     }
 
-    int l_one(lua_State* L) {
-        lua_pushinteger(L, 1);
+    int l_connected_count(lua_State* L) {
+        lua_Integer count = 1;
+        for (int index = 1; index <= puppet_count; index++) {
+            count += player_slot(index) != 0 ? 1 : 0;
+        }
+        lua_pushinteger(L, count);
         return 1;
     }
 
@@ -1432,7 +1568,11 @@ namespace {
 
     int l_is_player_active(lua_State* L) {
         const CObject* m = to_cobject(L, 1);
-        lua_pushinteger(L, m != nullptr && m->address == mario_states ? 1 : 0);
+        bool active = m != nullptr && m->address == mario_states;
+        if (m != nullptr && m->address >= spare_begin && m->address < spare_end) {
+            active = player_is_here((m->address - spare_begin) / data::types[type_mario].size);
+        }
+        lua_pushinteger(L, active ? 1 : 0);
         return 1;
     }
 
@@ -1441,66 +1581,370 @@ namespace {
         return 1;
     }
 
-    // The screen as the game draws it: sm64coopdx's RESOLUTION_N64.
-    int l_screen_width(lua_State* L) {
-        lua_pushnumber(L, 320);
-        return 1;
-    }
-
-    int l_screen_height(lua_State* L) {
-        lua_pushnumber(L, 240);
-        return 1;
-    }
-
     int l_nothing(lua_State* /*L*/) {
         return 0;
     }
 
-    // The colour a mod set for its drawing, kept for djui_hud_get_color.
-    std::array<lua_Integer, 4> hud_color{ 255, 255, 255, 255 };
+    // --- Drawing (lua_draw.h) ---
 
-    int l_set_color(lua_State* L) {
-        for (size_t i = 0; i < hud_color.size(); i++) {
-            hud_color.at(i) = std::clamp<lua_Integer>(to_integer(L, static_cast<int>(i) + 1), 0, 255);
+    // sm64coopdx's two screens to draw on. RESOLUTION_N64 is the game's own, 320 by 240. RESOLUTION_DJUI is the PC
+    // port's window in its own pixels, so that text of one size is as large on the monitor whatever the window's
+    // size: here the game's picture as it fills this program's window from top to bottom, four of those pixels wide
+    // for every three high.
+    constexpr lua_Integer resolution_n64 = 1;
+    constexpr draw::Color hud_white{ 255, 255, 255, 255 };
+    lua_Integer hud_resolution = 0;
+    lua_Integer hud_font = 0;
+    draw::Color hud_color = hud_white;
+    bool hud_hidden = false; // hud_hide: the game's own HUD is not drawn
+
+    // How much of the game's screen one unit of the mod's is.
+    float hud_unit() {
+        if (hud_resolution == resolution_n64) {
+            return 1.0F;
         }
+        return draw::screen_height / static_cast<float>(std::max(overlay::window_height(), static_cast<int>(draw::screen_height)));
+    }
+
+    // How large one pixel of this program's font is drawn at a scale of 1, by sm64coopdx's font: its normal fonts
+    // are lines 32 high, its menu font 64, its HUD and tiny fonts 16. All are drawn in the one font there is.
+    float font_pixel() {
+        static constexpr float sizes[] = { 2.75F, 5.5F, 1.6F, 2.75F, 1.6F, 1.6F, 2.75F, 1.4F };
+        return sizes[hud_font >= 0 && hud_font < static_cast<lua_Integer>(std::size(sizes)) ? hud_font : 0];
+    }
+
+    float number_at(lua_State* L, int index) {
+        return static_cast<float>(lua_tonumber(L, index));
+    }
+
+    int l_screen_width(lua_State* L) {
+        lua_pushnumber(L, draw::screen_width / hud_unit());
+        return 1;
+    }
+
+    int l_screen_height(lua_State* L) {
+        lua_pushnumber(L, draw::screen_height / hud_unit());
+        return 1;
+    }
+
+    int l_set_resolution(lua_State* L) {
+        hud_resolution = to_integer(L, 1);
+        return 0;
+    }
+
+    int l_get_resolution(lua_State* L) {
+        lua_pushinteger(L, hud_resolution);
+        return 1;
+    }
+
+    int l_set_font(lua_State* L) {
+        hud_font = to_integer(L, 1);
+        return 0;
+    }
+
+    int l_get_font(lua_State* L) {
+        lua_pushinteger(L, hud_font);
+        return 1;
+    }
+
+    // djui_hud_set_color(r, g, b, a)
+    int l_set_color(lua_State* L) {
+        const auto part = [L](int index) {
+            return static_cast<uint8_t>(std::clamp<int64_t>(lua_isnoneornil(L, index) ? 255 : to_integer(L, index), 0, 255));
+        };
+        hud_color = { part(1), part(2), part(3), part(4) };
+        return 0;
+    }
+
+    int l_reset_color(lua_State* /*L*/) {
+        hud_color = hud_white;
         return 0;
     }
 
     int l_get_color(lua_State* L) {
-        static const char* const parts[] = { "r", "g", "b", "a" };
         lua_newtable(L);
-        for (size_t i = 0; i < hud_color.size(); i++) {
-            lua_pushinteger(L, hud_color.at(i));
-            lua_setfield(L, -2, parts[i]);
+        for (const auto& [name, value] : std::initializer_list<std::pair<const char*, uint8_t>>{
+                 { "r", hud_color.r }, { "g", hud_color.g }, { "b", hud_color.b }, { "a", hud_color.a } }) {
+            lua_pushinteger(L, value);
+            lua_setfield(L, -2, name);
         }
         return 1;
     }
 
-    // The game's own text, which it draws with the HUD: capitals and digits, 16 pixels high, 12 a letter.
-    constexpr int hud_letter_width = 12;
-    constexpr int hud_letter_height = 16;
+    // The text a mod gave as its first argument, as the font chosen shows it: sm64coopdx's HUD fonts have a times
+    // sign where other fonts have @.
+    std::string hud_text(lua_State* L) {
+        constexpr lua_Integer font_hud = 2;
+        constexpr lua_Integer font_custom_hud = 4;
+        constexpr lua_Integer font_recolor_hud = 5;
+        std::string text = luaL_checkstring(L, 1);
+        if (hud_font == font_hud || hud_font == font_custom_hud || hud_font == font_recolor_hud) {
+            std::replace(text.begin(), text.end(), '@', 'x');
+        }
+        return text;
+    }
 
+    // djui_hud_measure_text(text): its width at a scale of 1.
     int l_measure_text(lua_State* L) {
-        size_t length = 0;
-        luaL_checklstring(L, 1, &length);
-        lua_pushnumber(L, static_cast<lua_Number>(length) * hud_letter_width);
+        lua_pushnumber(L, draw::text_width(hud_text(L), font_pixel()));
         return 1;
     }
 
-    // djui_hud_print_text(text, x, y, scale): by the game's print_text, whose place is the text's lower left corner
-    // with y counted up from the bottom, where sm64coopdx's is its upper left with y counted down.
+    // djui_hud_print_text(text, x, y, scale) with its place at the second argument; the interpolated form gives the
+    // place it had the frame before first, and is drawn where it is now.
+    void print_text_from(lua_State* L, int place) {
+        const float unit = hud_unit();
+        draw::text(hud_text(L), number_at(L, place) * unit, number_at(L, place + 1) * unit,
+                   font_pixel() * number_at(L, place + 2) * unit, hud_color);
+    }
+
     int l_print_text(lua_State* L) {
-        static const int32_t print_text = a2ae_live::function_address("print_text");
-        if (print_text == 0 || game_ctx == nullptr) {
+        print_text_from(L, 2);
+        return 0;
+    }
+
+    int l_print_text_interpolated(lua_State* L) {
+        print_text_from(L, 5);
+        return 0;
+    }
+
+    // djui_hud_print_outlined_text(text, x, y, scale, r, g, b, outlineDarkness): the text in that colour over itself
+    // in a darker one, a pixel of the font to each side.
+    int l_print_outlined_text(lua_State* L) {
+        const std::string text = hud_text(L);
+        const float unit = hud_unit();
+        const float x = number_at(L, 2) * unit;
+        const float y = number_at(L, 3) * unit;
+        const float pixel = font_pixel() * number_at(L, 4) * unit;
+        const float darkness = lua_isnoneornil(L, 8) ? 0.25F : number_at(L, 8);
+        const auto shade = [&](float by) {
+            const auto part = [&](int index) { return static_cast<uint8_t>(std::clamp(number_at(L, index) * by, 0.0F, 255.0F)); };
+            return draw::Color{ part(5), part(6), part(7), hud_color.a };
+        };
+        for (const auto& [dx, dy] : std::initializer_list<std::pair<float, float>>{ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) {
+            draw::text(text, x + dx * pixel, y + dy * pixel, pixel, shade(darkness));
+        }
+        draw::text(text, x, y, pixel, shade(1));
+        return 0;
+    }
+
+    // djui_hud_render_rect(x, y, width, height), and its interpolated form as the text's.
+    void render_rect_from(lua_State* L, int place) {
+        const float unit = hud_unit();
+        draw::rect(number_at(L, place) * unit, number_at(L, place + 1) * unit, number_at(L, place + 2) * unit,
+                   number_at(L, place + 3) * unit, hud_color);
+    }
+
+    int l_render_rect(lua_State* L) {
+        render_rect_from(L, 1);
+        return 0;
+    }
+
+    int l_render_rect_interpolated(lua_State* L) {
+        render_rect_from(L, 5);
+        return 0;
+    }
+
+    // djui_hud_render_texture(texture, x, y, scaleW, scaleH), and its interpolated form with the place it has now at
+    // the sixth argument. The textures there are here are the game's own HUD pictures, which gTextures names (the
+    // prelude gives each the table of pictures it is in and its place there); a mod's own are DynOS's, and not drawn.
+    void render_texture_from(lua_State* L, int place) {
+        constexpr uint32_t tables[] = { 0x02007700, 0x02007C7C }; // main_hud_lut, main_hud_camera_lut
+        if (!lua_istable(L, 1) || lua_getfield(L, 1, "_table") != LUA_TNUMBER) {
+            complain("djui_hud_render_texture draws the game's own HUD pictures (gTextures) only");
+            return;
+        }
+        const auto field = [L](const char* name) {
+            lua_getfield(L, 1, name);
+            const lua_Integer value = lua_tointeger(L, -1);
+            lua_pop(L, 1);
+            return value;
+        };
+        const lua_Integer table = field("_table");
+        const uint32_t pictures = table >= 0 && table < static_cast<lua_Integer>(std::size(tables)) ? to_virtual(tables[table]) : 0;
+        const uint32_t image = pictures != 0 ? read_u32(pictures + 4 * static_cast<uint32_t>(field("_index"))) : 0;
+        if (image == 0) {
+            return; // the game has not loaded its HUD's segment yet
+        }
+        const float unit = hud_unit();
+        const auto side = static_cast<float>(field("width"));
+        draw::texture(image, static_cast<int>(side), number_at(L, place) * unit, number_at(L, place + 1) * unit,
+                      side * number_at(L, place + 2) * unit, side * number_at(L, place + 3) * unit, hud_color);
+    }
+
+    int l_render_texture(lua_State* L) {
+        render_texture_from(L, 2);
+        return 0;
+    }
+
+    int l_render_texture_interpolated(lua_State* L) {
+        render_texture_from(L, 6);
+        return 0;
+    }
+
+    // djui_hud_world_pos_to_screen_pos(pos, out): where a place in the level is on the screen drawn on, by the
+    // camera's place, where it looks and its field of view as the game has them. False for a place behind the camera.
+    int l_world_to_screen(lua_State* L) {
+        static const uint32_t camera_pos = lakitu_state + offset_of("LakituState", "pos");
+        static const uint32_t camera_focus = lakitu_state + offset_of("LakituState", "focus");
+        static const char* const axes[] = { "x", "y", "z" };
+        constexpr double default_fov = 45;
+        constexpr double aspect = 4.0 / 3.0;
+        std::array<double, 3> forward{};
+        std::array<double, 3> offset{};
+        for (uint32_t axis = 0; axis < 3; axis++) {
+            const double eye = read_f32(camera_pos + 4 * axis);
+            forward.at(axis) = read_f32(camera_focus + 4 * axis) - eye;
+            lua_getfield(L, 1, axes[axis]);
+            offset.at(axis) = lua_tonumber(L, -1) - eye;
+            lua_pop(L, 1);
+        }
+        const double length = std::hypot(forward[0], forward[1], forward[2]);
+        const double flat = std::hypot(forward[0], forward[2]);
+        if (length == 0 || flat == 0) {
+            lua_pushboolean(L, 0); // the camera is nowhere yet, or looks straight up or down
+            return 1;
+        }
+        for (double& part : forward) {
+            part /= length;
+        }
+        // To the camera's right, and up from where it looks: the game's x grows to the left of one facing its z.
+        const std::array<double, 3> right{ -forward[2] * length / flat, 0, forward[0] * length / flat };
+        const std::array<double, 3> up{ right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2],
+                                        right[0] * forward[1] - right[1] * forward[0] };
+        const auto along = [&](const std::array<double, 3>& way) { return offset[0] * way[0] + offset[1] * way[1] + offset[2] * way[2]; };
+        const double depth = along(forward);
+        const double fov = read_f32(fov_state + 4) > 0 ? read_f32(fov_state + 4) : default_fov;
+        const double reach = 1 / std::tan(fov * 3.14159265358979323846 / 360);
+        const double unit = hud_unit();
+        const double ahead = depth > 0 ? depth : 1;
+        lua_pushnumber(L, (0.5 + 0.5 * along(right) / ahead * reach / aspect) * draw::screen_width / unit);
+        lua_setfield(L, 2, "x");
+        lua_pushnumber(L, (0.5 - 0.5 * along(up) / ahead * reach) * draw::screen_height / unit);
+        lua_setfield(L, 2, "y");
+        lua_pushnumber(L, -depth);
+        lua_setfield(L, 2, "z");
+        lua_pushboolean(L, depth > 0);
+        return 1;
+    }
+
+    // What was drawn since the last call is put into the frame the game is building: its list is given a call of
+    // this program's (lua_draw.h), if the game's pool has room for the one command.
+    void call_drawn_list() {
+        constexpr uint32_t call_list = 0x06000000; // gSPDisplayList
+        constexpr uint32_t room_kept = 0x100;
+        const uint32_t list = draw::finish_list();
+        const uint32_t head = read_u32(display_list_head);
+        if (list == 0 || head == 0 || head + room_kept > read_u32(gfx_pool_end)) {
+            return;
+        }
+        write_u32(head, call_list);
+        write_u32(head + 4, list);
+        write_u32(display_list_head, head + 8);
+    }
+
+    int l_hud_hide(lua_State* /*L*/) {
+        hud_hidden = true;
+        return 0;
+    }
+
+    int l_hud_show(lua_State* /*L*/) {
+        hud_hidden = false;
+        return 0;
+    }
+
+    int l_hud_is_hidden(lua_State* L) {
+        lua_pushboolean(L, hud_hidden);
+        return 1;
+    }
+
+    int l_get_dialog_id(lua_State* L) {
+        lua_pushinteger(L, static_cast<int16_t>(read_u16(dialog_id)));
+        return 1;
+    }
+
+    int l_get_current_fov(lua_State* L) {
+        lua_pushnumber(L, read_f32(fov_state + 4));
+        return 1;
+    }
+
+    int l_get_current_object(lua_State* L) {
+        push_struct(L, type_object, read_u32(current_object));
+        return 1;
+    }
+
+    // --- The mod menu and chat commands (lua_overlay.h) ---
+
+    struct ChatCommand {
+        std::string description;
+        int callback;
+    };
+    std::map<std::string, ChatCommand> chat_commands;
+
+    // hook_chat_command(command, description, function)
+    int l_hook_chat_command(lua_State* L) {
+        const std::string name = luaL_checkstring(L, 1);
+        const std::string description = luaL_optstring(L, 2, "");
+        luaL_checktype(L, 3, LUA_TFUNCTION);
+        lua_pushvalue(L, 3);
+        chat_commands[name] = { description, luaL_ref(L, LUA_REGISTRYINDEX) };
+        overlay::add_command(name, description);
+        return 0;
+    }
+
+    // hook_mod_menu_text(text), _button(name, function), _checkbox(name, value, function),
+    // _slider(name, value, least, most, function) and _inputbox(name, value, length, function). Each mod has its own
+    // copies, which know the mod's name and which of the five they are.
+    int l_hook_mod_menu(lua_State* L) {
+        constexpr lua_Integer longest_input = 256;
+        overlay::Element element;
+        element.mod = lua_tostring(L, lua_upvalueindex(1));
+        element.kind = static_cast<overlay::Kind>(lua_tointeger(L, lua_upvalueindex(2)));
+        element.name = luaL_checkstring(L, 1);
+        int function = 0;
+        switch (element.kind) {
+        case overlay::Kind::Button: function = 2; break;
+        case overlay::Kind::Checkbox:
+            element.checked = lua_toboolean(L, 2) != 0;
+            function = 3;
+            break;
+        case overlay::Kind::Slider:
+            element.value = lua_tonumber(L, 2);
+            element.low = lua_tonumber(L, 3);
+            element.high = lua_tonumber(L, 4);
+            function = 5;
+            break;
+        case overlay::Kind::Inputbox:
+            element.text = luaL_optstring(L, 2, "");
+            element.most = static_cast<size_t>(std::clamp<lua_Integer>(to_integer(L, 3), 1, longest_input));
+            function = 4;
+            break;
+        default: break;
+        }
+        element.callback = LUA_NOREF;
+        if (function != 0 && lua_isfunction(L, function)) {
+            lua_pushvalue(L, function);
+            element.callback = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        overlay::add(std::move(element));
+        return 0;
+    }
+
+    // update_mod_menu_element_name(index, name), _checkbox(index, value), _slider(index, value) and
+    // _inputbox(index, value): a mod's copies know the mod's name and which of the four they are.
+    int l_update_mod_menu(lua_State* L) {
+        enum What : lua_Integer { Name, Checkbox, Slider, Inputbox };
+        overlay::Element* element = overlay::find(lua_tostring(L, lua_upvalueindex(1)), static_cast<int>(luaL_checkinteger(L, 1)));
+        if (element == nullptr) {
             return 0;
         }
-        std::string text = luaL_checkstring(L, 1);
-        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        GameCall call;
-        call.integer(static_cast<uint32_t>(static_cast<int32_t>(lua_tonumber(L, 2))));
-        call.integer(static_cast<uint32_t>(240 - hud_letter_height - static_cast<int32_t>(lua_tonumber(L, 3))));
-        call.integer(call.string(text.c_str()));
-        call.run(print_text);
+        switch (lua_tointeger(L, lua_upvalueindex(2))) {
+        case Name: element->name = luaL_checkstring(L, 2); break;
+        case Checkbox: element->checked = lua_toboolean(L, 2) != 0; break;
+        case Slider: element->value = std::clamp(lua_tonumber(L, 2), element->low, element->high); break;
+        case Inputbox: element->text = luaL_checkstring(L, 2); break;
+        default: break;
+        }
         return 0;
     }
 
@@ -1581,7 +2025,8 @@ namespace {
 
     // --- The globals sm64coopdx gives its players by ---
 
-    // gMarioStates[i]: the game's Mario for 0, and for the others a Mario of zeros, who is in no level.
+    // gMarioStates[i]: the game's Mario for 0, and for the others a Mario of zeros, who is in no level, but for what
+    // mirror_players writes of another player who is here.
     int mario_states_index(lua_State* L) {
         const lua_Integer at = lua_tointeger(L, 2);
         if (lua_isinteger(L, 2) == 0 || at < 0 || at >= max_players) {
@@ -1605,7 +2050,8 @@ namespace {
         return 1;
     }
 
-    // gNetworkPlayers[i]: this game's player is the one connected, and where they are is read as it is asked.
+    // gNetworkPlayers[i]: this game's player, and in an Extended Multiplayer session the others; where they are is
+    // read as it is asked.
     int network_player_index(lua_State* L) {
         lua_getfield(L, 1, "localIndex");
         const lua_Integer index = lua_tointeger(L, -1);
@@ -1614,15 +2060,17 @@ namespace {
         if (key == nullptr) {
             lua_pushnil(L);
         } else if (std::strcmp(key, "connected") == 0) {
-            lua_pushboolean(L, index == 0);
+            lua_pushboolean(L, index == 0 || player_slot(index) != 0);
         } else if (std::strcmp(key, "currLevelNum") == 0) {
-            lua_pushinteger(L, index == 0 ? static_cast<int16_t>(read_u16(curr_level)) : 0);
+            const uint32_t slot = player_slot(index);
+            lua_pushinteger(L, static_cast<int16_t>(index == 0 ? read_u16(curr_level) : slot != 0 ? read_u16(slot + slot_level) : 0));
         } else if (std::strcmp(key, "currAreaIndex") == 0) {
-            lua_pushinteger(L, index == 0 ? static_cast<int16_t>(read_u16(curr_area_index)) : 0);
+            const uint32_t slot = player_slot(index);
+            lua_pushinteger(L, index == 0 ? static_cast<int16_t>(read_u16(curr_area_index)) : slot != 0 ? read_u8(slot + slot_area) : 0);
         } else if (std::strcmp(key, "currAreaSyncValid") == 0 || std::strcmp(key, "currLevelSyncValid") == 0) {
-            lua_pushboolean(L, index == 0);
+            lua_pushboolean(L, player_is_here(index));
         } else if (std::strcmp(key, "name") == 0) {
-            lua_pushstring(L, index == 0 ? "Mario" : "");
+            lua_pushstring(L, player_name(index).c_str());
         } else {
             // What this game has none of (acts, courses by number, palettes, models) is 0.
             lua_pushinteger(L, 0);
@@ -1711,7 +2159,16 @@ end
 function create_read_only_table(t)
     return setmetatable({}, { __index = t, __newindex = function() error('attempt to update a read-only table', 2) end })
 end
-gTextures = setmetatable({}, { __index = function(_, name) return { name = name, width = 16, height = 16 } end })
+-- The game's own HUD pictures, by the table of them each is in (the HUD's, the camera's) and its place there.
+gTextures = {}
+for name, at in pairs({ coin = { 0, 51 }, mario_head = { 0, 52 }, star = { 0, 53 }, apostrophe = { 0, 56 },
+    double_quote = { 0, 57 }, camera = { 1, 0 }, lakitu = { 1, 2 }, no_camera = { 1, 3 }, arrow_up = { 1, 4, 8 },
+    arrow_down = { 1, 5, 8 } }) do
+    gTextures[name] = { name = name, width = at[3] or 16, height = at[3] or 16, _table = at[1], _index = at[2] }
+end
+for _, name in ipairs({ 'luigi_head', 'toad_head', 'waluigi_head', 'wario_head' }) do
+    gTextures[name] = gTextures.mario_head
+end
 gVec3fZero = { x = 0, y = 0, z = 0 }
 gVec3fOne = { x = 1, y = 1, z = 1 }
 gVec3sZero = { x = 0, y = 0, z = 0 }
@@ -1720,6 +2177,93 @@ RESOLUTION_DJUI, RESOLUTION_N64 = 0, 1
 FONT_NORMAL, FONT_MENU, FONT_HUD, FONT_ALIASED, FONT_CUSTOM_HUD, FONT_RECOLOR_HUD, FONT_SPECIAL, FONT_TINY = 0, 1, 2, 3, 4, 5, 6, 7
 ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
 ACT_FLAG_CUSTOM_ACTION = 0x40000000
+HAZARD_TYPE_LAVA_FLOOR, HAZARD_TYPE_LAVA_WALL, HAZARD_TYPE_QUICKSAND = 1, 2, 3
+HAZARD_TYPE_HORIZONTAL_WIND, HAZARD_TYPE_VERTICAL_WIND = 4, 5
+
+-- sm64coopdx's own helpers that are arithmetic on what a mod already has.
+local function whole(x) return math.tointeger(x) or (x >= 0 and math.floor(x) or math.ceil(x)) end
+local function same(x) return x end
+local shared = { 'zero', 'dist', 'hdist', 'length', 'dot', 'mul', 'mult', 'div', 'dif', 'prod', 'combine', 'is_zero',
+    'set_magnitude' }
+local own = {
+    f = { 'project', 'to_vec3i' },
+    s = { 'cross', 'normalize', 'to_vec3i' },
+    i = { 'set', 'copy', 'add', 'sub', 'sum', 'cross', 'normalize', 'to_vec3f', 'to_vec3s' },
+}
+for kind, extra in pairs(own) do
+    local fix = kind == 'f' and same or whole
+    local function put(d, x, y, z) d.x, d.y, d.z = fix(x), fix(y), fix(z) return d end
+    local v = {}
+    function v.zero(d) return put(d, 0, 0, 0) end
+    function v.dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2) end
+    function v.hdist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) end
+    function v.length(a) return math.sqrt(a.x ^ 2 + a.y ^ 2 + a.z ^ 2) end
+    function v.dot(a, b) return a.x * b.x + a.y * b.y + a.z * b.z end
+    function v.mul(d, a) return put(d, d.x * a, d.y * a, d.z * a) end
+    function v.mult(d, a) return put(d, d.x * a.x, d.y * a.y, d.z * a.z) end
+    function v.div(d, a) if a == 0 then return d end return put(d, d.x / a, d.y / a, d.z / a) end
+    function v.dif(d, a, b) return put(d, a.x - b.x, a.y - b.y, a.z - b.z) end
+    function v.prod(d, a, b) return put(d, a.x * b.x, a.y * b.y, a.z * b.z) end
+    function v.combine(d, a, b, sa, sb) return put(d, a.x * sa + b.x * sb, a.y * sa + b.y * sb, a.z * sa + b.z * sb) end
+    function v.is_zero(a) return a.x == 0 and a.y == 0 and a.z == 0 end
+    function v.set_magnitude(d, mag)
+        local length = v.length(d)
+        if length == 0 then return d end
+        return put(d, d.x * mag / length, d.y * mag / length, d.z * mag / length)
+    end
+    function v.normalize(d) return v.set_magnitude(d, 1) end
+    function v.project(d, a, onto)
+        local over = v.dot(onto, onto)
+        if over == 0 then return put(d, 0, 0, 0) end
+        local by = v.dot(a, onto) / over
+        return put(d, onto.x * by, onto.y * by, onto.z * by)
+    end
+    function v.cross(d, a, b) return put(d, a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) end
+    function v.set(d, x, y, z) return put(d, x, y, z) end
+    function v.copy(d, a) return put(d, a.x, a.y, a.z) end
+    function v.add(d, a) return put(d, d.x + a.x, d.y + a.y, d.z + a.z) end
+    function v.sub(d, a) return put(d, d.x - a.x, d.y - a.y, d.z - a.z) end
+    function v.sum(d, a, b) return put(d, a.x + b.x, a.y + b.y, a.z + b.z) end
+    function v.to_vec3f(d, a) d.x, d.y, d.z = a.x, a.y, a.z return d end
+    function v.to_vec3i(d, a) d.x, d.y, d.z = whole(a.x), whole(a.y), whole(a.z) return d end
+    v.to_vec3s = v.to_vec3i
+    for _, names in ipairs({ shared, extra }) do
+        for _, name in ipairs(names) do rawset(_G, 'vec3' .. kind .. '_' .. name, v[name]) end
+    end
+end
+function degrees_to_sm64(degrees) return math.s16(degrees * 0x10000 / 360) end
+function radians_to_sm64(radians) return math.s16(radians * 0x8000 / math.pi) end
+function sm64_to_degrees(angle) return angle * 360 / 0x10000 end
+function sm64_to_radians(angle) return angle * math.pi / 0x8000 end
+function smooth_step(edge0, edge1, x)
+    local t = math.clamp((x - edge0) / (edge1 - edge0), 0, 1)
+    return t * t * (3 - 2 * t)
+end
+absf_2 = math.abs
+function get_uncolored_string(text) return (text:gsub('\\#%x+\\', '')) end
+function obj_set_vel(o, x, y, z) o.oVelX, o.oVelY, o.oVelZ = x, y, z end
+function obj_set_gfx_pos(o, x, y, z) local p = o.header.gfx.pos p.x, p.y, p.z = x, y, z end
+function obj_set_gfx_scale(o, x, y, z) local s = o.header.gfx.scale s.x, s.y, s.z = x, y, z end
+function obj_set_gfx_angle(o, pitch, yaw, roll) local a = o.header.gfx.angle a.x, a.y, a.z = pitch, yaw, roll end
+function obj_set_move_angle(o, pitch, yaw, roll) o.oMoveAnglePitch, o.oMoveAngleYaw, o.oMoveAngleRoll = pitch, yaw, roll end
+function obj_set_face_angle(o, pitch, yaw, roll) o.oFaceAnglePitch, o.oFaceAngleYaw, o.oFaceAngleRoll = pitch, yaw, roll end
+function obj_set_hitbox_radius_and_height(o, radius, height) o.hitboxRadius, o.hitboxHeight = radius, height end
+function obj_set_hurtbox_radius_and_height(o, radius, height) o.hurtboxRadius, o.hurtboxHeight = radius, height end
+function obj_is_coin(o) return o.oInteractType == INTERACT_COIN end
+function get_mario_state_from_object(o)
+    for i = 0, MAX_PLAYERS - 1 do
+        if gMarioStates[i].marioObj == o then return gMarioStates[i] end
+    end
+    return nil
+end
+function is_player_in_local_area(m) return is_player_active(m) end
+function network_player_from_global_index(index) return gNetworkPlayers[index] end
+function course_is_main_course(course) return course >= 1 and course <= 15 end
+function mario_is_crouching(m)
+    local a = m.action
+    return a == ACT_START_CROUCHING or a == ACT_CROUCHING or a == ACT_STOP_CROUCHING or a == ACT_START_CRAWLING
+        or a == ACT_CRAWLING or a == ACT_STOP_CRAWLING or a == ACT_CROUCH_SLIDE
+end
 )lua";
 
     void register_functions(lua_State* L) {
@@ -1734,7 +2278,7 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
             { "network_is_moderator", l_true },
             { "network_local_index_from_global", l_same_index },
             { "network_global_index_from_local", l_same_index },
-            { "network_player_connected_count", l_one },
+            { "network_player_connected_count", l_connected_count },
             { "is_game_paused", l_is_game_paused },
             { "get_global_timer", l_get_global_timer },
             { "get_time", l_get_time },
@@ -1748,12 +2292,33 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
             { "djui_hud_get_screen_height", l_screen_height },
             { "djui_hud_measure_text", l_measure_text },
             { "djui_hud_print_text", l_print_text },
-            { "djui_hud_set_resolution", l_nothing },
-            { "djui_hud_set_font", l_nothing },
+            { "djui_hud_print_text_interpolated", l_print_text_interpolated },
+            { "djui_hud_print_outlined_text", l_print_outlined_text },
+            { "djui_hud_render_rect", l_render_rect },
+            { "djui_hud_render_rect_interpolated", l_render_rect_interpolated },
+            { "djui_hud_render_texture", l_render_texture },
+            { "djui_hud_render_texture_interpolated", l_render_texture_interpolated },
+            { "djui_hud_world_pos_to_screen_pos", l_world_to_screen },
+            { "djui_hud_set_resolution", l_set_resolution },
+            { "djui_hud_get_resolution", l_get_resolution },
+            { "djui_hud_set_font", l_set_font },
+            { "djui_hud_get_font", l_get_font },
             { "djui_hud_set_color", l_set_color },
+            { "djui_hud_set_adjusted_color", l_set_color },
             { "djui_hud_get_color", l_get_color },
+            { "djui_hud_reset_color", l_reset_color },
             { "djui_hud_set_rotation", l_nothing },
-            { "djui_hud_reset_color", l_nothing },
+            { "djui_hud_set_rotation_interpolated", l_nothing },
+            { "djui_hud_is_pause_menu_created", l_false },
+            { "network_player_set_description", l_nothing },
+            { "hud_hide", l_hud_hide },
+            { "hud_show", l_hud_show },
+            { "hud_is_hidden", l_hud_is_hidden },
+            { "get_dialog_id", l_get_dialog_id },
+            { "get_current_fov", l_get_current_fov },
+            { "get_current_object", l_get_current_object },
+            { "get_network_area_timer", l_get_global_timer },
+            { "hook_chat_command", l_hook_chat_command },
             { "mod_storage_save", l_storage_save },
             { "mod_storage_save_number", l_storage_save },
             { "mod_storage_save_bool", l_storage_save },
@@ -1791,13 +2356,9 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
         lua_pushglobaltable(L);
         luaL_setfuncs(L, functions, 0);
         // What a mod may call and nothing here acts on yet: registering is taken, and said once.
-        for (const char* name : { "hook_chat_command", "hook_on_sync_table_change",
-                                  "hook_mod_menu_text", "hook_mod_menu_button", "hook_mod_menu_checkbox",
-                                  "hook_mod_menu_slider", "hook_mod_menu_inputbox", "network_send", "network_send_to",
-                                  "network_init_object", "network_send_object", "djui_hud_render_rect",
-                                  "djui_hud_render_texture", "audio_sample_play", "audio_stream_play",
-                                  "rom_hack_cam_set_collisions", "camera_set_use_course_specific_settings",
-                                  "djui_hud_print_outlined_text", "djui_hud_set_adjusted_color" }) {
+        for (const char* name : { "hook_on_sync_table_change", "network_send", "network_send_to",
+                                  "network_init_object", "network_send_object", "audio_sample_play", "audio_stream_play", "rom_hack_cam_set_collisions",
+                                  "camera_set_use_course_specific_settings" }) {
             lua_pushstring(L, name);
             lua_pushcclosure(L, l_not_yet, 1);
             lua_setfield(L, -2, name);
@@ -1909,6 +2470,24 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
             lua_pushstring(L, path.stem().string().c_str());
             lua_pushcclosure(L, entry.func, 1);
             lua_setfield(L, -2, entry.name);
+        }
+        // And of the mod menu's, which know whose elements they add and change, and which function they are.
+        static const std::tuple<const char*, lua_CFunction, int> menu[] = {
+            { "hook_mod_menu_text", l_hook_mod_menu, static_cast<int>(overlay::Kind::Text) },
+            { "hook_mod_menu_button", l_hook_mod_menu, static_cast<int>(overlay::Kind::Button) },
+            { "hook_mod_menu_checkbox", l_hook_mod_menu, static_cast<int>(overlay::Kind::Checkbox) },
+            { "hook_mod_menu_slider", l_hook_mod_menu, static_cast<int>(overlay::Kind::Slider) },
+            { "hook_mod_menu_inputbox", l_hook_mod_menu, static_cast<int>(overlay::Kind::Inputbox) },
+            { "update_mod_menu_element_name", l_update_mod_menu, 0 },
+            { "update_mod_menu_element_checkbox", l_update_mod_menu, 1 },
+            { "update_mod_menu_element_slider", l_update_mod_menu, 2 },
+            { "update_mod_menu_element_inputbox", l_update_mod_menu, 3 },
+        };
+        for (const auto& [function_name, function, what] : menu) {
+            lua_pushstring(L, name.c_str());
+            lua_pushinteger(L, what);
+            lua_pushcclosure(L, function, 2);
+            lua_setfield(L, -2, function_name);
         }
         const int environment = lua_gettop(L);
         for (const std::filesystem::path& file : files) {
@@ -2043,6 +2622,73 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
         push_struct(state, type_mario, mario_states);
     }
 
+    // Calls an event that may refuse what the game is about to do, and says whether a callback returned false.
+    bool event_refuses(Event event, int arguments) {
+        if (!call_event_for_result(event, arguments)) {
+            return false;
+        }
+        const bool refused = lua_isboolean(state, -1) && lua_toboolean(state, -1) == 0;
+        lua_pop(state, 1);
+        return refused;
+    }
+
+    // A command line from the list over the game: the command's function is given what follows its name, and its
+    // false, or a name no mod gave, is answered in the chat.
+    void run_chat_command(const std::string& line) {
+        const size_t space = line.find(' ');
+        const std::string name = line.substr(0, space);
+        const size_t rest = space == std::string::npos ? std::string::npos : line.find_first_not_of(' ', space);
+        const auto found = chat_commands.find(name);
+        if (found == chat_commands.end()) {
+            overlay::message("No mod has a command /" + name);
+            return;
+        }
+        lua_State* L = state;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, found->second.callback);
+        lua_pushstring(L, rest == std::string::npos ? "" : line.substr(rest).c_str());
+        if (call(L, 1, 1, "/" + name)) {
+            if (lua_isboolean(L, -1) && lua_toboolean(L, -1) == 0) {
+                overlay::message("/" + name + ": " + found->second.description);
+            }
+            lua_pop(L, 1);
+        }
+    }
+
+    // The player pressed a mod menu's button or changed an element: its function is told, with the element's index
+    // among its mod's and, for all but a button, its new value.
+    void menu_element_changed(const overlay::Element& element) {
+        if (element.callback == LUA_NOREF) {
+            return;
+        }
+        lua_State* L = state;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, element.callback);
+        lua_pushinteger(L, element.index);
+        switch (element.kind) {
+        case overlay::Kind::Checkbox: lua_pushboolean(L, element.checked); break;
+        case overlay::Kind::Slider: lua_pushinteger(L, static_cast<lua_Integer>(element.value)); break;
+        case overlay::Kind::Inputbox: lua_pushstring(L, element.text.c_str()); break;
+        default: lua_pushnil(L); break;
+        }
+        call(L, 2, 0, "a mod menu's element");
+    }
+
+    // Whether the list over the game is open, and the game's controllers are to read as untouched.
+    bool controllers_held = false;
+
+    // The game's three controllers as read this frame, with nothing pressed: struct Controller up to its buttons.
+    void still_controllers() {
+        constexpr uint32_t read_part = 0x14;
+        const uint32_t size = data::types[type_controller].size;
+        for (uint32_t controller = 0; controller < 3; controller++) {
+            for (uint32_t at = 0; at < read_part; at += 4) {
+                write_u32(controllers + controller * size + at, 0);
+            }
+        }
+    }
+
+    // sm64coopdx's HAZARD_TYPE_* of the four hazards hooked, in the order of their hooks.
+    constexpr lua_Integer hazard_types[] = { 1, 3, 4, 5 };
+
     // ON_LEVEL_INIT and ON_WARP: (warp type, level, area, node, argument), from where the game was sent.
     void call_level_event(Event event) {
         lua_State* L = state;
@@ -2061,6 +2707,44 @@ ACT_FLAG_CUSTOM_ACTION = 0x40000000
         uint32_t object;
     };
     std::vector<Interaction> interactions;
+
+    // With B3313_LUA_TIMES in the environment: every 300 frames, how long a frame spent in this layer (the mods'
+    // functions, the hooks that call them and the drawing) and how many of its hooks a frame ran.
+    class Timed {
+    public:
+        Timed() : outermost(depth++ == 0), begun(std::chrono::steady_clock::now()) {}
+        Timed(const Timed&) = delete;
+        Timed& operator=(const Timed&) = delete;
+        ~Timed() {
+            depth--;
+            calls++;
+            if (outermost) {
+                spent += std::chrono::steady_clock::now() - begun;
+            }
+        }
+
+        static void frame() {
+            static const bool wanted = getenv("B3313_LUA_TIMES") != nullptr;
+            constexpr int every = 300;
+            if (wanted && ++frames == every) {
+                std::array<char, 96> line{};
+                std::snprintf(line.data(), line.size(), "%.3f ms a frame in Lua mods, %d hooks a frame",
+                              std::chrono::duration<double, std::milli>(spent).count() / every, calls / every);
+                say(line.data());
+                frames = 0;
+                calls = 0;
+                spent = {};
+            }
+        }
+
+    private:
+        static inline int depth = 0;
+        static inline int frames = 0;
+        static inline int calls = 0;
+        static inline std::chrono::steady_clock::duration spent{};
+        bool outermost;
+        std::chrono::steady_clock::time_point begun;
+    };
 } // namespace
 
 const uint8_t* a2ae_lua::skip_function() {
@@ -2083,6 +2767,10 @@ void a2ae_lua::run_frame(uint8_t* rdram, recomp_context* ctx) {
     game_rdram = rdram;
     recomp_context* const outer = game_ctx;
     game_ctx = ctx;
+    Timed::frame();
+    const Timed timed;
+    draw::begin_frame(rdram);
+    mirror_players();
     call_event(UPDATE, 0);
     game_ctx = outer;
 }
@@ -2099,6 +2787,7 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         game_ctx = outer;
         return;
     }
+    const Timed timed;
     lua_State* L = state;
     switch (hook) {
     case MarioUpdateBegin:
@@ -2133,9 +2822,122 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         call_level_event(ON_WARP);
         call_event(ON_SYNC_VALID, 0);
         break;
-    case HudRenderEnd:
+    case HudRenderBegin:
+        // Behind the game's HUD, which hud_hide has the game leave out.
         call_event(ON_HUD_RENDER_BEHIND, 0);
+        call_drawn_list();
+        if (hud_hidden) {
+            skip_function_with(ctx, 0);
+        }
+        break;
+    case FrameListEndBegin:
+        // The frame's list is about to be ended: what mods draw, and the list of mods, go over everything.
         call_event(ON_HUD_RENDER, 0);
+        controllers_held = overlay::frame({ menu_element_changed, run_chat_command });
+        call_drawn_list();
+        break;
+    case ControllersEnd:
+        if (controllers_held) {
+            still_controllers();
+        }
+        break;
+    case GravityBegin:
+        // apply_gravity(m): an action's gravity function is run in its place.
+        if (const auto found = gravity_hooks.find(read_u32(static_cast<uint32_t>(ctx->r4) + mario_action_offset)); found != gravity_hooks.end()) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, found->second);
+            push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
+            call(L, 1, 0, "a Mario action's gravity");
+            skip_function_with(ctx, 0);
+        }
+        break;
+    case LavaBoostBegin:
+    case QuicksandBegin:
+    case HorizontalWindBegin:
+    case VerticalWindBegin:
+        // ALLOW_HAZARD_SURFACE(m, hazard): false and the game's function for the hazard is not run.
+        push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
+        lua_pushinteger(L, hazard_types[hook - LavaBoostBegin]);
+        if (event_refuses(ALLOW_HAZARD_SURFACE, 2)) {
+            if (hook == QuicksandBegin) {
+                // As sm64coopdx does for a refused quicksand: Mario is not in it at all.
+                static const uint32_t quicksand_depth = offset_of("MarioState", "quicksandDepth");
+                write_f32(static_cast<uint32_t>(ctx->r4) + quicksand_depth, 0);
+            }
+            skip_function_with(ctx, 0);
+        }
+        break;
+    case WaterPlungeBegin:
+        // ALLOW_FORCE_WATER_ACTION(m, whether he is in a water action): the game is about to have Mario plunge.
+        push_struct(L, type_mario, static_cast<uint32_t>(ctx->r4));
+        lua_pushboolean(L, 0);
+        if (event_refuses(ALLOW_FORCE_WATER_ACTION, 2)) {
+            skip_function_with(ctx, 0);
+        }
+        break;
+    case ObjectUnloadBegin:
+        push_struct(L, type_object, static_cast<uint32_t>(ctx->r4));
+        call_event(ON_OBJECT_UNLOAD, 1);
+        break;
+    case ObjectLoadEnd:
+        if (static_cast<uint32_t>(ctx->r2) != 0) {
+            push_struct(L, type_object, static_cast<uint32_t>(ctx->r2));
+            call_event(ON_OBJECT_LOAD, 1);
+        }
+        break;
+    case CameraModeBegin: {
+        // ON_SET_CAMERA_MODE(camera, mode, frames): false and the camera keeps its mode.
+        static const uint16_t type_camera = type_index("Camera");
+        push_struct(L, type_camera, static_cast<uint32_t>(ctx->r4));
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r5));
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r6));
+        if (event_refuses(ON_SET_CAMERA_MODE, 3)) {
+            skip_function_with(ctx, 0);
+        }
+        break;
+    }
+    case CameraAngleBegin:
+    case ScreenTransitionBegin:
+    case DialogBegin:
+    case DialogInvertedBegin:
+    case DialogResponseBegin: {
+        // ON_CHANGE_CAMERA_ANGLE(angle), ON_SCREEN_TRANSITION(type), ON_DIALOG(dialog): false and it does not happen.
+        const Event event = hook == CameraAngleBegin ? ON_CHANGE_CAMERA_ANGLE : hook == ScreenTransitionBegin ? ON_SCREEN_TRANSITION : ON_DIALOG;
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r4));
+        if (event_refuses(event, 1)) {
+            skip_function_with(ctx, 0);
+        }
+        break;
+    }
+    case InitiateWarpBegin:
+        // BEFORE_WARP(level, area, node, argument): a table returned names another place to go.
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r4));
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r5));
+        lua_pushinteger(L, static_cast<int16_t>(ctx->r6));
+        lua_pushinteger(L, static_cast<int32_t>(ctx->r7));
+        if (call_event_for_result(BEFORE_WARP, 4)) {
+            if (lua_istable(L, -1)) {
+                const auto named = [&](const char* name, gpr& argument) {
+                    if (lua_getfield(L, -1, name) == LUA_TNUMBER) {
+                        argument = reg(static_cast<uint32_t>(to_integer(L, -1)));
+                    }
+                    lua_pop(L, 1);
+                };
+                named("destLevel", ctx->r4);
+                named("destArea", ctx->r5);
+                named("destWarpNode", ctx->r6);
+            }
+            lua_pop(L, 1);
+        }
+        break;
+    case ActSelectEnd:
+        // USE_ACT_SELECT(level): a boolean returned says whether the game shows its choice of acts.
+        lua_pushinteger(L, static_cast<int16_t>(read_u16(curr_level)));
+        if (call_event_for_result(USE_ACT_SELECT, 1)) {
+            if (lua_isboolean(L, -1)) {
+                ctx->r2 = reg(static_cast<uint32_t>(lua_toboolean(L, -1)));
+            }
+            lua_pop(L, 1);
+        }
         break;
     case InteractionsEnd:
         push_local_mario();
