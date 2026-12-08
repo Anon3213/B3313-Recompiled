@@ -60,7 +60,8 @@ sm64coopdx, a mod cannot hold the game still or take the PC's memory, nor change
   (`string.split`, as sm64coopdx's mods do) and to `_G`, and `print = f` changes `print` for that mod alone. The
   string metatable cannot be had or changed, and `string.dump` is not there.
 
-A stopped mod is said in the chat and the log, and shown in the list with why.
+A stopped mod is said in the chat and the log, `'<the mod>' was stopped` is shown at the top for five seconds where
+a failed script's notice is, and the list shows it stopped, with why.
 
 ## How it differs from sm64coopdx underneath
 

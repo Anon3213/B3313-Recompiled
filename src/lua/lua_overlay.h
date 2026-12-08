@@ -90,6 +90,9 @@ namespace a2ae_lua::overlay {
     void log(const std::string& line, bool is_fault);
     // The notice sm64coopdx gives of a mod whose script failed, for five seconds from its latest failure.
     void fault(const std::string& mod);
+    // The notice of a mod stopped for safety, in the same place for as long: its functions are not run any more, which
+    // sm64coopdx's notice would not say.
+    void stopped(const std::string& mod);
 
     // How high this program's window is, in its own pixels; 0 before there is one.
     int window_height();

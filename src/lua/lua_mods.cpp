@@ -2966,7 +2966,7 @@ end
         loaded[mod].stopped = true;
         const std::string& name = loaded[mod].info.name;
         say(name + " was stopped: " + why + ". It runs again when the game starts again.", true);
-        overlay::fault(name);
+        overlay::stopped(name);
         overlay::set_mod_status(loaded[mod].info.id, "stopped", "Stopped: " + why + ".");
     }
 

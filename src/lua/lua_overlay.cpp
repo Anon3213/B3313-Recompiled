@@ -66,7 +66,7 @@ namespace {
     constexpr float chat_bottom = 200;
     constexpr float chat_most = 300;
     constexpr float popup_right = 314;
-    constexpr float popup_top = 38; // under the notice of a failed script
+    constexpr float popup_top = 38; // under the notice of a failed or stopped mod
     constexpr float popup_most = 150;
     constexpr float notice_top = 22;
     constexpr float hint_top = 6;
@@ -836,6 +836,11 @@ void a2ae_lua::overlay::log(const std::string& line, bool is_fault) {
 
 void a2ae_lua::overlay::fault(const std::string& mod) {
     notice = "'" + mod + "' has script errors!";
+    notice_left = notice_frames;
+}
+
+void a2ae_lua::overlay::stopped(const std::string& mod) {
+    notice = "'" + mod + "' was stopped";
     notice_left = notice_frames;
 }
 
