@@ -524,12 +524,28 @@ static LONG WINAPI write_crash_dump(EXCEPTION_POINTERS* exception) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// The first access violation, seen before any handler of the thread's or a filter set later: a program injected
+// into the game (a screen recorder's capture hook, say) may set its own filter over this one, and a fault then
+// ended the game with no dump. The program makes no access violation on purpose, so the first is the fault.
+static LONG WINAPI write_first_fault(EXCEPTION_POINTERS* exception) {
+    static LONG written = 0;
+    if (exception->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && InterlockedExchange(&written, 1) == 0) {
+#ifdef A2AE_LIVE
+        printf("fault at %p on thread %lu\n", exception->ExceptionRecord->ExceptionAddress, GetCurrentThreadId());
+        a2ae_live::print_trace_at_fault();
+#endif
+        write_crash_dump(exception);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 static void catch_crashes() {
     const DWORD length = GetEnvironmentVariableW(L"A2AE_CRASH_DUMP", crash_dump_path, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) {
         return;
     }
     SetUnhandledExceptionFilter(write_crash_dump);
+    AddVectoredExceptionHandler(1, write_first_fault);
     // A2AE_CRASH_TEST crashes on purpose, to check that a dump is written and lldb reads it.
     if (GetEnvironmentVariableW(L"A2AE_CRASH_TEST", nullptr, 0) != 0) {
         *static_cast<volatile int*>(nullptr) = 0; // NOLINT(clang-analyzer-core.NullDereference): on purpose

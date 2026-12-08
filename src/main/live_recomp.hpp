@@ -21,6 +21,9 @@ namespace a2ae_live {
     // Recompiles the game's code from the ROM the player chose, by the configuration at `config_path`, and fills the
     // section table: the work of the game entry's on_init_callback, which the runtime calls before the game starts.
     void on_init(const char* config_path, uint8_t* rdram, recomp_context* ctx);
+    // With A2AE_LIVE_TRACE, prints the last functions each thread entered, as the program ending by itself does: for
+    // a fault, whose code is generated and has no symbols.
+    void print_trace_at_fault();
 } // namespace a2ae_live
 
 // Where the game's code starts, which main.cpp gives the runtime as the ahead-of-time build's generated code does.

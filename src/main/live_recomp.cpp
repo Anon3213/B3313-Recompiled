@@ -1008,6 +1008,10 @@ int32_t a2ae_live::function_address(std::string_view name) {
     return found == function_addresses.end() ? 0 : found->second;
 }
 
+void a2ae_live::print_trace_at_fault() {
+    print_end();
+}
+
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx) {
     entrypoint(rdram, ctx);
 }
