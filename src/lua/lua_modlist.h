@@ -1,12 +1,14 @@
 // The mods in the mods folder: which there are, what each says of itself, and which the player has switched off.
 //
-// A mod is a `.lua` file, or a folder with a `main.lua`, as sm64coopdx has them. Its name and description are in the
-// comment lines its main file begins with (`-- name:`, `-- description:`). sm64coopdx keeps which mods are on in its
-// settings; here that is `disabled.txt` in the mods folder, a line for each mod switched off.
+// A mod is a `.lua` file, or a folder with a `main.lua`, as sm64coopdx has them. What it says of itself is in the
+// comment lines its main file begins with, read as sm64coopdx reads them (`-- name:`, `-- description:`,
+// `-- incompatible:`, `-- category:`, `-- pausable:`, `-- ignore-script-warnings:`). sm64coopdx keeps which mods are
+// on in its settings; here that is `disabled.txt` in the mods folder, a line for each mod switched off.
 
 #ifndef B3313_LUA_MODLIST_H
 #define B3313_LUA_MODLIST_H
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -14,18 +16,38 @@
 namespace a2ae_lua::modlist {
     struct Mod {
         std::filesystem::path path; // its .lua file, or its folder
-        std::string id;             // that file's or folder's name without ".lua": what its storage and its switch go by
-        std::string name;           // its header's name without colour marks, or else its id
-        std::string description;    // its header's description without colour marks, or nothing
+        std::string id;             // that file's or folder's name, without ".lua": what its storage and switch go by
+        std::string folder_name;    // that file's or folder's name, as sm64coopdx's `relativePath` has it
+        // As its header writes them, colour marks and all (sm64coopdx's `name` and `description`); the name is the
+        // file's or folder's name where the header gives none, as there.
+        std::string header_name;
+        std::string header_description;
+        std::string name;         // the header's name without colour marks: what the list shows, and the mods load by
+        std::string description;  // the description without colour marks, or nothing
+        std::string incompatible; // its tags, apart by spaces: two mods that share one do not both run
+        std::string category;
+        bool pausable = true;
+        bool ignore_script_warnings = false;
+        bool is_directory = false;
         bool enabled = true;
         std::vector<std::filesystem::path> files; // the .lua files at its top, in the order sm64coopdx runs them
+        // Every file of it that sm64coopdx counts, as paths in the mod with `/` between folders: its Lua files at any
+        // depth, and in `actors`, `data`, `textures`, `levels` and `sound` the kinds of file each holds there.
+        std::vector<std::string> all_files;
+        uint64_t size = 0; // the bytes of those files
     };
 
     // The mods folder: `lua-mods` where the program runs, or what B3313_LUA_MODS names.
     std::filesystem::path folder();
 
-    // Every mod there, on or off, in the order sm64coopdx loads them: by name.
+    // Every mod there, on or off, in the order sm64coopdx loads them: by name without colour marks, byte by byte.
     std::vector<Mod> find();
+
+    // The tags of a mod's `incompatible` field.
+    std::vector<std::string> tags(const Mod& mod);
+
+    // A tag the two mods share, or nothing.
+    std::string shared_tag(const Mod& a, const Mod& b);
 
     // Switches a mod on or off for the next time the game starts.
     void set_enabled(const std::string& id, bool enabled);

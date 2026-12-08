@@ -20,6 +20,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -29,10 +30,14 @@
 #include "lua.h"
 #include "lualib.h"
 
+#include "librecomp/game.hpp"
 #include "librecomp/overlays.hpp"
 #include "sm64.h"
 
 extern "C" recomp_func_t* get_function(int32_t addr);
+
+// The one change to Lua (third_party/lua/src/lstrlib.c): what its pattern matcher calls every so many steps.
+extern void (*b3313_lua_pattern_check)(lua_State* L);
 
 namespace a2ae_lua::data {
     using a2ae_lua::CompatBehavior;
@@ -1019,6 +1024,8 @@ namespace {
     bool call(lua_State* L, int arguments, int results, const char* what);
     std::string storage_mod(lua_State* L);
     std::map<std::string, std::string> read_storage(const std::string& mod);
+    int l_get_active_mod(lua_State* L);
+    int l_get_mod_files(lua_State* L);
 
     // --- Behaviors and objects ---
 
@@ -2847,6 +2854,8 @@ end
             { "warp_to_warpnode", l_warp_to_warpnode },
             { "warp_restart_level", l_warp_restart_level },
             { "warp_to_start_level", l_warp_to_start_level },
+            { "get_active_mod", l_get_active_mod },
+            { "get_mod_files", l_get_mod_files },
             { nullptr, nullptr },
         };
         lua_pushglobaltable(L);
@@ -2886,88 +2895,191 @@ end
         return 1;
     }
 
-    // The mods loaded, by what their files' chunks are named after: a mod's file is the chunk "<the mod's id>/<the
-    // file's path in the mod>", or "<its file>" for a mod of one file, and Lua begins a fault's text with the chunk's
-    // name. So a fault names its mod, and no path on this PC.
-    std::map<std::string, std::string> mod_names;
+    // The mods that run, in the order they load. A mod's number here is what this layer knows it by: each function a
+    // mod made is its mod's, by the chunk it was made in, and so is each block of Lua's memory made while one of its
+    // functions ran. Number 0 is this layer itself (its prelude, the functions it gives in C).
+    struct LoadedMod {
+        modlist::Mod info;
+        bool stopped = false;
+    };
+    std::vector<LoadedMod> loaded(1);
+    std::map<std::string, size_t> loaded_by_id;
 
-    std::string mod_of(const std::string& fault) {
-        std::string id = fault.substr(0, fault.find_first_of("/:"));
-        if (id.ends_with(".lua")) {
-            id.resize(id.size() - 4);
+    // The mod whose file a chunk's name is: a mod's file is the chunk "<the mod's id>/<the file's path in the mod>",
+    // or "<its file>" for a mod of one file, and Lua begins a fault's text with it. So a fault names its mod, and no
+    // path on this PC. 0 for a chunk of no mod's.
+    size_t mod_of_chunk(std::string_view chunk) {
+        const std::string_view first = chunk.substr(0, chunk.find_first_of("/:"));
+        for (const std::string_view id : { first, first.ends_with(".lua") ? first.substr(0, first.size() - 4) : std::string_view{} }) {
+            if (const auto found = loaded_by_id.find(std::string{ id }); !id.empty() && found != loaded_by_id.end()) {
+                return found->second;
+            }
         }
-        const auto found = mod_names.find(id);
-        return found != mod_names.end() ? found->second : std::string{};
+        return 0;
+    }
+
+    // The mod a function is: by the chunk it was made in, found once and then kept beside it.
+    constexpr const char* owners_key = "b3313.owners"; // a weak table: a function to its mod's number
+    size_t owner_of(lua_State* L, int index) {
+        if (lua_type(L, index) != LUA_TFUNCTION) {
+            return 0;
+        }
+        index = lua_absindex(L, index);
+        lua_getfield(L, LUA_REGISTRYINDEX, owners_key);
+        lua_pushvalue(L, index);
+        if (lua_rawget(L, -2) == LUA_TNUMBER) {
+            const auto owner = static_cast<size_t>(lua_tointeger(L, -1));
+            lua_pop(L, 2);
+            return owner;
+        }
+        lua_pop(L, 1);
+        size_t owner = 0;
+        lua_Debug info{};
+        lua_pushvalue(L, index);
+        if (lua_getinfo(L, ">S", &info) != 0 && info.source != nullptr && info.source[0] == '@') {
+            owner = mod_of_chunk(info.source + 1);
+        }
+        lua_pushvalue(L, index);
+        lua_pushinteger(L, static_cast<lua_Integer>(owner));
+        lua_rawset(L, -3);
+        lua_pop(L, 1);
+        return owner;
     }
 
     // A mod's script failed: its fault goes to the log, once for each text, and the notice sm64coopdx gives of the
-    // mod is shown each time.
-    void report_fault(const char* what, const std::string& fault) {
+    // mod is shown each time. The mod is the one whose file the fault names, or else `owner`, the mod whose function
+    // was called (a fault such as running out of memory names no file).
+    void report_fault(const char* what, size_t owner, const std::string& fault) {
         complain(std::string{ what } + ": " + fault, true);
-        overlay::fault(mod_of(fault));
+        const size_t mod = mod_of_chunk(fault) != 0 ? mod_of_chunk(fault) : owner;
+        if (mod != 0) {
+            overlay::fault(loaded.at(mod).info.name);
+        }
+    }
+
+    // A mod stopped runs no more of its functions until the game starts again: not its hooks, behaviors, actions,
+    // commands nor its menu's functions. The list says so, and why.
+    void stop_mod(size_t mod, const std::string& why) {
+        if (mod == 0 || mod >= loaded.size() || loaded[mod].stopped) {
+            return;
+        }
+        loaded[mod].stopped = true;
+        const std::string& name = loaded[mod].info.name;
+        say(name + " was stopped: " + why + ". It runs again when the game starts again.", true);
+        overlay::fault(name);
+        overlay::set_mod_status(loaded[mod].info.id, "stopped", "Stopped: " + why + ".");
     }
 
     // A mod's function that never ends would hold the game still for good, which sm64coopdx lets happen. Here Lua
-    // looks at the clock every so many instructions, and a function that has run for five seconds is stopped with a
-    // fault and is not called again.
+    // looks at the clock every so many instructions, and once a call into the mods has run for five seconds, the
+    // mod whose code was running is stopped, and with it the mod whose call it was, if another. Lua's count hook runs
+    // in the thread it was set in and in the coroutines made from it, never inside a C function (the pattern matcher
+    // has a check of its own for that, pattern_check) and never in a finalizer (which mods are given none of, as
+    // l_setmetatable says).
     constexpr int watch_every = 1'000'000;
     constexpr std::chrono::seconds longest_call{ 5 };
-    constexpr const char* stopped_key = "b3313.stopped";
     int calls_deep = 0;
     std::chrono::steady_clock::time_point call_began;
-    bool ran_too_long = false;
-    bool any_stopped = false;
+    size_t running = 0; // the mod whose function this layer called last, of the calls still running
+    // Set once the time is up, until the outermost call has ended: from then every instruction raises the error, so
+    // that no pcall or coroutine of a mod's own can catch it and run on.
+    bool stopping = false;
+    size_t ran_too_long = 0; // the mod whose code was running when the time was up
 
-    void watch(lua_State* L, lua_Debug* /*unused*/) {
-        if (calls_deep > 0 && std::chrono::steady_clock::now() - call_began > longest_call) {
-            ran_too_long = true;
-            luaL_error(L, "ran for more than five seconds, so it was stopped and is not called again");
-        }
+    void watch(lua_State* L, lua_Debug* info);
+
+    bool past_time() {
+        return calls_deep > 0 && (stopping || std::chrono::steady_clock::now() - call_began > longest_call);
     }
 
-    bool is_stopped(lua_State* L, int function) {
-        lua_getfield(L, LUA_REGISTRYINDEX, stopped_key);
-        lua_pushvalue(L, function);
-        const bool stopped = lua_rawget(L, -2) != LUA_TNIL;
-        lua_pop(L, 2);
-        return stopped;
+    [[noreturn]] void halt(lua_State* L, size_t culprit) {
+        if (!stopping) {
+            stopping = true;
+            ran_too_long = culprit != 0 ? culprit : running;
+        }
+        // In the thread running and in the main one, which a coroutine's error returns to.
+        lua_sethook(L, watch, LUA_MASKCOUNT, 1);
+        lua_sethook(state, watch, LUA_MASKCOUNT, 1);
+        luaL_error(L, "ran for more than five seconds, so its mod was stopped");
+        std::abort(); // luaL_error does not return
     }
 
-    // Runs the function under the arguments on the stack's top, as lua_pcall does, and reports a fault. A function
-    // the watch has stopped is not run.
-    bool call(lua_State* L, int arguments, int results, const char* what) {
-        const int function = lua_gettop(L) - arguments;
-        if (any_stopped && is_stopped(L, function)) {
-            lua_settop(L, function - 1);
-            return false;
+    // The mod of the function running at `level` of L's stack (0 the running one), or 0.
+    size_t mod_at(lua_State* L, int level, lua_Debug* info) {
+        if ((level >= 0 && lua_getstack(L, level, info) == 0) || lua_getinfo(L, "S", info) == 0 || info->source[0] != '@') {
+            return 0;
         }
-        lua_pushvalue(L, function); // a second hold on the function under it, to name it by if it has to be stopped
-        lua_insert(L, function);
-        lua_pushcfunction(L, traceback);
-        lua_insert(L, function + 1);
-        if (calls_deep++ == 0) {
-            call_began = std::chrono::steady_clock::now();
-        }
-        const bool good = lua_pcall(L, arguments, results, function + 1) == LUA_OK;
-        calls_deep--;
-        if (!good) {
-            const std::string fault = lua_tostring(L, -1) != nullptr ? lua_tostring(L, -1) : "a fault";
-            lua_pop(L, 1);
-            report_fault(what, fault);
-            // The watch's fault ends the innermost call first; the one that ran on is the outermost.
-            if (ran_too_long && calls_deep == 0) {
-                ran_too_long = false;
-                any_stopped = true;
-                lua_getfield(L, LUA_REGISTRYINDEX, stopped_key);
-                lua_pushvalue(L, function);
-                lua_pushboolean(L, 1);
-                lua_rawset(L, -3);
-                lua_pop(L, 1);
+        return mod_of_chunk(info->source + 1);
+    }
+
+    void watch(lua_State* L, lua_Debug* info) {
+        if (!past_time()) {
+            // A coroutine that ran when the time of a call before was up goes back to being looked at seldom.
+            if (lua_gethookcount(L) != watch_every) {
+                lua_sethook(L, watch, LUA_MASKCOUNT, watch_every);
             }
+            return;
         }
-        lua_remove(L, function + 1);
-        lua_remove(L, function);
-        return good;
+        halt(L, stopping ? 0 : mod_at(L, -1, info));
+    }
+
+    // Lua's pattern matcher calls this every so many steps (the one change to Lua, in third_party/lua's lstrlib.c),
+    // where no hook can run: the mod running is the one whose function called the string function.
+    void pattern_check(lua_State* L) {
+        if (past_time()) {
+            lua_Debug info{};
+            halt(L, stopping ? 0 : mod_at(L, 1, &info));
+        }
+    }
+
+    // --- Lua's memory ---
+
+    // Lua is given its memory by this allocator, which keeps two things. Each block begins with the number of the mod
+    // whose function was running when it was made, so what each mod holds is known (Luau keeps a memory category in
+    // each object for the same end). And all mods together may hold at most `memory_budget`: past it, a block a
+    // mod's call asks for is refused, which Lua makes a "not enough memory" fault of the call (after a full
+    // collection and one more try). The budget holds only inside a mod's call: an allocation refused outside any
+    // protected call would end the program.
+    constexpr size_t memory_budget = size_t{ 512 } << 20;
+    constexpr size_t block_head = 16; // the mod's number, in room that keeps the block aligned as malloc's are
+    size_t memory_total = 0;
+    std::vector<size_t> memory_held(1); // by mod number; as long as `loaded` before a mod runs
+    bool memory_ran_out = false;
+
+    void* allocate(void* /*unused*/, void* block, size_t old_size, size_t new_size) {
+        uint8_t* const base = block != nullptr ? static_cast<uint8_t*>(block) - block_head : nullptr;
+        if (block == nullptr) {
+            old_size = 0; // Lua says then which kind of object it is making
+        }
+        auto owner = static_cast<uint32_t>(running);
+        if (base != nullptr) {
+            std::memcpy(&owner, base, sizeof owner);
+        }
+        if (new_size == 0) {
+            std::free(base);
+            memory_total -= old_size;
+            memory_held[owner] -= old_size;
+            return nullptr;
+        }
+        if (new_size > old_size && calls_deep > 0 && memory_total - old_size + new_size > memory_budget) {
+            memory_ran_out = true;
+            return nullptr;
+        }
+        void* moved = std::realloc(base, new_size + block_head);
+        if (moved == nullptr) {
+            if (new_size > old_size) {
+                return nullptr;
+            }
+            moved = base; // a block made smaller is kept as it was: Lua takes for granted that it can be made so
+        }
+        std::memcpy(moved, &owner, sizeof owner);
+        memory_total = memory_total - old_size + new_size;
+        memory_held[owner] = memory_held[owner] - old_size + new_size;
+        return static_cast<uint8_t*>(moved) + block_head;
+    }
+
+    std::string megabytes(size_t bytes) {
+        return std::to_string((bytes + (size_t{ 1 } << 19)) >> 20) + " MB";
     }
 
     // What Lua's registry keeps of the mods: each one's globals by its id, and what each of its files gave when it
@@ -2976,12 +3088,106 @@ end
     constexpr const char* loaded_key = "b3313.loaded";
     constexpr char being_loaded = 0; // its address marks a file that is being run, or failed
 
-    std::string chunk_name(const modlist::Mod& mod, const std::filesystem::path& file) {
-        std::error_code error;
-        if (!std::filesystem::is_directory(mod.path, error)) {
-            return file.filename().string();
+    // A stopped mod's globals are emptied, so that what only they held can be collected.
+    void let_go(lua_State* L, size_t mod) {
+        lua_getfield(L, LUA_REGISTRYINDEX, environments_key);
+        if (lua_getfield(L, -1, loaded.at(mod).info.id.c_str()) == LUA_TTABLE) {
+            lua_pushnil(L);
+            while (lua_next(L, -2) != 0) {
+                lua_pop(L, 1);
+                lua_pushvalue(L, -1);
+                lua_pushnil(L);
+                lua_rawset(L, -4); // a field set to nil while the table is gone through, which Lua allows
+            }
         }
-        return mod.id + "/" + std::filesystem::relative(file, mod.path, error).generic_string();
+        lua_pop(L, 2);
+    }
+
+    // After the outermost call: the mods that ran too long are stopped; and if Lua's memory ran out and stays over
+    // half the budget after a full collection, the mod holding the most is stopped and its globals let go, so that
+    // the others have room again. sm64coopdx's mods hold a few megabytes: one holding hundreds is leaking. A request
+    // too big to fit while little is held (a string of a gigabyte) fails its own call and stops nobody.
+    void settle(size_t owner) {
+        lua_State* L = state;
+        if (stopping) {
+            stopping = false;
+            lua_sethook(L, watch, LUA_MASKCOUNT, watch_every);
+            const size_t culprit = ran_too_long;
+            ran_too_long = 0;
+            if (culprit == 0 || culprit == owner) {
+                stop_mod(owner, "a function of it ran for more than five seconds");
+            } else {
+                stop_mod(culprit, "a function of it ran for more than five seconds");
+                stop_mod(owner, "it called a function of " + loaded.at(culprit).info.name +
+                                    "'s that ran for more than five seconds");
+            }
+        }
+        if (memory_ran_out) {
+            memory_ran_out = false;
+            lua_gc(L, LUA_GCCOLLECT, 0);
+            if (memory_total > memory_budget / 2) {
+                size_t biggest = 0;
+                for (size_t mod = 1; mod < loaded.size(); mod++) {
+                    if (!loaded[mod].stopped && memory_held.at(mod) > memory_held.at(biggest)) {
+                        biggest = mod;
+                    }
+                }
+                if (biggest != 0) {
+                    stop_mod(biggest, "it held " + megabytes(memory_held[biggest]) + " of the " + megabytes(memory_budget) +
+                                          " all mods may hold");
+                    let_go(L, biggest);
+                    lua_gc(L, LUA_GCCOLLECT, 0);
+                }
+            }
+        }
+    }
+
+    // Runs the function under the arguments on the stack's top, as lua_pcall does, and reports a fault. A function of
+    // a stopped mod is not run, nor any while a call that ran too long is being ended.
+    bool call(lua_State* L, int arguments, int results, const char* what) {
+        const int function = lua_gettop(L) - arguments;
+        const size_t owner = owner_of(L, function);
+        if (stopping || loaded.at(owner).stopped) {
+            lua_settop(L, function - 1);
+            return false;
+        }
+        lua_pushcfunction(L, traceback);
+        lua_insert(L, function);
+        const size_t outer = running;
+        running = owner;
+        if (calls_deep++ == 0) {
+            call_began = std::chrono::steady_clock::now();
+        }
+        const int status = lua_pcall(L, arguments, results, function);
+        calls_deep--;
+        running = outer;
+        if (status != LUA_OK) {
+            const char* text = lua_tostring(L, -1);
+            const std::string fault = status == LUA_ERRMEM ? "the memory all mods may hold is used up"
+                                      : text != nullptr    ? text
+                                                           : "a fault";
+            lua_pop(L, 1);
+            if (!stopping) { // the stop is said once, by settle
+                report_fault(what, owner, fault);
+            }
+        }
+        lua_remove(L, function);
+        if (calls_deep == 0) {
+            settle(owner);
+        }
+        return status == LUA_OK;
+    }
+
+    std::string utf8(const std::u8string& text) {
+        return { text.begin(), text.end() };
+    }
+
+    // A mod's file as Lua names its chunk: "<the mod's id>/<its path in the mod>", or "<its file>" for a mod of one.
+    std::string chunk_name(const modlist::Mod& mod, const std::filesystem::path& file) {
+        if (!mod.is_directory) {
+            return utf8(file.filename().u8string());
+        }
+        return mod.id + "/" + utf8(file.lexically_relative(mod.path).generic_u8string());
     }
 
     // Runs a file of a mod with the mod's globals, unless it was run already, and leaves on the stack what it gave:
@@ -3012,7 +3218,7 @@ end
         if (!good) {
             complain(chunk + " could not be read");
         } else if (luaL_loadbufferx(L, source.data(), source.size(), ("@" + chunk).c_str(), "t") != LUA_OK) {
-            report_fault("reading a mod's file", lua_tostring(L, -1));
+            report_fault("reading a mod's file", 0, lua_tostring(L, -1));
             lua_pop(L, 1);
             good = false;
         } else {
@@ -3039,7 +3245,7 @@ end
     // file that asks, as sm64coopdx finds it. The files in a mod's folders below its top are run only so.
     int l_require(lua_State* L) {
         const std::string id = lua_tostring(L, lua_upvalueindex(1));
-        const std::filesystem::path root = lua_tostring(L, lua_upvalueindex(2));
+        const std::filesystem::path root{ std::u8string_view{ reinterpret_cast<const char8_t*>(lua_tostring(L, lua_upvalueindex(2))) } };
         if (lua_isstring(L, 1) == 0) {
             complain(place(L) + "require: it takes a file's name");
             return 0;
@@ -3048,35 +3254,41 @@ end
         if (!name.ends_with(".lua")) {
             name += ".lua";
         }
-        // The chunk that asks is "<id>/<its path in the mod>".
+        // The chunk that asks is "<id>/<its path in the mod>". Paths are UTF-8 in Lua, as the mods' names are.
+        const auto path_of = [](const std::string& text) {
+            return std::filesystem::path{ std::u8string_view{ reinterpret_cast<const char8_t*>(text.data()), text.size() } };
+        };
         lua_Debug asker;
         std::filesystem::path from;
         if (lua_getstack(L, 1, &asker) != 0 && lua_getinfo(L, "S", &asker) != 0 && asker.source[0] == '@') {
-            from = std::filesystem::path{ asker.source + 1 }.parent_path().lexically_relative(id);
+            from = path_of(asker.source + 1).parent_path().lexically_relative(path_of(id));
         }
-        const std::filesystem::path wanted = (from / name).lexically_normal();
+        const std::filesystem::path wanted = (from / path_of(name)).lexically_normal();
         std::error_code error;
         if (wanted.empty() || *wanted.begin() == ".." || wanted.is_absolute() || !std::filesystem::is_regular_file(root / wanted, error)) {
-            complain(place(L) + "require: the mod has no file " + wanted.generic_string());
+            complain(place(L) + "require: the mod has no file " + utf8(wanted.generic_u8string()));
             return 0;
         }
-        run_once(L, id, root / wanted, id + "/" + wanted.generic_string());
+        run_once(L, id, root / wanted, id + "/" + utf8(wanted.generic_u8string()));
         return 1;
     }
 
+    // The table of the globals every mod shares (`_G`, sealed below), in the registry.
+    constexpr const char* shared_key = "b3313.shared";
+
     void load_mod(lua_State* L, const modlist::Mod& mod) {
-        say("loading " + mod.name + " (" + mod.path.filename().string() + ")");
-        mod_names[mod.id] = mod.name;
+        say("loading " + mod.name + " (" + mod.folder_name + ")");
         lua_pushstring(L, mod.id.c_str());
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
 
-        lua_newtable(L); // the mod's globals
+        // The mod's globals: a name it sets without `_G` is its own, and one it reads and has not set is the shared
+        // one, as in sm64coopdx. It has no `_G` of its own, so `_G` is the shared table, where a mod puts what it
+        // gives other mods (`_G.charSelect = …`).
         lua_newtable(L);
-        lua_pushglobaltable(L);
+        lua_newtable(L);
+        lua_getfield(L, LUA_REGISTRYINDEX, shared_key);
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, -2);
-        lua_pushvalue(L, -1);
-        lua_setfield(L, -2, "_G");
         // The mod's own copies of the storage functions, which know whose file they keep.
         static const luaL_Reg storage[] = {
             { "mod_storage_save", l_storage_save },
@@ -3104,10 +3316,9 @@ end
             lua_pushcclosure(L, l_hook_mod_menu, 2);
             lua_setfield(L, -2, function_name);
         }
-        std::error_code error;
-        if (std::filesystem::is_directory(mod.path, error)) {
+        if (mod.is_directory) {
             lua_pushstring(L, mod.id.c_str());
-            lua_pushstring(L, mod.path.string().c_str());
+            lua_pushstring(L, utf8(mod.path.u8string()).c_str());
             lua_pushcclosure(L, l_require, 2);
             lua_setfield(L, -2, "require");
         }
@@ -3120,6 +3331,492 @@ end
             run_once(L, mod.id, file, chunk_name(mod, file));
             lua_pop(L, 1);
         }
+    }
+
+    // --- What every mod shares, sealed ---
+
+    // Lua's own functions and libraries, and the API's names, are the same for every mod, as in sm64coopdx. Unlike
+    // there, no mod can replace them for the others: `_G` takes new names (what a mod gives others) and refuses the
+    // built-in ones; `string`, `math`, `table`, `coroutine` and `utf8` take new functions (sm64coopdx's mods add
+    // `string.split` and such, for every mod, and for methods on strings) and refuse replacing their own; the string
+    // metatable is locked; and rawset, rawget and setmetatable respect all of it. A mod still replaces any of them for
+    // itself alone by setting the name without `_G`, as it always could.
+    constexpr const char* sealed_key = "b3313.sealed"; // a weak table: each sealed table to true
+
+    bool is_sealed(lua_State* L, int index) {
+        if (lua_type(L, index) != LUA_TTABLE) {
+            return false;
+        }
+        index = lua_absindex(L, index);
+        lua_getfield(L, LUA_REGISTRYINDEX, sealed_key);
+        lua_pushvalue(L, index);
+        const bool sealed = lua_rawget(L, -2) != LUA_TNIL;
+        lua_pop(L, 2);
+        return sealed;
+    }
+
+    void mark_sealed(lua_State* L, int index) {
+        index = lua_absindex(L, index);
+        lua_getfield(L, LUA_REGISTRYINDEX, sealed_key);
+        lua_pushvalue(L, index);
+        lua_pushboolean(L, 1);
+        lua_rawset(L, -3);
+        lua_pop(L, 1);
+    }
+
+    // A library's table to a mod: upvalue 1 is Lua's table, 2 its own names when sealed, 3 the library's name.
+    int library_newindex(lua_State* L) {
+        lua_pushvalue(L, 2);
+        if (lua_rawget(L, lua_upvalueindex(2)) != LUA_TNIL) {
+            return luaL_error(L, "%s.%s is the same for every mod and cannot be replaced: give yours another name",
+                              lua_tostring(L, lua_upvalueindex(3)), luaL_tolstring(L, 2, nullptr));
+        }
+        lua_settop(L, 3);
+        lua_rawset(L, lua_upvalueindex(1));
+        return 0;
+    }
+
+    // pairs(t) of a sealed table: upvalue 1 is the table gone through.
+    int sealed_pairs(lua_State* L) {
+        lua_getglobal(L, "next");
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_pushnil(L);
+        return 3;
+    }
+
+    // The names of a library as Lua opened it, kept before the prelude adds sm64coopdx's to it: only these are sealed,
+    // as mods written before sm64coopdx had a helper of its own (math.clamp and the like) define their own, for every
+    // mod, as they do there.
+    std::string lua_names_key(const char* library) {
+        return std::string{ "b3313.lua_names." } + library;
+    }
+
+    void keep_lua_names(lua_State* L, const char* library) {
+        const int table = lua_gettop(L);
+        lua_newtable(L);
+        lua_pushnil(L);
+        while (lua_next(L, table) != 0) {
+            lua_pop(L, 1);
+            lua_pushvalue(L, -1);
+            lua_pushboolean(L, 1);
+            lua_rawset(L, -4);
+        }
+        lua_setfield(L, LUA_REGISTRYINDEX, lua_names_key(library).c_str());
+    }
+
+    // Leaves in place of the library table at the stack's top the table mods are given for it.
+    void seal_library(lua_State* L, const char* name) {
+        const int library = lua_gettop(L);
+        lua_newtable(L); // what mods see
+        lua_newtable(L); // its metatable
+        lua_pushvalue(L, library);
+        lua_setfield(L, -2, "__index");
+        lua_pushvalue(L, library);
+        lua_getfield(L, LUA_REGISTRYINDEX, lua_names_key(name).c_str());
+        lua_pushstring(L, name);
+        lua_pushcclosure(L, library_newindex, 3);
+        lua_setfield(L, -2, "__newindex");
+        lua_pushvalue(L, library);
+        lua_pushcclosure(L, sealed_pairs, 1);
+        lua_setfield(L, -2, "__pairs");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
+        lua_setmetatable(L, -2);
+        mark_sealed(L, -1);
+        lua_replace(L, library);
+    }
+
+    // Whether a name is built in: Lua's, the API's, or one of the game's names the API reads lazily.
+    bool is_built_in(lua_State* L, int key) {
+        if (lua_type(L, key) != LUA_TSTRING) {
+            return false;
+        }
+        key = lua_absindex(L, key);
+        lua_pushglobaltable(L);
+        lua_pushvalue(L, key);
+        const bool built_in = lua_gettable(L, -2) != LUA_TNIL;
+        lua_pop(L, 2);
+        return built_in;
+    }
+
+    // `_G.name = value`, for a name `_G` does not have yet: a new name is given to every mod, a built-in one refused.
+    int shared_newindex(lua_State* L) {
+        if (is_built_in(L, 2)) {
+            return luaL_error(L, "_G.%s is the same for every mod and cannot be replaced: set it without _G to change it "
+                                 "for this mod alone",
+                              lua_tostring(L, 2));
+        }
+        lua_settop(L, 3);
+        lua_rawset(L, 1);
+        return 0;
+    }
+
+    // pairs(_G): the names mods gave, then the built-in ones they do not hide. Lua's `next` goes on from a key in the
+    // table it came from, so a key the shared table has is gone on from there, and any other from the globals.
+    int shared_next(lua_State* L) {
+        lua_settop(L, 2);
+        lua_getfield(L, LUA_REGISTRYINDEX, shared_key);
+        const int shared = lua_gettop(L);
+        lua_pushglobaltable(L);
+        const int globals = lua_gettop(L);
+        bool in_shared = lua_isnil(L, 2);
+        if (!in_shared) {
+            lua_pushvalue(L, 2);
+            in_shared = lua_rawget(L, shared) != LUA_TNIL;
+            lua_pop(L, 1);
+        }
+        lua_pushvalue(L, 2);
+        if (in_shared) {
+            if (lua_next(L, shared) != 0) {
+                return 2;
+            }
+            lua_pushnil(L); // the shared names are done: the built-in ones from their first
+        }
+        while (lua_next(L, globals) != 0) {
+            lua_pushvalue(L, -2);
+            if (lua_rawget(L, shared) == LUA_TNIL) {
+                lua_pop(L, 1);
+                return 2;
+            }
+            lua_pop(L, 2);
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    int shared_pairs(lua_State* L) {
+        lua_pushcfunction(L, shared_next);
+        lua_getfield(L, LUA_REGISTRYINDEX, shared_key);
+        lua_pushnil(L);
+        return 3;
+    }
+
+    // Lua's rawset, rawget and setmetatable (5.3.6's lbaselib.c), with what the seal adds. Written whole rather than
+    // calling Lua's own, so that a wrong argument is named as Lua names it, "bad argument #1 to 'rawset'".
+
+    // rawset and rawget of a sealed table go through its guard.
+    int l_rawset(lua_State* L) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        luaL_checkany(L, 2);
+        luaL_checkany(L, 3);
+        lua_settop(L, 3);
+        if (is_sealed(L, 1)) {
+            lua_settable(L, 1);
+        } else {
+            lua_rawset(L, 1);
+        }
+        return 1;
+    }
+
+    int l_rawget(lua_State* L) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        luaL_checkany(L, 2);
+        lua_settop(L, 2);
+        if (is_sealed(L, 1)) {
+            lua_gettable(L, 1);
+        } else {
+            lua_rawget(L, 1);
+        }
+        return 1;
+    }
+
+    // setmetatable refuses a metatable with __gc: a finalizer runs with Lua's hooks off, so one that loops would hold
+    // the game for good, and inside whichever mod's call starts a collection, which its error would be blamed on.
+    // No sm64coopdx mod found uses one (2026-12-08).
+    int l_setmetatable(lua_State* L) {
+        const int type = lua_type(L, 2);
+        luaL_checktype(L, 1, LUA_TTABLE);
+        luaL_argcheck(L, type == LUA_TNIL || type == LUA_TTABLE, 2, "nil or table expected");
+        if (luaL_getmetafield(L, 1, "__metatable") != LUA_TNIL) {
+            return luaL_error(L, "cannot change a protected metatable");
+        }
+        if (type == LUA_TTABLE) {
+            lua_pushliteral(L, "__gc");
+            if (lua_rawget(L, 2) != LUA_TNIL) {
+                return luaL_error(L, "setmetatable: a metatable with __gc is refused, as finalizers are not run here");
+            }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, 2);
+        lua_setmetatable(L, 1);
+        return 1;
+    }
+
+    // xpcall runs the mod's message handler for every error but the one that ends a call that ran too long. That
+    // error is raised inside Lua's hook (watch), and Lua runs a message handler before it catches the error, while its
+    // hooks are still off: a handler that looped then would hold the game for good.
+    int guarded_handler(lua_State* L) {
+        if (!stopping) {
+            lua_pushvalue(L, lua_upvalueindex(1));
+            lua_insert(L, 1);
+            lua_call(L, lua_gettop(L) - 1, 1);
+        }
+        return 1;
+    }
+
+    int finish_xpcall(lua_State* L, int /*status*/, lua_KContext /*unused*/) {
+        return lua_gettop(L);
+    }
+
+    // Lua's own xpcall is upvalue 1.
+    int l_xpcall(lua_State* L) {
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+        lua_pushvalue(L, 2);
+        lua_pushcclosure(L, guarded_handler, 1);
+        lua_replace(L, 2);
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_insert(L, 1);
+        // With a continuation, as a coroutine may yield inside an xpcall.
+        lua_callk(L, lua_gettop(L) - 1, LUA_MULTRET, 0, finish_xpcall);
+        return finish_xpcall(L, LUA_OK, 0);
+    }
+
+    void seal(lua_State* L) {
+        lua_getglobal(L, LUA_STRLIBNAME);
+        lua_pushnil(L);
+        lua_setfield(L, -2, "dump"); // a function's bytecode, of no use where no bytecode is run
+        lua_pop(L, 1);
+        lua_pushliteral(L, "");
+        lua_getmetatable(L, -1);
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
+        lua_pop(L, 2);
+        for (const char* name : { LUA_STRLIBNAME, LUA_MATHLIBNAME, LUA_TABLIBNAME, LUA_COLIBNAME, LUA_UTF8LIBNAME }) {
+            lua_getglobal(L, name);
+            seal_library(L, name);
+            lua_setglobal(L, name);
+        }
+        lua_register(L, "rawset", l_rawset);
+        lua_register(L, "rawget", l_rawget);
+        lua_register(L, "setmetatable", l_setmetatable);
+        lua_getglobal(L, "xpcall");
+        lua_pushcclosure(L, l_xpcall, 1);
+        lua_setglobal(L, "xpcall");
+        lua_newtable(L); // `_G`: the names mods give one another
+        lua_newtable(L);
+        lua_pushglobaltable(L);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, shared_newindex);
+        lua_setfield(L, -2, "__newindex");
+        lua_pushcfunction(L, shared_pairs);
+        lua_setfield(L, -2, "__pairs");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
+        lua_setmetatable(L, -2);
+        mark_sealed(L, -1);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, shared_key);
+        lua_setglobal(L, "_G");
+    }
+
+    // --- gActiveMods ---
+
+    // The mods that run, as sm64coopdx's `Mod` structs are to a mod: tables to read, from gActiveMods (from 0, made
+    // before any mod loads, as there) and get_active_mod(), the same table for a mod in both. Its `basePath` is empty:
+    // where the mods folder is on this PC is nothing a mod needs, and nothing the mods' networking may ever carry.
+    constexpr const char* active_mods_key = "b3313.active_mods"; // a mod's number to its table
+
+    int read_only_newindex(lua_State* L) {
+        return luaL_error(L, "a mod's fields are read-only");
+    }
+
+    void push_mod_table(lua_State* L, size_t number) {
+        const modlist::Mod& mod = loaded.at(number).info;
+        lua_newtable(L); // what mods see
+        lua_newtable(L); // its metatable
+        lua_newtable(L); // the fields
+        const auto text = [L](const char* field, const std::string& value) {
+            if (!value.empty()) { // sm64coopdx's field is nil where the header has none
+                lua_pushstring(L, value.c_str());
+                lua_setfield(L, -2, field);
+            }
+        };
+        const auto number_field = [L](const char* field, lua_Integer value) {
+            lua_pushinteger(L, value);
+            lua_setfield(L, -2, field);
+        };
+        const auto flag = [L](const char* field, bool value) {
+            lua_pushboolean(L, static_cast<int>(value));
+            lua_setfield(L, -2, field);
+        };
+        text("name", mod.header_name);
+        text("incompatible", mod.incompatible);
+        text("category", mod.category);
+        text("description", mod.header_description);
+        text("relativePath", mod.folder_name);
+        lua_pushliteral(L, "");
+        lua_setfield(L, -2, "basePath");
+        number_field("index", static_cast<lua_Integer>(number - 1));
+        number_field("fileCount", static_cast<lua_Integer>(mod.all_files.size()));
+        number_field("fileCapacity", static_cast<lua_Integer>(mod.all_files.size()));
+        number_field("size", static_cast<lua_Integer>(mod.size));
+        number_field("customBehaviorIndex", 0);
+        flag("isDirectory", mod.is_directory);
+        flag("enabled", true);
+        flag("selectable", true);
+        flag("renderBehindHud", false);
+        flag("pausable", mod.pausable);
+        flag("ignoreScriptWarnings", mod.ignore_script_warnings);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -3, "__index");
+        lua_pushcclosure(L, sealed_pairs, 1);
+        lua_setfield(L, -2, "__pairs");
+        lua_pushcfunction(L, read_only_newindex);
+        lua_setfield(L, -2, "__newindex");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
+        lua_setmetatable(L, -2);
+        mark_sealed(L, -1);
+    }
+
+    void make_active_mods(lua_State* L) {
+        lua_newtable(L); // gActiveMods
+        lua_newtable(L); // by number
+        for (size_t number = 1; number < loaded.size(); number++) {
+            push_mod_table(L, number);
+            lua_pushvalue(L, -1);
+            lua_rawseti(L, -3, static_cast<lua_Integer>(number));
+            lua_rawseti(L, -3, static_cast<lua_Integer>(number - 1));
+        }
+        lua_setfield(L, LUA_REGISTRYINDEX, active_mods_key);
+        lua_setglobal(L, "gActiveMods");
+    }
+
+    void push_active_mod(lua_State* L, size_t number) {
+        lua_getfield(L, LUA_REGISTRYINDEX, active_mods_key);
+        lua_rawgeti(L, -1, static_cast<lua_Integer>(number));
+        lua_remove(L, -2);
+    }
+
+    // get_active_mod(): the mod whose function this layer is running (its file, while it loads), as sm64coopdx's is
+    // the mod whose hook it runs.
+    int l_get_active_mod(lua_State* L) {
+        push_active_mod(L, running);
+        return 1;
+    }
+
+    // get_mod_files(mod, folder): the mod's files under the folder, or all of them, from 1, by their paths in the mod.
+    int l_get_mod_files(lua_State* L) {
+        lua_newtable(L);
+        lua_getfield(L, 1, "index");
+        const lua_Integer index = lua_isinteger(L, -1) != 0 ? lua_tointeger(L, -1) : -1;
+        lua_pop(L, 1);
+        if (index < 0 || static_cast<size_t>(index) + 1 >= loaded.size()) {
+            return 1;
+        }
+        const size_t number = static_cast<size_t>(index) + 1;
+        push_active_mod(L, number);
+        const bool is_that_mod = lua_rawequal(L, -1, 1) != 0;
+        lua_pop(L, 1);
+        if (!is_that_mod) {
+            return 1;
+        }
+        std::string folder = lua_isstring(L, 2) != 0 ? lua_tostring(L, 2) : "";
+        std::replace(folder.begin(), folder.end(), '\\', '/');
+        if (!folder.empty() && folder.back() != '/') {
+            folder += '/';
+        }
+        lua_Integer at = 1;
+        for (const std::string& file : loaded[number].info.all_files) {
+            if (file.starts_with(folder)) {
+                lua_pushstring(L, file.c_str());
+                lua_rawseti(L, -2, at++);
+            }
+        }
+        return 1;
+    }
+
+    // --- Starting ---
+
+    // Which of the mods that are on run: all but one that shares an `incompatible` tag with a mod before it in the
+    // load order. The rows of the list's mods page say what became of each: one not run shows as off, as it is, and
+    // switching it on switches off the one it gave way to (switch_mod).
+    std::vector<overlay::ModRow> choose_mods(const std::vector<modlist::Mod>& mods) {
+        std::vector<overlay::ModRow> rows;
+        for (const modlist::Mod& mod : mods) {
+            overlay::ModRow row{ mod.id, mod.name, mod.description, mod.category, {}, {}, mod.enabled };
+            if (mod.enabled) {
+                std::string tag;
+                const auto clash = std::find_if(loaded.begin() + 1, loaded.end(), [&](const LoadedMod& other) {
+                    tag = modlist::shared_tag(mod, other.info);
+                    return !tag.empty();
+                });
+                if (clash != loaded.end()) {
+                    row.enabled = false;
+                    row.status = "not run";
+                    row.note = "Not run: it and " + clash->info.name + " are both '" + tag + "', and " + clash->info.name +
+                               " runs. Switching this one on switches " + clash->info.name + " off.";
+                    say(mod.name + " is not run: it and " + clash->info.name + " are both '" + tag + "'");
+                } else {
+                    loaded_by_id[mod.id] = loaded.size();
+                    loaded.push_back({ mod });
+                }
+            }
+            rows.push_back(std::move(row));
+        }
+        memory_held.resize(loaded.size());
+        return rows;
+    }
+
+    // The list's switch: a mod switched on switches off the mods it shares a tag with, as two such do not both run.
+    overlay::Switched switch_mod(const overlay::ModRow& row) {
+        constexpr const char* later = "Applies the next time the game starts.";
+        modlist::set_enabled(row.id, row.enabled);
+        overlay::Switched done;
+        if (!row.enabled) {
+            return done;
+        }
+        const std::vector<modlist::Mod> mods = modlist::find();
+        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const modlist::Mod& one) { return one.id == row.id; });
+        if (mod == mods.end()) {
+            return done;
+        }
+        std::string names;
+        for (const modlist::Mod& other : mods) {
+            if (other.id != mod->id && other.enabled && !modlist::shared_tag(*mod, other).empty()) {
+                modlist::set_enabled(other.id, false);
+                done.also_off.push_back(other.id);
+                names += (names.empty() ? "" : ", ") + other.name;
+            }
+        }
+        if (!names.empty()) {
+            done.said = "Switched off " + names + ", which " + row.name + " does not run with. " + later;
+        }
+        return done;
+    }
+
+    // The program's version, which main.cpp tells (a2ae_lua::set_program_version), and the B3313 being played.
+    std::string program_version;
+
+    std::string game_word() {
+        // The runtime's game id is "b3313.<word>.mp" (src/main/games.cpp).
+        const std::u8string id = recomp::current_game_id();
+        const size_t first = id.find(u8'.');
+        const size_t second = first == std::u8string::npos ? first : id.find(u8'.', first + 1);
+        return second == std::u8string::npos ? std::string{} : utf8(id.substr(first + 1, second - first - 1));
+    }
+
+    // The versions a mod can check: sm64coopdx's, of the version this layer follows (its source at 8cd6e59, v1.5.1),
+    // and this program's own, for mods written for B3313: its version and which B3313 runs, as their levels differ.
+    void set_versions(lua_State* L) {
+        lua_pushliteral(L, "v1.5.1");
+        lua_setglobal(L, "SM64COOPDX_VERSION");
+        lua_pushliteral(L, "v");
+        lua_setglobal(L, "VERSION_TEXT");
+        lua_pushinteger(L, 42);
+        lua_setglobal(L, "VERSION_NUMBER");
+        lua_pushinteger(L, 1);
+        lua_setglobal(L, "MINOR_VERSION_NUMBER");
+        lua_pushstring(L, program_version.c_str());
+        lua_setglobal(L, "B3313_RECOMPILED_VERSION");
+        lua_pushstring(L, game_word().c_str());
+        lua_setglobal(L, "B3313_GAME");
+    }
+
+    int panic(lua_State* L) {
+        const char* text = lua_tostring(L, -1);
+        say(std::string{ "Lua stopped the program: " } + (text != nullptr ? text : "an error outside any call"), true);
+        return 0; // and Lua ends the program
     }
 
     void call_event(Event event, int arguments, void (*between)() = nullptr);
@@ -3136,8 +3833,13 @@ end
         // The players this game has none of: Marios and controllers of zeros.
         std::memset(rdram + (spare_begin - 0x80000000U), 0, spare_end - spare_begin);
 
-        state = luaL_newstate();
+        state = lua_newstate(allocate, nullptr);
+        if (state == nullptr) {
+            say("Lua could not start, so no mod runs", true);
+            return;
+        }
         lua_State* L = state;
+        lua_atpanic(L, panic);
         for (const auto& [name, open] : std::initializer_list<std::pair<const char*, lua_CFunction>>{
                  { "_G", luaopen_base },
                  { LUA_MATHLIBNAME, luaopen_math },
@@ -3147,6 +3849,9 @@ end
                  { LUA_UTF8LIBNAME, luaopen_utf8 },
              }) {
             luaL_requiref(L, name, open, 1);
+            if (lua_istable(L, -1) && std::strcmp(name, "_G") != 0) {
+                keep_lua_names(L, name);
+            }
             lua_pop(L, 1);
         }
         static const luaL_Reg meta[] = {
@@ -3160,24 +3865,28 @@ end
         lua_setfield(L, -2, "__metatable"); // a mod is told there is none, and so cannot call these itself
         cobject_meta_identity = lua_topointer(L, -1);
         cobject_meta = luaL_ref(L, LUA_REGISTRYINDEX);
-        // The tables kept only while a mod holds what is in them: the structs' userdata, and the functions stopped.
-        for (const auto& [mode, kept] : std::initializer_list<std::pair<const char*, int*>>{ { "v", &cobject_cache }, { "k", nullptr } }) {
+        // The tables kept only while a mod holds what is in them: the structs' userdata, each function's mod, and the
+        // tables sealed.
+        for (const auto& [mode, key] : std::initializer_list<std::pair<const char*, const char*>>{
+                 { "v", nullptr }, { "k", owners_key }, { "k", sealed_key } }) {
             lua_newtable(L);
             lua_newtable(L);
             lua_pushstring(L, mode);
             lua_setfield(L, -2, "__mode");
             lua_setmetatable(L, -2);
-            if (kept != nullptr) {
-                *kept = luaL_ref(L, LUA_REGISTRYINDEX);
+            if (key == nullptr) {
+                cobject_cache = luaL_ref(L, LUA_REGISTRYINDEX);
             } else {
-                lua_setfield(L, LUA_REGISTRYINDEX, stopped_key);
+                lua_setfield(L, LUA_REGISTRYINDEX, key);
             }
         }
         for (const char* key : { custom_fields_key, custom_values_key, environments_key, loaded_key }) {
             lua_newtable(L);
             lua_setfield(L, LUA_REGISTRYINDEX, key);
         }
+        // Set before any mod runs, so that every coroutine a mod makes has it too.
         lua_sethook(L, watch, LUA_MASKCOUNT, watch_every);
+        b3313_lua_pattern_check = pattern_check;
 
         type_mario = type_index("MarioState");
         type_object = type_index("Object");
@@ -3202,22 +3911,18 @@ end
             say(std::string{ "the prelude: " } + lua_tostring(L, -1), true);
             lua_pop(L, 1);
         }
-        std::vector<overlay::ModRow> list;
-        size_t loaded = 0;
-        for (const modlist::Mod& mod : mods) {
-            list.push_back({ mod.id, mod.name, mod.description, mod.enabled });
-        }
-        overlay::set_mods(std::move(list));
-        for (const modlist::Mod& mod : mods) {
-            if (mod.enabled) {
-                load_mod(L, mod);
-                loaded++;
-            }
+        set_versions(L);
+        overlay::set_mods(choose_mods(mods));
+        make_active_mods(L);
+        seal(L);
+        for (size_t number = 1; number < loaded.size(); number++) {
+            load_mod(L, loaded[number].info);
         }
         lua_pushnil(L);
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
-        overlay::message(std::to_string(loaded) + (loaded == 1 ? " Lua mod is" : " Lua mods are") +
+        const size_t count = loaded.size() - 1;
+        overlay::message(std::to_string(count) + (count == 1 ? " Lua mod is" : " Lua mods are") +
                          " loaded. F2, or L while the game is paused, opens their list.");
     }
 
@@ -3357,7 +4062,7 @@ end
         static const overlay::Handlers handlers{
             menu_element_changed,
             run_chat_command,
-            [](const overlay::ModRow& mod) { modlist::set_enabled(mod.id, mod.enabled); },
+            switch_mod,
             list_sound,
         };
         return handlers;
@@ -3472,6 +4177,10 @@ end
         std::chrono::steady_clock::time_point begun;
     };
 } // namespace
+
+void a2ae_lua::set_program_version(std::string_view version) {
+    program_version = version;
+}
 
 const uint8_t* a2ae_lua::skip_function() {
     return &skip_flag;

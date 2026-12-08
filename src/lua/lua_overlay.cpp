@@ -136,6 +136,7 @@ namespace {
     bool settling = false; // closed, and a key or button is still down that the game would take as its own
     bool paused = false;
     bool switched_a_mod = false;
+    std::string switch_said; // what the last switch did besides, while the mods' page stays open
     Page page = Page::Root;
     std::string menu_mod;
     size_t selected = 0;
@@ -362,6 +363,7 @@ namespace {
         menu_mod = mod;
         selected = 0;
         log_scroll = 0;
+        switch_said.clear();
     }
 
     void go_back() {
@@ -429,11 +431,18 @@ namespace {
                 start_editing(Editing::Command, commands[row.index].name + " ");
             }
             break;
-        case Row::OneMod:
+        case Row::OneMod: {
             mods[row.index].enabled = !mods[row.index].enabled;
             switched_a_mod = true;
-            handlers.switched(mods[row.index]);
+            const a2ae_lua::overlay::Switched done = handlers.switched(mods[row.index]);
+            for (ModRow& other : mods) {
+                if (std::find(done.also_off.begin(), done.also_off.end(), other.id) != done.also_off.end()) {
+                    other.enabled = false;
+                }
+            }
+            switch_said = done.said;
             break;
+        }
         case Row::Item:
             if (Element& element = elements[row.index]; element.kind == Kind::Button) {
                 handlers.changed(element);
@@ -535,10 +544,14 @@ namespace {
         case Row::OpenMenu: return row.text + "  >";
         case Row::OpenCommands: return "Commands  >";
         case Row::OpenMods: return "Mods: on and off  >";
-        case Row::OpenLog: return faults == 0 ? "Log  >" : "Log: " + number(static_cast<double>(faults)) + " faults  >";
+        case Row::OpenLog:
+            return faults == 0 ? "Log  >" : "Log: " + number(static_cast<double>(faults)) + (faults == 1 ? " fault  >" : " faults  >");
         case Row::TypeCommand: return "Type a command";
         case Row::OneCommand: return "/" + commands[row.index].name + "  " + commands[row.index].description;
-        case Row::OneMod: return std::string{ mods[row.index].enabled ? "[x] " : "[ ] " } + mods[row.index].name;
+        case Row::OneMod: {
+            const ModRow& mod = mods[row.index];
+            return std::string{ mod.enabled ? "[x] " : "[ ] " } + mod.name + (mod.status.empty() ? "" : "  (" + mod.status + ")");
+        }
         default: break;
         }
         const Element& element = elements[row.index];
@@ -571,11 +584,24 @@ namespace {
         if (page == Page::Log) {
             return "Up and Down scroll, B or Backspace goes back";
         }
+        if (page == Page::Mods && !switch_said.empty()) {
+            return switch_said;
+        }
         if (page == Page::Mods && switched_a_mod) {
             return "Applies the next time the game starts";
         }
-        if (page == Page::Mods && selected < list.size() && !mods[list[selected].index].description.empty()) {
-            return mods[list[selected].index].description;
+        if (page == Page::Mods && selected < list.size()) {
+            // What became of the mod first, then what it says of itself.
+            const ModRow& mod = mods[list[selected].index];
+            std::string about = mod.note;
+            for (const std::string& part : { mod.category.empty() ? std::string{} : "Category: " + mod.category + ".", mod.description }) {
+                if (!part.empty()) {
+                    about += (about.empty() ? "" : " ") + part;
+                }
+            }
+            if (!about.empty()) {
+                return about;
+            }
         }
         return "A or Enter chooses, B or Backspace goes back";
     }
@@ -592,10 +618,10 @@ namespace {
         }
     }
 
-    void draw_rows(const std::vector<Row>& list) {
+    void draw_rows(const std::vector<Row>& list, size_t shown) {
         const float mark_left = panel_left + panel_width - 14;
-        const size_t first = selected >= rows_shown ? selected - rows_shown + 1 : 0;
-        for (size_t at = first; at < list.size() && at < first + rows_shown; at++) {
+        const size_t first = selected >= shown ? selected - shown + 1 : 0;
+        for (size_t at = first; at < list.size() && at < first + shown; at++) {
             const Row& row = list[at];
             const float y = rows_top + static_cast<float>(at - first) * row_height;
             if (row.what == Row::Header) {
@@ -614,22 +640,48 @@ namespace {
         if (first > 0) {
             draw::text("^", mark_left, rows_top, pixel, yellow);
         }
-        if (first + rows_shown < list.size()) {
-            draw::text("v", mark_left, rows_top + static_cast<float>(rows_shown - 1) * row_height, pixel, yellow);
+        if (first + shown < list.size()) {
+            draw::text("v", mark_left, rows_top + static_cast<float>(shown - 1) * row_height, pixel, yellow);
         }
+    }
+
+    std::vector<std::string> rows_of(const std::string& text, float width);
+
+    // The footer is one line, but on the mods' page, where it says what became of the chosen mod and what the mod
+    // says of itself: there it has `footer_lines_most` lines to itself, which the page's rows leave free whatever
+    // mod is chosen, so that they stay where they are.
+    constexpr size_t footer_lines_most = 4;
+
+    std::vector<std::string> footer_lines(const std::vector<Row>& list) {
+        constexpr float width = panel_width - 16;
+        if (page != Page::Mods) {
+            return { fitted(footer(list), width) };
+        }
+        std::vector<std::string> lines = rows_of(footer(list), width);
+        if (lines.size() > footer_lines_most) {
+            // The rest joined to the last line, which then overflows and is cut with "..".
+            lines[footer_lines_most - 1] = fitted(lines[footer_lines_most - 1] + lines[footer_lines_most], width);
+            lines.resize(footer_lines_most);
+        }
+        return lines;
     }
 
     void draw_list() {
         const std::vector<Row> list = rows();
+        const size_t footer_room = page == Page::Mods ? footer_lines_most : 1;
         draw::rect(panel_left, panel_top, panel_width, panel_height, panel);
         draw::text(fitted(title(), panel_width - 16), panel_left + 8, panel_top + 6, pixel, yellow);
         if (page == Page::Log) {
             draw_log();
         } else {
-            draw_rows(list);
+            draw_rows(list, rows_shown - (footer_room - 1));
         }
-        draw::text(fitted(footer(list), panel_width - 16), panel_left + 8, footer_top, pixel,
-                   editing == Editing::Command ? white : gray);
+        const float top = footer_top - static_cast<float>(footer_room - 1) * row_height;
+        const std::vector<std::string> lines = footer_lines(list);
+        for (size_t at = 0; at < lines.size(); at++) {
+            draw::text(lines[at], panel_left + 8, top + static_cast<float>(at) * row_height, pixel,
+                       editing == Editing::Command ? white : gray);
+        }
     }
 
     // How much of itself something with those frames left still shows: all, but for its last second.
@@ -741,6 +793,15 @@ void a2ae_lua::overlay::add_command(std::string name, std::string description) {
 
 void a2ae_lua::overlay::set_mods(std::vector<ModRow> all) {
     mods = std::move(all);
+}
+
+void a2ae_lua::overlay::set_mod_status(const std::string& id, std::string status, std::string note) {
+    for (ModRow& mod : mods) {
+        if (mod.id == id) {
+            mod.status = std::move(status);
+            mod.note = std::move(note);
+        }
+    }
 }
 
 void a2ae_lua::overlay::message(const std::string& line) {

@@ -22,7 +22,10 @@ screen uses); **F2** opens it wherever the game is. It has:
   list's first page, and where several have one each has a page;
 - the chat commands mods have, to choose or to type;
 - the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the next time
-  the game starts;
+  the game starts. A mod's category and description are shown under the list while it is chosen, and what became of
+  it: "not run" for one that shares an `incompatible` tag with a mod before it (the two do not both run, as in
+  sm64coopdx: switching it on switches the other off, and says so), "stopped" for one stopped for safety (below),
+  with why;
 - a log of what mods printed and of where their scripts failed.
 
 It is worked as sm64coopdx's panels are. The stick, the D-pad or the arrow keys move, and go on moving while held. A,
@@ -42,8 +45,22 @@ is not here, is said once.
 **Safety.** A mod is a program someone else wrote, running on your PC. As in sm64coopdx, mods get no file, network or
 system access from Lua: only the `base`, `math`, `string`, `table`, `coroutine` and `utf8` libraries, without `load`,
 `loadfile`, `dofile` and `collectgarbage`. `mod_storage_*` keeps a text file for each mod in `lua-storage`. Unlike
-sm64coopdx, a function of a mod's that runs for five seconds is stopped and not called again, so a mod that loops for
-good costs you five seconds and not the game.
+sm64coopdx, a mod cannot hold the game still or take the PC's memory, nor change for other mods what Lua gives them:
+
+- **Time.** A call into the mods that runs for five seconds is ended, whatever the mod catches errors with (`pcall`,
+  `xpcall`, a coroutine), and a pattern that backtracks for ever is ended the same way. The mod whose code was running
+  is stopped: none of its functions (hooks, behaviors, actions, commands, menu) runs again until the game starts again.
+  A mod whose call it was, if another, is stopped too. So a mod that loops for good costs you five seconds and not the
+  game.
+- **Memory.** All mods together may hold 512 MB. A call that asks for more fails. If Lua still holds more than half
+  of that after a full collection, the mod holding the most is stopped and its globals let go.
+- **Finalizers.** `setmetatable` refuses a metatable with `__gc`: Lua runs a finalizer where nothing could end it.
+- **What mods share.** `string.format = f` or `_G.print = f` is refused: Lua's functions in its libraries, and the
+  globals Lua and this program give, are the same for every mod. A mod may still add names to the libraries
+  (`string.split`, as sm64coopdx's mods do) and to `_G`, and `print = f` changes `print` for that mod alone. The
+  string metatable cannot be had or changed, and `string.dump` is not there.
+
+A stopped mod is said in the chat and the log, and shown in the list with why.
 
 ## How it differs from sm64coopdx underneath
 
@@ -71,7 +88,9 @@ console's own, recompiled, with its memory as the console had it. So:
 
 | | |
 |---|---|
-| Lua | 5.3.6 (sm64coopdx has 5.3.5), each mod with globals of its own, a mod's files run in sm64coopdx's order (by name, `main.lua` in its place), `require` for the files in a mod's folders, sm64coopdx's additions to `math` and `table` |
+| Lua | 5.3.6 (sm64coopdx has 5.3.5), each mod with globals of its own and `_G` the table all mods share (`_G.charSelect = …`, read by another mod as `charSelect`), a mod's files run in sm64coopdx's order (by name, `main.lua` in its place), `require` for the files in a mod's folders, sm64coopdx's additions to `math` and `table` |
+| Mods | loaded in sm64coopdx's order (by name, colour marks left out, byte by byte); the header as sm64coopdx reads it (the `--` lines at the top; `name`, `description`, `incompatible`, `category`, `pausable`, `ignore-script-warnings`, the first of each); `gActiveMods` (from 0, the mods that run, sm64coopdx's fields to read, `basePath` empty), `get_active_mod`, `get_mod_files` |
+| Versions | `SM64COOPDX_VERSION` (`"v1.5.1"`, the version this layer follows), `VERSION_TEXT`, `VERSION_NUMBER`, `MINOR_VERSION_NUMBER`; and for mods written for B3313, `B3313_RECOMPILED_VERSION` and `B3313_GAME` (`"a2ae"`, `"v102h3"` or `"v102h3ua"`, as their levels differ) |
 | Events | `HOOK_UPDATE`, `HOOK_BEFORE_MARIO_UPDATE`, `HOOK_MARIO_UPDATE`, `HOOK_BEFORE_SET_MARIO_ACTION` (a returned action is taken, and 1 leaves Mario's action as it is), `HOOK_ON_SET_MARIO_ACTION`, `HOOK_BEFORE_PHYS_STEP` (a returned number is the step's result, in place of the game's step), `HOOK_ALLOW_INTERACT` (false and the game does not interact), `HOOK_ON_INTERACT`, `HOOK_ON_INTERACTIONS`, `HOOK_ON_PLAY_SOUND` (a returned sound is played instead, `NO_SOUND` none), `HOOK_ON_DEATH` (false keeps Mario from his death's warp), `HOOK_ALLOW_HAZARD_SURFACE` (lava floor, quicksand, the winds), `HOOK_ALLOW_FORCE_WATER_ACTION` (the plunge into water), `HOOK_BEFORE_WARP` (a returned table names another place), `HOOK_ON_LEVEL_INIT`, `HOOK_ON_WARP`, `HOOK_ON_SYNC_VALID`, `HOOK_USE_ACT_SELECT`, `HOOK_ON_OBJECT_LOAD`, `HOOK_ON_OBJECT_UNLOAD`, `HOOK_ON_SET_CAMERA_MODE`, `HOOK_ON_CHANGE_CAMERA_ANGLE`, `HOOK_ON_SCREEN_TRANSITION`, `HOOK_ON_DIALOG` (false stops each of the last four), `HOOK_ON_HUD_RENDER`, `HOOK_ON_HUD_RENDER_BEHIND`, `HOOK_ON_MODS_LOADED`. Where several mods answer one event, the answer taken is sm64coopdx's: the last of the right kind for most, the first for `BEFORE_PHYS_STEP`, `ON_PLAY_SOUND`, `BEFORE_WARP` and `USE_ACT_SELECT` |
 | Mario's actions | `allocate_mario_action` and `hook_mario_action`: an action's function is run in place of the game's code for it, after the game's own checks for the action's group (into water, squished, quicksand), and its `gravity` function in place of the game's gravity. Several mods' functions for one action are asked in turn, and one that returns -1 leaves the frame to the next, or to the game |
 | Structs | `gMarioStates[0]`, objects, the camera's `gLakituState`, `gControllers`, `gHudDisplay`, `gGlobalSoundSource`, and what their fields lead to; vectors as `.x`, `.y`, `.z`; arrays from 1. A surface (`m.floor`, `m.wall`) has sm64coopdx's fields, `normal` among them, in A2AE's layout and in 1.0.2's |
@@ -114,7 +133,10 @@ Where it differs in small ways: `HOOK_ON_HUD_RENDER` is also called at the game'
 Extended Multiplayer's list has it, which may have their health or the session's timer after it; a chat command that
 does not return true is answered with what the mod says of the command, where sm64coopdx says it does not know it; an
 inputbox tells its mod when Enter is pressed, not at each letter; a game function given a `nil` pointer that is not to
-a struct (a bare `void *`) is still called.
+a struct (a bare `void *`) is still called; of two mods switched on that share an `incompatible` tag (in `disabled.txt`
+by hand), the first in load order runs, where sm64coopdx would not let both be on; `pausable` and
+`ignore-script-warnings` are read and told in `gActiveMods`, and change nothing, as this game pauses with any mod and
+gives no script warnings.
 
 ## What it was tested with
 
@@ -136,8 +158,8 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   frames; `m.floor.normal` was (0, 1, 0) on flat ground; `set_mario_action(nil, …)` and `obj_mark_for_deletion(nil)`
   were not called and the game went on; `vec3f_copy` gave back its table; `play_sound` with a table and with
   `gGlobalSoundSource` played (the first stopped the game before this was fixed); a function that failed was reported
-  with its mod's name; a function that looped for good was stopped after five seconds and the game went on, the mod's
-  other functions with it.
+  with its mod's name; a function that looped for good was stopped after five seconds and the game went on (the
+  whole mod is stopped since the modding base, below).
 - Drawing, looked at in pictures: text at several sizes in both resolutions (also in a window 1280 by 960), outlined,
   centred, in two lines with a colour mark, rectangles with alpha, the HUD font's star and coin, the star, the coin
   at twice its size, Mario's head and a tinted star, and a mark placed on Mario by `djui_hud_world_pos_to_screen_pos`.
@@ -156,7 +178,24 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   `personal-starcount-ex`) loaded and ran with no Lua error (A2AE and 1.0.2 with the Unabandoned tweaks). Seen in pictures: Hide and Seek's banner and its seeker as metal Mario, Day Night Cycle's
   clock going, the star counter's stars and numbers in place of the game's, and the menus of Cheats and Day Night
   Cycle in the list. Not checked: that a cheat does what it says, the swimming, and the day and night's light and
-  sky, which are DynOS's and the PC port's.
+  sky, which are DynOS's and the PC port's. Since the tags are kept, Hide and Seek and Personal Star Counter, both
+  `incompatible: gamemode`, do not run together, as in sm64coopdx; with that and the seals below, all five ran again
+  with no fault, the star counter with Hide and Seek switched off (A2AE).
+- The modding base (A2AE), by test mods made to break it. Two mods shared an API through `_G`, and a plain global of
+  one was not the other's. `gActiveMods` gave each mod's fields, the name with its colour marks, and refused a write;
+  `get_mod_files` listed a mod's files by the folder they are under; the versions were told. A mod sharing a tag with
+  one before it was not run, a header's second `name` and a field after the header's end were not read, a one-file
+  mod named `[CS] …` had the category `cs`, and a folder with dots in its name kept its whole name. In the list (seen
+  in pictures, with keys sent to the window): "not run" and "stopped" with why, a mod's category and description, and
+  switching on the mod not run, which switched the other off and said so. Each of these was stopped after five seconds
+  with the game going on, other mods with it: a loop inside `pcall`, inside a coroutine resumed in a loop, inside
+  `xpcall` whose handler loops too, a pattern that backtracks for ever, and a mod calling another's looping function
+  (both stopped, the caller with a word for whose function it was). A string of a gigabyte failed its own call and
+  stopped nobody; a mod that kept 484 MB was stopped and let go, after which another mod's 200 MB fit. `__gc` was
+  refused; replacing `string.format`, `math.floor`, `_G.print` or `_G.hook_event`, by assignment or `rawset`, was
+  refused, and adding `string.split` (also as `("x"):split()`) and `_G` names was not; another mod saw none of what
+  was refused. A wrong argument to a sealed function was named as Lua names it. The compatibility mods also ran in
+  1.0.2 hotfix 3, where `B3313_GAME` was `"v102h3"`.
 - With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
 - Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
   this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found
@@ -165,9 +204,8 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
 
 Not tested: `HOOK_ALLOW_HAZARD_SURFACE` at a hazard; a hook refusing the water's plunge, a dialog, a camera mode or a
 transition; a `BEFORE_WARP` that names another place; two mods answering one event; two mods' functions for one
-action, and one that returns -1; a custom action falling into water; a mod switched off from the list (one named in
-`disabled.txt` was left out and listed); a list longer than the screen; typing on a keyboard whose layout is not the
-US one; and a person playing.
+action, and one that returns -1; a custom action falling into water; a list longer than the screen; typing on a
+keyboard whose layout is not the US one; the safety tests in the 1.0.2 versions; and a person playing.
 
 A mod can make the game go round for good: Mario's action is run again whenever it gives way to another, and an
 action that asks for a change every time, refused every time by `HOOK_BEFORE_SET_MARIO_ACTION`, never ends. After
@@ -184,10 +222,13 @@ committed.
 The runtime is `src/lua/lua_mods.cpp` (the Lua state, structs, game calls, hooks, sm64coopdx's functions), with the
 mods folder in `lua_modlist.cpp`, what mods draw in `lua_draw.cpp`, and the list, the chat, the notices and the
 keyboard in `lua_overlay.cpp`. Lua itself is in `third_party/lua` (MIT), built as C++, so that a Lua error is a C++
-exception and runs the destructors of the functions it passes.
+exception and runs the destructors of the functions it passes. It has one change, marked in `lstrlib.c`: the pattern
+matcher calls `b3313_lua_pattern_check` every 4096 steps, where no hook can run, so that a pattern is ended by the
+same five seconds as everything else.
 
 Where this layer matches sm64coopdx it does so by what sm64coopdx's source was read to do (its commit `8cd6e59`, in
-December 2026): the order of a mod's files and `require`, how answers to an event are combined, what an action's
+December 2026): the order of mods and of a mod's files and `require`, the header's fields, `_G`, `gActiveMods`, how
+answers to an event are combined, what an action's
 function may return, the mod menu's numbering, the sync tables, the fonts' sizes and `RESOLUTION_DJUI`'s scale, the
 times of chat lines, popups and the notice of a failed script. None of its code is here.
 

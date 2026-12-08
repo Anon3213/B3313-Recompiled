@@ -115,6 +115,9 @@ namespace a2ae_lua {
 
     // Once a frame, from the game's thread, before the game's own work.
     void run_frame(uint8_t* rdram, recomp_context* ctx);
+
+    // This program's version, as mods are told it in B3313_RECOMPILED_VERSION; given once, before the game starts.
+    void set_program_version(std::string_view version);
 } // namespace a2ae_lua
 
 namespace a2ae_live {

@@ -63,6 +63,7 @@
 #include "games.hpp"
 #ifdef A2AE_LIVE
 #include "live_recomp.hpp"
+#include "lua_api.h"
 #endif
 #if defined(__linux__)
 #include "window_icon_bmp.h"
@@ -617,6 +618,7 @@ int main(int argc, char** argv) {
     recompui::programconfig::set_program_id(std::u8string{ sm64::program_id });
 
 #ifdef A2AE_LIVE
+    a2ae_lua::set_program_version(version_string);
     // Each game's configuration must have been made for the ROM the runtime takes as that game, or its code would be
     // recompiled wrong: checked before anything opens. Started with --rom, by another program that
     // reads what it prints, it only prints; started by a player, it shows the message too, as it does a failure to

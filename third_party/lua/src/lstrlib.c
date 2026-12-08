@@ -235,6 +235,19 @@ static const char *match (MatchState *ms, const char *s, const char *p);
 #endif
 
 
+/*
+** B3313 Recompiled's one change to Lua: the host's check, every
+** B3313_PATTERN_STEPS steps of the matcher, of how long the running Lua
+** call has taken. A count hook never runs inside a C function, and a
+** pattern that backtracks can match for minutes in one call; Luau checks
+** its interrupt in the matcher in the same way. The check may raise an
+** error. NULL (the default) checks nothing.
+*/
+void (*b3313_lua_pattern_check) (lua_State *L) = NULL;
+#define B3313_PATTERN_STEPS	4096
+static unsigned b3313_pattern_steps = B3313_PATTERN_STEPS;
+
+
 #define L_ESC		'%'
 #define SPECIALS	"^$*+?.([%-"
 
@@ -423,6 +436,10 @@ static const char *match_capture (MatchState *ms, const char *s, int l) {
 
 
 static const char *match (MatchState *ms, const char *s, const char *p) {
+  if (b3313_lua_pattern_check != NULL && --b3313_pattern_steps == 0) {
+    b3313_pattern_steps = B3313_PATTERN_STEPS;
+    b3313_lua_pattern_check(ms->L);
+  }
   if (ms->matchdepth-- == 0)
     luaL_error(ms->L, "pattern too complex");
   init: /* using goto's to optimize tail recursion */

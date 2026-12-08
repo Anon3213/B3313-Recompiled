@@ -39,7 +39,16 @@ namespace a2ae_lua::overlay {
         std::string id;
         std::string name;
         std::string description;
+        std::string category;
+        std::string status; // a word after its name for what became of it ("not run", "stopped"), or nothing
+        std::string note;   // why, shown under the list while the row is chosen
         bool enabled = true;
+    };
+
+    // What switching a mod did besides: the mods switched off with it, by id, and what to tell the player.
+    struct Switched {
+        std::vector<std::string> also_off;
+        std::string said;
     };
 
     // The game's first controller as the game read it this frame: its buttons held and its stick, and whether the game
@@ -60,7 +69,7 @@ namespace a2ae_lua::overlay {
         // The player entered a command line, without its slash: the command's name and what follows it.
         std::function<void(const std::string&)> command;
         // The player switched a mod on or off.
-        std::function<void(const ModRow&)> switched;
+        std::function<Switched(const ModRow&)> switched;
         std::function<void(Sound)> sound;
     };
 
@@ -70,6 +79,8 @@ namespace a2ae_lua::overlay {
     // A command for the list: its name without the slash, and what the mod says of it.
     void add_command(std::string name, std::string description);
     void set_mods(std::vector<ModRow> mods);
+    // Says what became of a mod since the game started: its status word and why.
+    void set_mod_status(const std::string& id, std::string status, std::string note);
 
     // A line for the chat, shown ten seconds as sm64coopdx shows one. Its colour marks colour what follows them.
     void message(const std::string& line);
