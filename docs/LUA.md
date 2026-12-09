@@ -17,7 +17,8 @@ this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 
 **The menu.** With the game paused, **L** opens the Lua mods' menu over it (sm64coopdx has R for its own, which
 B3313's pause screen uses); **F2** opens it wherever the game is. It is drawn by the program's own menus, in the look of
-the game's pause screen, and has three tabs:
+the game's pause screen, its titles in the game's own HUD letters and its switches marked with the game's star (both
+read from the game as the menu opens), and has three tabs:
 
 - **Mods**: the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the
   next time the game starts, and marks of what became of it: "Not run" for one that shares an `incompatible` tag with
@@ -98,10 +99,13 @@ console's own, recompiled, with its memory as the console had it. So:
 - **sm64coopdx's own functions** (1,987 in its reference) are written here one by one. One that is not written yet does
   nothing and returns 0, `false`, an empty string or `nil`, by what the real one returns, so that a mod which calls it
   goes on.
-- **Drawing** is display list commands added to the frame the game sends, not a renderer of the PC port's. Text is
-  in one font, B3313 Extended Multiplayer's, at sm64coopdx's fonts' sizes: where the font's pixel is a whole number of
-  the game's its strokes are rectangles, and text of any other size is drawn as a picture of it made at the window's
-  resolution (the console draws no rectangle thinner than its own pixels reliably).
+- **Drawing** is display list commands added to the frame the game sends, not a renderer of the PC port's. Text in the
+  HUD's fonts is drawn with the game's own HUD pictures of its digits, letters, star, coin, times sign and quotes, as
+  sm64coopdx draws `FONT_HUD`, so a version's own HUD art shows; a character the game has no picture of (the US game has
+  no J, Q, V, X or Z) and every other font are in one font, B3313 Extended Multiplayer's, at sm64coopdx's fonts'
+  sizes: where the font's pixel is a whole number of the game's its strokes are rectangles, and text of any other size
+  is drawn as a picture of it made at the window's resolution (the console draws no rectangle thinner than its own
+  pixels reliably).
 
 ## What is here
 
@@ -117,7 +121,7 @@ console's own, recompiled, with its memory as the console had it. So:
 | Constants | 3,861 of the game's (`ACT_*`, `INPUT_*`, `SOUND_*`, `LEVEL_*`, `MODEL_*`, …) and sm64coopdx's own enums |
 | Behaviors | `hook_behavior` beside one of the game's behaviors, in its place, or for a new one; `id_bhv*` and `E_MODEL_*` by sm64coopdx's numbers; `spawn_non_sync_object`, `obj_get_first`, `obj_get_next`, the `…_with_behavior_id` functions, `obj_set_model_extended`, `get_id_from_behavior` |
 | Custom object fields | `define_custom_obj_fields`, kept beside the game, as the console's object has no room for them, and cleared when the game makes a new object where one was |
-| Drawing | `djui_hud_print_text`, `djui_hud_print_outlined_text`, `djui_hud_render_rect`, their interpolated forms (drawn where they are now), `djui_hud_measure_text`, `djui_hud_set_text_alignment`, colour with its alpha, colour marks and line ends in text, `RESOLUTION_N64` and `RESOLUTION_DJUI` (sm64coopdx's units, for a picture four wide to three high), the fonts at sm64coopdx's sizes with the HUD fonts' capitals, star and coin, `djui_hud_world_pos_to_screen_pos`, and `djui_hud_render_texture` for the game's own HUD pictures in `gTextures`, tinted and at any size. What a mod sets for its drawing is put back before the next mod's function draws |
+| Drawing | `djui_hud_print_text`, `djui_hud_print_outlined_text`, `djui_hud_render_rect`, their interpolated forms (drawn where they are now), `djui_hud_measure_text`, `djui_hud_set_text_alignment`, colour with its alpha, colour marks and line ends in text, `RESOLUTION_N64` and `RESOLUTION_DJUI` (sm64coopdx's units, for a picture four wide to three high), the fonts at sm64coopdx's sizes with the HUD fonts in the game's own HUD pictures, `djui_hud_world_pos_to_screen_pos`, and `djui_hud_render_texture` for the game's own HUD pictures in `gTextures`, tinted and at any size. What a mod sets for its drawing is put back before the next mod's function draws |
 | Mod menu, chat | `hook_mod_menu_text`, `_button`, `_checkbox`, `_slider`, `_inputbox` and `update_mod_menu_element_*`, with sm64coopdx's numbering of the elements; `hook_chat_command`; `djui_chat_message_create` and `djui_popup_create` with their colour marks |
 | Sync tables | `gGlobalSyncTable` and `gPlayerSyncTable` as sm64coopdx's are on one's own game: the values they take, nested tables, and `hook_on_sync_table_change`, whose function is called when a field is given another value. Nothing is sent |
 | Other players | In an Extended Multiplayer session, `gNetworkPlayers[1]` to `[15]` are the others (`connected`, `name`, level and area), `network_player_connected_count` counts them, and for one in your level and area `gMarioStates[i]` has their place, the way they face, their health and `marioObj`, the object the game draws them with. To read only |
@@ -138,7 +142,7 @@ console's own, recompiled, with its memory as the console had it. So:
   the water of `HOOK_ALLOW_FORCE_WATER_ACTION`. A mod may register for them; they are not called.
 - **Of `hook_mario_action`:** its third argument, what an action does to what Mario touches.
 - **In drawing:** textures of a mod's own (`get_texture_info`), tiles of a texture, rotation, lines, scissors, the
-  mouse. sm64coopdx's fonts are one font here, so a line is about as wide as there and not exactly.
+  mouse. sm64coopdx's fonts but the HUD's are one font here, so a line is about as wide as there and not exactly.
 - **Sounds from files** (`audio_stream_*`, `audio_sample_*`), the sky, fog and lighting functions, and the camera's
   settings of the PC port (`camera_config_*`, `rom_hack_cam_*`).
 - **DynOS content,** and this will stay so: custom models, levels, textures, behaviors from `.bhv` files, and
@@ -231,7 +235,9 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   button, checkbox and slider (taken with Enter, then changed by the arrows) told the mod their values, and its text
   box gave the mod what was typed after its value. A command typed in the line, and one chosen from the list and
   finished by typing, ran and answered in the chat once the menu had closed. The tabs, the chosen mod's details, its
-  marks and the log showed as described.
+  marks and the log showed as described, the titles in the game's HUD letters and the switches with its star. Text
+  in `FONT_HUD` (Draw Probe's, Day Night Cycle's clock and Personal Star Counter's numbers) showed in the game's own
+  HUD pictures, tinted as the mod asked.
 - With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
 - Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
   this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found

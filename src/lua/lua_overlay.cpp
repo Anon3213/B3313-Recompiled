@@ -80,11 +80,12 @@ namespace {
     bool paused = false;
     bool changed = false;    // the model changed since the menu was last told
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
+    a2ae_lua::overlay::HudArt art; // the game's HUD art as the menu last opened
     bool f2_was_down = false;
     uint16_t buttons_were_down = 0;
 
     menu::Contents contents() {
-        return { mods, elements, commands, { log_lines.begin(), log_lines.end() }, log_count, switch_said };
+        return { mods, elements, commands, { log_lines.begin(), log_lines.end() }, log_count, switch_said, art };
     }
 
     bool any_key_down() {
@@ -341,6 +342,7 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     // screen has R. And with F2 wherever the game is. While the menu is open it takes the controller, and the game
     // reads none.
     if (!open && (f2 || (pad.paused && (pressed & button_l) != 0))) {
+        art = handlers.art(); // read again each time, as B3313 may change its HUD by area
         if (menu::show(contents())) {
             open = true;
             changed = false;

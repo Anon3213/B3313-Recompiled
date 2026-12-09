@@ -2,9 +2,10 @@
 // (lua_overlay.h has what it shows and what the game's picture keeps: the chat, popups and notices).
 //
 // It looks as Super Mario 64's pause screen and dialog boxes do: the game shaded behind a see-through black panel,
-// white text, and the game's white triangle beside the row chosen. Its tabs are the mods (a list, and beside it the
-// chosen mod's details and its own menu), the commands mods gave, and the log. It is worked with the controller, the
-// keyboard or the mouse, by recompui's own navigation, with the prompts of the device used last.
+// white text, titles in the game's own HUD font, the HUD's star on each switch, and the game's white triangle beside
+// the row chosen. Its tabs are the mods (a list, and beside it the chosen mod's details and its own menu), the
+// commands mods gave, and the log. It is worked with the controller, the keyboard or the mouse, with the prompts of
+// the device used last.
 //
 // The mods' Lua runs on the game's thread and the menu on the renderer's. The menu is changed on the game's thread
 // by `update`, under the menu's own lock, which recompui also takes while it handles the player's input there. What
@@ -29,6 +30,7 @@ namespace a2ae_lua::menu {
         std::vector<overlay::LogLine> log;
         size_t log_count = 0; // how many lines were ever logged, the last of them `log`'s last
         std::string switched; // what the last switch of a mod did, said under the mod's details
+        overlay::HudArt art;  // the game's HUD art, for the titles and the switches
     };
 
     struct Action {

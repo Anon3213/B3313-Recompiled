@@ -2108,27 +2108,71 @@ namespace {
         return pictures != 0 && index >= 0 ? read_u32(pictures + 4 * static_cast<uint32_t>(index)) : 0;
     }
 
-    // A line in one of the HUD's fonts: each character in the middle of a place as wide as the next, and the game's
-    // own star and coin for sm64coopdx's characters for them.
+    // Where the game's HUD table (main_hud_lut, as the US version lays it out) keeps a character's picture: its digits,
+    // its letters (the US game has no J, Q, V, X or Z, whose places are empty), the times sign (written x here, from
+    // sm64coopdx's @), the coin ($), the star (*) and the two quotes; -1 for a character it has no place for.
+    lua_Integer hud_index(char c) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'A' && c <= 'Z') {
+            return 10 + (c - 'A');
+        }
+        switch (c) {
+        case 'x': return 50;
+        case '$': return 51;
+        case '*': return 53;
+        case '\'': return 56;
+        case '"': return 57;
+        default: return -1;
+        }
+    }
+
+    constexpr uint32_t hud_picture_side = 16;
+
+    // A line in one of the HUD's fonts: each character in the middle of a place as wide as the next, drawn with the
+    // game's own picture of it where the game has one, as sm64coopdx draws FONT_HUD, and else in this program's font.
     void draw_hud_line(std::string_view line, float x, float y, float size, draw::Color color) {
-        constexpr lua_Integer coin = 51;
-        constexpr lua_Integer star = 53;
-        constexpr float picture_side = 16;
+        constexpr auto side = static_cast<float>(hud_picture_side);
         const HudFont& font = hud_font();
         const draw::Size pixel{ font.pixel.x * size, font.pixel.y * size };
         for (const char c : draw::unmarked(line)) {
-            if (c == '*' || c == '$') {
-                if (const uint32_t image = hud_picture(0, c == '*' ? star : coin); image != 0) {
-                    draw::texture(image, static_cast<int>(picture_side), x - (picture_side - hud_advance) / 2 * size, y,
-                                  picture_side * size, picture_side * size, color);
-                }
-            } else if (c != ' ') {
+            const lua_Integer index = hud_index(c);
+            if (const uint32_t image = index >= 0 ? hud_picture(0, index) : 0; image != 0) {
+                draw::texture(image, static_cast<int>(side), x - (side - hud_advance) / 2 * size, y, side * size, side * size, color);
+            } else if (c != ' ' && c != '*' && c != '$') {
                 const std::string_view glyph{ &c, 1 };
                 const float wide = draw::text_width(glyph, pixel.x) - pixel.x;
                 draw::text(glyph, x + (hud_advance * size - wide) / 2, y, pixel, color);
             }
             x += hud_advance * size;
         }
+    }
+
+    // The game's HUD art for the menu (overlay::HudArt): each picture's texels as its memory holds them now.
+    overlay::HudArt read_hud_art() {
+        const auto picture = [](char c) {
+            std::vector<uint16_t> texels;
+            const lua_Integer index = hud_index(c);
+            const uint32_t image = index >= 0 ? hud_picture(0, index) : 0;
+            if (image == 0) {
+                return texels;
+            }
+            const uint32_t at = to_virtual(image);
+            texels.resize(static_cast<size_t>(hud_picture_side) * hud_picture_side);
+            for (size_t texel = 0; texel < texels.size(); texel++) {
+                texels[texel] = read_u16(at + 2 * static_cast<uint32_t>(texel));
+            }
+            return texels;
+        };
+        overlay::HudArt art;
+        for (char c = 'A'; c <= 'Z'; c++) {
+            if (std::vector<uint16_t> texels = picture(c); !texels.empty()) {
+                art.letters.emplace(c, std::move(texels));
+            }
+        }
+        art.star = picture('*');
+        return art;
     }
 
     // Text at a place of the game's screen, a unit of the mod's being `size` of the game's pixels: its lines, its
@@ -4333,6 +4377,7 @@ end
             run_chat_command,
             switch_mod,
             list_sound,
+            read_hud_art,
         };
         return handlers;
     }

@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <functional>
 #include <mutex>
+#include <unordered_set>
 #include <utility>
 
 #include "recompinput/players.h"
@@ -33,10 +34,12 @@
 #include "elements/ui_clickable.h"
 #include "elements/ui_document.h"
 #include "elements/ui_element.h"
+#include "elements/ui_image.h"
 #include "elements/ui_label.h"
 #include "elements/ui_scroll_container.h"
 #include "elements/ui_svg.h"
 
+#include "../../lib/xbrz/xbrz.h"
 #include "lua_draw.h"
 
 namespace {
@@ -81,6 +84,7 @@ namespace {
     constexpr float panel_most_width = 1560;
     constexpr float panel_padding = 28;
     constexpr float title_size = 44;
+    constexpr float title_glyph = 48; // a letter of the HUD font, whose pictures have a texel of room around the letter
     constexpr float tab_size = 28;
     constexpr float row_size = 27;
     constexpr float body_size = 24;
@@ -205,14 +209,65 @@ namespace {
         return label;
     }
 
-    // A switch: a star, lit or grey, and On or Off in words.
+    // One of the game's HUD pictures (16 by 16 texels of RGBA 5551) as recompui is to draw it, given by its name there.
+    // The menu draws it many times its size with a linear filter, so it is first made four times as fine with xBRZ, as
+    // Hi-res Font makes the HUD's letters (src/game/hires_font.cpp). The name is the picture's own, so that a version or
+    // an area with other art gets its own, and each is made once.
+    std::string hud_image(const std::vector<uint16_t>& texels) {
+        constexpr int side = 16;
+        constexpr int scale = 4;
+        constexpr int pad = 1; // the edge texels repeated around it, so that xBRZ sees no edge of its own there
+        constexpr int padded = side + 2 * pad;
+        if (texels.size() != static_cast<size_t>(side) * side) {
+            return {};
+        }
+        uint64_t hash = 1469598103934665603ULL; // FNV-1a
+        for (const uint16_t texel : texels) {
+            hash = (hash ^ texel) * 1099511628211ULL;
+        }
+        std::array<char, 40> name{};
+        std::snprintf(name.data(), name.size(), "?/lua-hud/%016llx", static_cast<unsigned long long>(hash));
+        static std::unordered_set<std::string> made;
+        if (!made.insert(name.data()).second) {
+            return name.data();
+        }
+        const auto channel = [](uint32_t five) { return (five * 255 + 15) / 31; };
+        std::vector<uint32_t> argb(static_cast<size_t>(padded) * padded);
+        for (int y = 0; y < padded; y++) {
+            for (int x = 0; x < padded; x++) {
+                const uint16_t texel = texels[static_cast<size_t>(std::clamp(y - pad, 0, side - 1)) * side + std::clamp(x - pad, 0, side - 1)];
+                argb[static_cast<size_t>(y) * padded + x] = ((texel & 1) != 0 ? 0xFF000000U : 0) | channel((texel >> 11) & 31) << 16 |
+                                                            channel((texel >> 6) & 31) << 8 | channel((texel >> 1) & 31);
+            }
+        }
+        std::vector<uint32_t> big(argb.size() * scale * scale);
+        xbrz::scale(scale, argb.data(), big.data(), padded, padded, xbrz::ColorFormat::argbUnbuffered);
+        constexpr int out = side * scale;
+        std::vector<char> rgba(static_cast<size_t>(out) * out * 4);
+        for (int y = 0; y < out; y++) {
+            for (int x = 0; x < out; x++) {
+                const uint32_t c = big[static_cast<size_t>(y + pad * scale) * padded * scale + x + pad * scale];
+                char* o = &rgba[(static_cast<size_t>(y) * out + x) * 4];
+                o[0] = static_cast<char>(c >> 16);
+                o[1] = static_cast<char>(c >> 8);
+                o[2] = static_cast<char>(c);
+                o[3] = static_cast<char>(c >> 24);
+            }
+        }
+        recompui::queue_image_from_bytes_rgba32(name.data(), rgba, out, out);
+        return name.data();
+    }
+
+    // A switch: a star, lit or grey, and On or Off in words. The star is the game's own where it has one loaded, else
+    // the program's drawing of one.
     struct Pill {
         Element* box = nullptr;
-        recompui::Svg* star = nullptr;
+        Element* star = nullptr;
+        bool star_is_game_art = false;
         Label* word = nullptr;
     };
 
-    Pill pill(ContextId context, Element* parent) {
+    Pill pill(ContextId context, Element* parent, const std::string& star_image) {
         Pill made;
         made.box = context.create_element<Element>(parent);
         made.box->set_display(recompui::Display::Flex);
@@ -225,9 +280,17 @@ namespace {
         made.box->set_border_radius(999);
         made.box->set_border_width(1.5F);
         made.box->set_flex_shrink(0);
-        made.star = context.create_element<recompui::Svg>(made.box, "icons/Star.svg");
-        made.star->set_width(18);
-        made.star->set_height(18);
+        made.star_is_game_art = !star_image.empty();
+        if (made.star_is_game_art) {
+            made.star = context.create_element<recompui::Image>(made.box, star_image);
+            made.star->set_width(22);
+            made.star->set_height(22);
+            made.star->set_margin_left(-3); // the picture's room around the star
+        } else {
+            made.star = context.create_element<recompui::Svg>(made.box, "icons/Star.svg");
+            made.star->set_width(18);
+            made.star->set_height(18);
+        }
         made.word = text(context, made.box, "", chip_size, text_color, 700);
         return made;
     }
@@ -235,7 +298,11 @@ namespace {
     void set_pill(const Pill& made, bool on, const std::string& on_word = "On", const std::string& off_word = "Off") {
         made.box->set_background_color(on ? switch_on : transparent);
         made.box->set_border_color(on ? switch_on : switch_off);
-        made.star->set_image_color(on ? star_on : switch_off);
+        if (made.star_is_game_art) {
+            made.star->set_image_color(on ? Color{ 255, 255, 255, 255 } : Color{ 255, 255, 255, 80 }); // the game's colours, or faded
+        } else {
+            made.star->set_image_color(on ? star_on : switch_off);
+        }
         made.word->set_color(on ? switch_on_text : gray);
         made.word->set_text(on ? on_word : off_word);
     }
@@ -451,7 +518,7 @@ namespace {
 
         Element* shade = nullptr;
         Panel* panel = nullptr;
-        Label* title = nullptr;
+        Element* title = nullptr; // the page's title, a letter of the HUD font for each character
         std::array<Row*, page_count> tabs{};
         std::array<Label*, page_count> tab_names{};
         std::array<Element*, page_count> pages{};
@@ -478,6 +545,7 @@ namespace {
 
         Clock::time_point opened{};
         std::string prompts_shown;
+        std::string star; // the game's star as recompui has it, or nothing
     } view;
 
     Element* focused() {
@@ -614,7 +682,7 @@ namespace {
             line.marks->set_display(recompui::Display::Flex);
             line.marks->set_gap(8);
             line.marks->set_flex_shrink(0);
-            line.pill = pill(context, row);
+            line.pill = pill(context, row, view.star);
             view.lines.push_back(line);
             row->focused = [at]() {
                 if (view.chosen != at) {
@@ -703,7 +771,7 @@ namespace {
         switch (element.kind) {
         case Kind::Button: chip(context, option.row, "Press", text_color); break;
         case Kind::Checkbox:
-            option.pill = pill(context, option.row);
+            option.pill = pill(context, option.row, view.star);
             set_pill(option.pill, element.checked);
             break;
         case Kind::Slider: {
@@ -946,9 +1014,28 @@ namespace {
         }
     }
 
+    // A page's title in the game's HUD font, as its own menus' titles are; a letter the game has no picture of (the US
+    // game has no J, Q, V, X or Z) is drawn in the menu's bold font.
+    void show_title(Page page) {
+        ContextId context = view.context;
+        view.title->clear_children();
+        for (const char* c = page_titles[page]; *c != 0; c++) {
+            const auto letter = view.contents.art.letters.find(*c);
+            if (letter == view.contents.art.letters.end()) {
+                text(context, view.title, std::string(1, *c), title_size, title_yellow, 700);
+                continue;
+            }
+            Element* glyph = context.create_element<recompui::Image>(view.title, hud_image(letter->second));
+            glyph->set_width(title_glyph);
+            glyph->set_height(title_glyph);
+            glyph->set_margin_right(-title_glyph / 4); // the game sets its HUD letters 12 of their 16 texels apart
+            glyph->set_flex_shrink(0);
+        }
+    }
+
     void choose_page(Page page, bool focus_it) {
         view.page = page;
-        view.title->set_text(page_titles[page]);
+        show_title(page);
         for (size_t at = 0; at < page_count; at++) {
             view.pages[at]->set_display(at == page ? recompui::Display::Flex : recompui::Display::None);
             view.tabs[at]->set_border_color(at == page ? text_color : transparent);
@@ -1196,9 +1283,11 @@ namespace {
         header->set_align_items(recompui::AlignItems::Center);
         header->set_gap(12);
         header->set_flex_shrink(0);
-        view.title = text(context, header, page_titles[Mods], title_size, title_yellow, 700);
-        view.title->set_letter_spacing(4);
+        view.title = context.create_element<Element>(header);
+        view.title->set_display(recompui::Display::Flex);
+        view.title->set_align_items(recompui::AlignItems::Center);
         view.title->set_margin_right(28);
+        view.title->set_flex_shrink(0);
         for (size_t at = 0; at < page_count; at++) {
             Row* tab = context.create_element<Row>(header, false);
             view.tabs[at] = tab;
@@ -1304,8 +1393,13 @@ namespace {
                                           [](const ModRow& a, const ModRow& b) { return a.id == b.id; });
         const bool same_commands = contents.commands.size() == view.contents.commands.size();
         const bool first = view.rows.empty() && view.contents.mods.empty();
+        const bool same_art = contents.art.letters == view.contents.art.letters && contents.art.star == view.contents.art.star;
         view.contents = contents;
-        if (!same_mods || first) {
+        if (!same_art) {
+            view.star = hud_image(contents.art.star);
+            show_title(view.page);
+        }
+        if (!same_mods || !same_art || first) {
             const bool focus_was_in_list = std::find(view.rows.begin(), view.rows.end(), focused()) != view.rows.end();
             build_rows();
             build_details();

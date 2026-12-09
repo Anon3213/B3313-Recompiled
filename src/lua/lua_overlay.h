@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,13 @@ namespace a2ae_lua::overlay {
     // going into a mod's details and out of them, and something refused.
     enum class Sound : uint8_t { Move, Choose, Open, Close, In, Out, Refuse };
 
+    // Pictures of the game's own HUD, as its memory holds them when the menu opens: 16 by 16 texels of RGBA 5551 each,
+    // its font's letters by character (those the game has) and its star, empty if the game has none loaded.
+    struct HudArt {
+        std::map<char, std::vector<uint16_t>> letters;
+        std::vector<uint16_t> star;
+    };
+
     struct Handlers {
         // The player pressed a button or changed an element's value.
         std::function<void(const Element&)> changed;
@@ -96,6 +104,8 @@ namespace a2ae_lua::overlay {
         // The player switched a mod on or off.
         std::function<Switched(const ModRow&)> switched;
         std::function<void(Sound)> sound;
+        // The game's HUD art, read on the game's thread as the menu opens.
+        std::function<HudArt()> art;
     };
 
     // Adds an element to its mod's menu and gives its number.
