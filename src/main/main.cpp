@@ -540,7 +540,31 @@ static LONG WINAPI write_first_fault(EXCEPTION_POINTERS* exception) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+#ifdef A2AE_LIVE
+// A fault that ends the game, whether or not a dump is asked for: the Lua mods are told, so that if one of their
+// functions was running the next start runs none and names it (a2ae_lua::note_crash). Seen first, as above, so that
+// another program's filter cannot hide it.
+static LONG WINAPI tell_mods_of_fault(EXCEPTION_POINTERS* exception) {
+    switch (exception->ExceptionRecord->ExceptionCode) {
+    case EXCEPTION_ACCESS_VIOLATION:
+    case EXCEPTION_STACK_OVERFLOW:
+    case EXCEPTION_ILLEGAL_INSTRUCTION:
+    case EXCEPTION_PRIV_INSTRUCTION:
+    case EXCEPTION_INT_DIVIDE_BY_ZERO:
+    case EXCEPTION_IN_PAGE_ERROR:
+        a2ae_lua::note_crash();
+        break;
+    default:
+        break;
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 static void catch_crashes() {
+#ifdef A2AE_LIVE
+    AddVectoredExceptionHandler(1, tell_mods_of_fault);
+#endif
     const DWORD length = GetEnvironmentVariableW(L"A2AE_CRASH_DUMP", crash_dump_path, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) {
         return;

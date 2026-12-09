@@ -34,6 +34,13 @@ namespace a2ae_lua::overlay {
         int callback = 0; // the mod's function, as the caller keeps it
     };
 
+    // What a mod cost over the last second (thirty of the game's frames), shown beside its name.
+    struct ModCost {
+        double average_ms = 0; // the time a frame spent in its functions, on average
+        double worst_ms = 0;   // and in the frame that took the longest
+        size_t bytes = 0;      // Lua's memory that its functions made and that is still held
+    };
+
     // A mod as the list of mods shows it, with its switch.
     struct ModRow {
         std::string id;
@@ -43,6 +50,11 @@ namespace a2ae_lua::overlay {
         std::string status; // a word after its name for what became of it ("not run", "stopped"), or nothing
         std::string note;   // why, shown under the list while the row is chosen
         bool enabled = true;
+        // What it uses that is not here (functions not written, events never called, DynOS files), which marks it
+        // "partial".
+        std::vector<std::string> missing;
+        bool measured = false; // whether `cost` is known: only for a mod that runs, from its first second
+        ModCost cost;
     };
 
     // What switching a mod did besides: the mods switched off with it, by id, and what to tell the player.
@@ -81,6 +93,8 @@ namespace a2ae_lua::overlay {
     void set_mods(std::vector<ModRow> mods);
     // Says what became of a mod since the game started: its status word and why.
     void set_mod_status(const std::string& id, std::string status, std::string note);
+    void set_mod_cost(const std::string& id, const ModCost& cost);
+    void set_mod_missing(const std::string& id, std::vector<std::string> missing);
 
     // A line for the chat, shown ten seconds as sm64coopdx shows one. Its colour marks colour what follows them.
     void message(const std::string& line);

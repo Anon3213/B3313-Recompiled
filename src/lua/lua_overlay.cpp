@@ -539,6 +539,67 @@ namespace {
         return text.data();
     }
 
+    // A time, to a hundredth of a millisecond, or in the footer (`finer`) to a thousandth below that. A mod whose
+    // functions ran at all never shows 0: that is for one that did not.
+    std::string milliseconds(double ms, bool finer = false) {
+        std::array<char, 32> text{};
+        if (ms == 0) {
+            return "0 ms";
+        }
+        if (ms < 0.01 && !finer) {
+            return "<0.01 ms";
+        }
+        std::snprintf(text.data(), text.size(), ms < 0.01 ? "%.3f ms" : "%.2f ms", ms);
+        return text.data();
+    }
+
+    std::string memory(size_t bytes) {
+        constexpr size_t kilobyte = 1024;
+        constexpr size_t megabyte = kilobyte * kilobyte;
+        std::array<char, 32> text{};
+        if (bytes > 0 && bytes < kilobyte / 2) {
+            return "<1 KB";
+        }
+        if (bytes < megabyte) {
+            std::snprintf(text.data(), text.size(), "%zu KB", (bytes + kilobyte / 2) / kilobyte);
+        } else {
+            std::snprintf(text.data(), text.size(), "%.1f MB", static_cast<double>(bytes) / megabyte);
+        }
+        return text.data();
+    }
+
+    // What a mod cost, as its row shows it at its right: the time of an average frame and the memory it holds.
+    std::string cost_column(const ModRow& mod) {
+        return mod.measured ? milliseconds(mod.cost.average_ms) + "  " + memory(mod.cost.bytes) : std::string{};
+    }
+
+    // What a mod uses that does nothing here, in a sentence: the first few by name and how many more, which the log
+    // names each of.
+    std::string partial_sentence(const ModRow& mod) {
+        constexpr size_t named_most = 3;
+        if (mod.missing.empty()) {
+            return {};
+        }
+        std::string list;
+        const size_t named = std::min(mod.missing.size(), named_most);
+        for (size_t at = 0; at < named; at++) {
+            const bool last = at + 1 == named && mod.missing.size() <= named_most;
+            list += (at == 0 ? "" : last ? " and " : ", ") + mod.missing[at];
+        }
+        if (mod.missing.size() > named_most) {
+            list += " and " + std::to_string(mod.missing.size() - named_most) + " more (in the log)";
+        }
+        return "Partial here: it uses " + list + ", which " + (mod.missing.size() == 1 ? "is" : "are") + " not here.";
+    }
+
+    std::string cost_sentence(const ModRow& mod) {
+        if (!mod.measured) {
+            return {};
+        }
+        return "In the last second: " + milliseconds(mod.cost.average_ms, true) + " a frame, " +
+               milliseconds(mod.cost.worst_ms, true) + " in its slowest. It holds " + memory(mod.cost.bytes) + ".";
+    }
+
     std::string label(const Row& row, bool is_selected) {
         switch (row.what) {
         case Row::OpenMenu: return row.text + "  >";
@@ -550,7 +611,11 @@ namespace {
         case Row::OneCommand: return "/" + commands[row.index].name + "  " + commands[row.index].description;
         case Row::OneMod: {
             const ModRow& mod = mods[row.index];
-            return std::string{ mod.enabled ? "[x] " : "[ ] " } + mod.name + (mod.status.empty() ? "" : "  (" + mod.status + ")");
+            std::string marks = mod.status;
+            if (!mod.missing.empty()) {
+                marks += (marks.empty() ? "" : ", ") + std::string{ "partial" };
+            }
+            return std::string{ mod.enabled ? "[x] " : "[ ] " } + mod.name + (marks.empty() ? "" : "  (" + marks + ")");
         }
         default: break;
         }
@@ -591,10 +656,11 @@ namespace {
             return "Applies the next time the game starts";
         }
         if (page == Page::Mods && selected < list.size()) {
-            // What became of the mod first, then what it says of itself.
+            // What became of the mod first, what it uses that is not here, what it cost, then what it says of itself.
             const ModRow& mod = mods[list[selected].index];
             std::string about = mod.note;
-            for (const std::string& part : { mod.category.empty() ? std::string{} : "Category: " + mod.category + ".", mod.description }) {
+            for (const std::string& part : { partial_sentence(mod), cost_sentence(mod),
+                                             mod.category.empty() ? std::string{} : "Category: " + mod.category + ".", mod.description }) {
                 if (!part.empty()) {
                     about += (about.empty() ? "" : " ") + part;
                 }
@@ -634,7 +700,17 @@ namespace {
                 draw::text(">", panel_left + 8, y, pixel, yellow);
             }
             const draw::Color color = !can_be_chosen(row) ? gray : row.what == Row::OpenLog && faults != 0 ? red : white;
-            draw::text(fitted(label(row, is_selected), text_most), text_left, y, pixel, color);
+            float label_most = text_most;
+            if (row.what == Row::OneMod) {
+                // The mod's cost at the row's right, short of the marks that say there are more rows, and its name in
+                // the room left.
+                if (const std::string cost = cost_column(mods[row.index]); !cost.empty()) {
+                    const float cost_left = mark_left - 4 - draw::text_width(cost, pixel.x);
+                    draw::text(cost, cost_left, y, pixel, gray);
+                    label_most = cost_left - 6 - text_left;
+                }
+            }
+            draw::text(fitted(label(row, is_selected), label_most), text_left, y, pixel, color);
         }
         // More rows than the page shows: a mark at the side where the rest are.
         if (first > 0) {
@@ -800,6 +876,23 @@ void a2ae_lua::overlay::set_mod_status(const std::string& id, std::string status
         if (mod.id == id) {
             mod.status = std::move(status);
             mod.note = std::move(note);
+        }
+    }
+}
+
+void a2ae_lua::overlay::set_mod_cost(const std::string& id, const ModCost& cost) {
+    for (ModRow& mod : mods) {
+        if (mod.id == id) {
+            mod.measured = true;
+            mod.cost = cost;
+        }
+    }
+}
+
+void a2ae_lua::overlay::set_mod_missing(const std::string& id, std::vector<std::string> missing) {
+    for (ModRow& mod : mods) {
+        if (mod.id == id) {
+            mod.missing = std::move(missing);
         }
     }
 }

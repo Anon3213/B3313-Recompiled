@@ -118,6 +118,10 @@ namespace a2ae_lua {
 
     // This program's version, as mods are told it in B3313_RECOMPILED_VERSION; given once, before the game starts.
     void set_program_version(std::string_view version);
+
+    // From the program's crash handler, at a fault that will end it: if a mod's function was running on the thread
+    // that faulted, says which in the mods folder, so that the next start runs no mod and names it. Once at most.
+    void note_crash();
 } // namespace a2ae_lua
 
 namespace a2ae_live {

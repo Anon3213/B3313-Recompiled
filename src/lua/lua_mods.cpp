@@ -21,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -91,6 +92,38 @@ namespace {
 #define X(name) "HOOK_" #name,
         B3313_LUA_EVENTS(X)
 #undef X
+    };
+
+    // The events this program calls: a mod that hooks another is marked partial in the list, as nothing here calls
+    // it. Each one a hook in run_game_hook, run_frame or start calls; keep this in step with them.
+    constexpr Event events_called[] = {
+        UPDATE,
+        MARIO_UPDATE,
+        BEFORE_MARIO_UPDATE,
+        ON_SET_MARIO_ACTION,
+        BEFORE_SET_MARIO_ACTION,
+        BEFORE_PHYS_STEP,
+        ON_HUD_RENDER,
+        ON_HUD_RENDER_BEHIND,
+        ALLOW_INTERACT,
+        ON_INTERACT,
+        ON_INTERACTIONS,
+        ON_LEVEL_INIT,
+        ON_WARP,
+        BEFORE_WARP,
+        ON_SYNC_VALID,
+        ON_OBJECT_LOAD,
+        ON_OBJECT_UNLOAD,
+        ON_SET_CAMERA_MODE,
+        ON_CHANGE_CAMERA_ANGLE,
+        ON_SCREEN_TRANSITION,
+        ON_DIALOG,
+        ON_DEATH,
+        USE_ACT_SELECT,
+        ALLOW_HAZARD_SURFACE,
+        ALLOW_FORCE_WATER_ACTION,
+        ON_PLAY_SOUND,
+        ON_MODS_LOADED,
     };
 
     // The game functions hooked, in the order of the numbers run_game_hook is given.
@@ -960,6 +993,8 @@ namespace {
     }
 
     int l_unwritten(lua_State* L);
+    // Marks the mod whose code is running partial: it uses `what`, which is not here (below, under Mods).
+    void note_missing(lua_State* L, const std::string& what);
 
     // One of sm64coopdx's own names: a behavior's or a model's number, a constant of its enums, or a function of
     // its API that nothing here carries out.
@@ -1005,6 +1040,7 @@ namespace {
             const int32_t address = a2ae_live::function_address(name);
             if (address == 0) {
                 // The game has the function in the decompilation and B3313 rewrote it, so its name is lost.
+                note_missing(L, name);
                 lua_pushnil(L);
                 return 1;
             }
@@ -1406,6 +1442,7 @@ namespace {
     // real one returns, and says so once.
     int l_unwritten(lua_State* L) {
         complain(std::string{ lua_tostring(L, lua_upvalueindex(1)) } + " does nothing here yet");
+        note_missing(L, lua_tostring(L, lua_upvalueindex(1)));
         switch (lua_tointeger(L, lua_upvalueindex(2))) {
         case 'n': lua_pushinteger(L, 0); return 1;
         case 'b': lua_pushboolean(L, 0); return 1;
@@ -1776,12 +1813,17 @@ namespace {
         }
         lua_pushvalue(L, 2);
         callbacks.at(static_cast<size_t>(event)).push_back(luaL_ref(L, LUA_REGISTRYINDEX));
+        if (std::find(std::begin(events_called), std::end(events_called), event) == std::end(events_called)) {
+            complain(std::string{ event_names[event] } + " is hooked, and nothing here calls it yet");
+            note_missing(L, event_names[event]);
+        }
         return 0;
     }
 
     // Registered and not yet called by anything: said once, so that a mod's writer knows.
     int l_not_yet(lua_State* L) {
         complain(std::string{ lua_tostring(L, lua_upvalueindex(1)) } + " does nothing here yet");
+        note_missing(L, lua_tostring(L, lua_upvalueindex(1)));
         return 0;
     }
 
@@ -2890,11 +2932,6 @@ end
 
     // --- Mods ---
 
-    int traceback(lua_State* L) {
-        luaL_traceback(L, L, lua_tostring(L, 1), 1);
-        return 1;
-    }
-
     // The mods that run, in the order they load. A mod's number here is what this layer knows it by: each function a
     // mod made is its mod's, by the chunk it was made in, and so is each block of Lua's memory made while one of its
     // functions ran. Number 0 is this layer itself (its prelude, the functions it gives in C).
@@ -2916,6 +2953,51 @@ end
             }
         }
         return 0;
+    }
+
+    // The mod of the innermost function of a mod on L's stack, from `level` (0 the function running) outward, or 0:
+    // the mod whose code is running, through this layer's own functions and Lua's.
+    size_t innermost_mod(lua_State* L, int level) {
+        lua_Debug info{};
+        for (; lua_getstack(L, level, &info) != 0; level++) {
+            if (lua_getinfo(L, "S", &info) != 0 && info.source[0] == '@') {
+                if (const size_t mod = mod_of_chunk(info.source + 1); mod != 0) {
+                    return mod;
+                }
+            }
+        }
+        return 0;
+    }
+
+    // What each mod that runs uses that is not here, in the order it was first used, as the list shows it. What a
+    // mod's files are is known before it runs (choose_mods); what it calls and hooks is added as it does.
+    std::vector<std::vector<std::string>> missing(1);
+
+    void add_missing(size_t mod, const std::string& what) {
+        if (mod == 0 || mod >= missing.size() || std::find(missing[mod].begin(), missing[mod].end(), what) != missing[mod].end()) {
+            return;
+        }
+        missing[mod].push_back(what);
+        overlay::set_mod_missing(loaded.at(mod).info.id, missing[mod]);
+    }
+
+    void note_missing(lua_State* L, const std::string& what) {
+        add_missing(innermost_mod(L, 1), what);
+    }
+
+    // The mod a fault is of: the mod whose code was running when it was raised. The message handler of each call into
+    // the mods finds it on the stack, before Lua unwinds it.
+    size_t fault_mod = 0;
+
+    int traceback(lua_State* L) {
+        fault_mod = innermost_mod(L, 1);
+        if (lua_isstring(L, 1) == 0) {
+            // error() may be given any value: one that is no text is named by its type.
+            lua_pushfstring(L, "an error that is a %s, not text", luaL_typename(L, 1));
+            lua_replace(L, 1);
+        }
+        luaL_traceback(L, L, lua_tostring(L, 1), 1);
+        return 1;
     }
 
     // The mod a function is: by the chunk it was made in, found once and then kept beside it.
@@ -2946,15 +3028,16 @@ end
         return owner;
     }
 
-    // A mod's script failed: its fault goes to the log, once for each text, and the notice sm64coopdx gives of the
-    // mod is shown each time. The mod is the one whose file the fault names, or else `owner`, the mod whose function
-    // was called (a fault such as running out of memory names no file).
-    void report_fault(const char* what, size_t owner, const std::string& fault) {
-        complain(std::string{ what } + ": " + fault, true);
-        const size_t mod = mod_of_chunk(fault) != 0 ? mod_of_chunk(fault) : owner;
-        if (mod != 0) {
-            overlay::fault(loaded.at(mod).info.name);
+    // A mod's script failed: its fault goes to the log, named by its mod, once for each text, and the notice
+    // sm64coopdx gives of the mod is shown each time. `what` is what the call was for (an event, a file, a command).
+    void report_fault(const char* what, size_t mod, const std::string& fault) {
+        if (mod == 0) {
+            complain(std::string{ what } + ": " + fault, true);
+            return;
         }
+        const std::string& name = loaded.at(mod).info.name;
+        complain(name + " (" + what + "): " + fault, true);
+        overlay::fault(name);
     }
 
     // A mod stopped runs no more of its functions until the game starts again: not its hooks, behaviors, actions,
@@ -3045,6 +3128,7 @@ end
     size_t memory_total = 0;
     std::vector<size_t> memory_held(1); // by mod number; as long as `loaded` before a mod runs
     bool memory_ran_out = false;
+    size_t memory_refused_to = 0; // the mod whose call was refused a block last: a memory fault's mod
 
     void* allocate(void* /*unused*/, void* block, size_t old_size, size_t new_size) {
         uint8_t* const base = block != nullptr ? static_cast<uint8_t*>(block) - block_head : nullptr;
@@ -3063,6 +3147,7 @@ end
         }
         if (new_size > old_size && calls_deep > 0 && memory_total - old_size + new_size > memory_budget) {
             memory_ran_out = true;
+            memory_refused_to = running;
             return nullptr;
         }
         void* moved = std::realloc(base, new_size + block_head);
@@ -3142,6 +3227,45 @@ end
         }
     }
 
+    // --- What each mod costs ---
+
+    // The time each mod's functions ran, by mod number: in the frame going on, and over the frames of the second
+    // going on, in all and in its slowest frame. A call charges the mod running until then up to its start, and its
+    // own mod from there to its end, so that a mod's time leaves out what it called of other mods' (an event a game
+    // function it called runs).
+    using Clock = std::chrono::steady_clock;
+    std::vector<Clock::duration> spent_this_frame(1);
+    std::vector<Clock::duration> spent_this_second(1);
+    std::vector<Clock::duration> slowest_this_second(1);
+    Clock::time_point charged_until;
+    int frames_this_second = 0;
+    constexpr int frames_a_second = 30; // the game's
+
+    // At each frame's start: the frame gone is added up, and once a second each mod's cost is shown in the list.
+    void tally_frame() {
+        for (size_t mod = 1; mod < loaded.size(); mod++) {
+            spent_this_second[mod] += spent_this_frame[mod];
+            slowest_this_second[mod] = std::max(slowest_this_second[mod], spent_this_frame[mod]);
+            spent_this_frame[mod] = {};
+        }
+        if (++frames_this_second < frames_a_second) {
+            return;
+        }
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        for (size_t mod = 1; mod < loaded.size(); mod++) {
+            overlay::set_mod_cost(loaded[mod].info.id, { Milliseconds{ spent_this_second[mod] }.count() / frames_a_second,
+                                                         Milliseconds{ slowest_this_second[mod] }.count(), memory_held.at(mod) });
+            spent_this_second[mod] = {};
+            slowest_this_second[mod] = {};
+        }
+        frames_this_second = 0;
+    }
+
+    // What the call into the mods that is running was for (an event's name, a file's, a command's), which a crash is
+    // told by (a2ae_lua::note_crash), and the thread the mods run on.
+    const char* running_what = "";
+    std::thread::id mods_thread;
+
     // Runs the function under the arguments on the stack's top, as lua_pcall does, and reports a fault. A function of
     // a stopped mod is not run, nor any while a call that ran too long is being ended.
     bool call(lua_State* L, int arguments, int results, const char* what) {
@@ -3153,22 +3277,40 @@ end
         }
         lua_pushcfunction(L, traceback);
         lua_insert(L, function);
-        const size_t outer = running;
-        running = owner;
-        if (calls_deep++ == 0) {
-            call_began = std::chrono::steady_clock::now();
+        const Clock::time_point began = Clock::now();
+        if (calls_deep > 0) {
+            spent_this_frame.at(running) += began - charged_until;
         }
+        charged_until = began;
+        const size_t outer = running;
+        const char* const outer_what = running_what;
+        running = owner;
+        running_what = what;
+        if (calls_deep++ == 0) {
+            call_began = began;
+        }
+        fault_mod = 0;
+        memory_refused_to = 0;
         const int status = lua_pcall(L, arguments, results, function);
         calls_deep--;
+        const Clock::time_point ended = Clock::now();
+        spent_this_frame.at(owner) += ended - charged_until;
+        charged_until = ended;
         running = outer;
+        running_what = outer_what;
         if (status != LUA_OK) {
             const char* text = lua_tostring(L, -1);
             const std::string fault = status == LUA_ERRMEM ? "the memory all mods may hold is used up"
                                       : text != nullptr    ? text
                                                            : "a fault";
             lua_pop(L, 1);
+            // The mod whose code raised it, as the message handler found it, or whose call ran out of memory (Lua
+            // calls no handler then); else the mod whose function was called.
+            const size_t culprit = status == LUA_ERRRUN && fault_mod != 0      ? fault_mod
+                                   : status == LUA_ERRMEM && memory_refused_to != 0 ? memory_refused_to
+                                                                                   : owner;
             if (!stopping) { // the stop is said once, by settle
-                report_fault(what, owner, fault);
+                report_fault(what, culprit, fault);
             }
         }
         lua_remove(L, function);
@@ -3218,7 +3360,7 @@ end
         if (!good) {
             complain(chunk + " could not be read");
         } else if (luaL_loadbufferx(L, source.data(), source.size(), ("@" + chunk).c_str(), "t") != LUA_OK) {
-            report_fault("reading a mod's file", 0, lua_tostring(L, -1));
+            report_fault("reading its file", loaded_by_id.at(mod_id), lua_tostring(L, -1));
             lua_pop(L, 1);
             good = false;
         } else {
@@ -3726,16 +3868,114 @@ end
         return 1;
     }
 
+    // --- Starting after a crash ---
+
+    // A mod can stop the whole game (a pointer it wrote that the game then follows to nowhere), and one that does so
+    // as the game starts would stop it at every start. So, as Don't Starve Together has it: while mods run, a mark is
+    // in the mods folder, taken away once the game has played a minute with them, or when it closes. A start that
+    // finds it runs no mod that time, says so, and takes it away, so that the start after runs them again. A crash
+    // while a mod's function runs leaves the mark however late it comes, with what ran (a2ae_lua::note_crash).
+    constexpr const char* mark_name = "game-running.txt";
+    constexpr std::chrono::seconds mark_kept{ 60 };
+    std::filesystem::path mark_path;   // the mark's, while mods run
+    bool mark_there = false;
+    Clock::time_point mods_began;
+
+    void take_mark_away() {
+        if (mark_there) {
+            mark_there = false;
+            std::error_code error;
+            std::filesystem::remove(mark_path, error);
+        }
+    }
+
+    // What the mark a start found says: the game before stopped with mods running, and, if it was in a mod's
+    // function, which and what it ran.
+    struct Stopped {
+        bool before = false;
+        std::string mod_id;
+        std::string mod_name;
+        std::string what;
+    };
+
+    Stopped read_mark(const std::filesystem::path& path) {
+        Stopped stopped;
+        std::error_code error;
+        if (!std::filesystem::exists(path, error)) {
+            return stopped;
+        }
+        stopped.before = true;
+        {
+            std::ifstream file{ path };
+            for (std::string line; std::getline(file, line);) {
+                for (auto [key, value] : { std::pair{ "mod: ", &stopped.mod_id }, std::pair{ "name: ", &stopped.mod_name },
+                                           std::pair{ "ran: ", &stopped.what } }) {
+                    if (line.starts_with(key)) {
+                        *value = line.substr(std::strlen(key));
+                    }
+                }
+            }
+        } // closed, as Windows removes no file that is open
+        if (!std::filesystem::remove(path, error)) {
+            say("could not take away " + std::string{ mark_name } + " in the mods folder: the next start runs no mod either", true);
+        }
+        return stopped;
+    }
+
+    // When the game before stopped, as the chat and the list say it: " while <mod> ran <what>", or what the mark
+    // says by being there.
+    std::string when_it_stopped(const Stopped& stopped) {
+        return stopped.mod_name.empty() ? " within a minute of starting with Lua mods"
+                                        : " while " + stopped.mod_name + " ran " + stopped.what;
+    }
+
+    void leave_mark() {
+        std::ofstream file{ mark_path, std::ios::trunc };
+        file << "B3313 Recompiled is running with Lua mods. If the game stops before it takes this file away, the next "
+                "start runs without them.\n";
+        mark_there = file.good();
+        mods_began = Clock::now();
+        static const bool at_exit = std::atexit(take_mark_away) == 0;
+        (void)at_exit;
+    }
+
     // --- Starting ---
 
+    // What a mod's files hold that is not read here: DynOS's folders, sounds (nothing here plays them) and compiled
+    // Lua.
+    std::vector<std::string> files_not_read(const modlist::Mod& mod) {
+        static const std::pair<const char*, const char*> folders[] = {
+            { "actors/", "DynOS models (actors)" }, { "data/", "DynOS behaviors (data)" }, { "textures/", "DynOS textures" },
+            { "levels/", "DynOS levels" },          { "sound/", "sound files" },
+        };
+        std::vector<std::string> found;
+        for (const auto& [folder, what] : folders) {
+            if (std::any_of(mod.all_files.begin(), mod.all_files.end(), [&](const std::string& file) { return file.starts_with(folder); })) {
+                found.emplace_back(what);
+            }
+        }
+        if (std::any_of(mod.all_files.begin(), mod.all_files.end(), [](const std::string& file) { return file.ends_with(".luac"); })) {
+            found.emplace_back("compiled Lua (.luac)");
+        }
+        return found;
+    }
+
     // Which of the mods that are on run: all but one that shares an `incompatible` tag with a mod before it in the
-    // load order. The rows of the list's mods page say what became of each: one not run shows as off, as it is, and
+    // load order, and none when the game stopped with mods the time before. The rows of the list's mods page say what
+    // became of each: a switch shows whether the mod runs at the next start, so one not run for a tag shows as off, and
     // switching it on switches off the one it gave way to (switch_mod).
-    std::vector<overlay::ModRow> choose_mods(const std::vector<modlist::Mod>& mods) {
+    std::vector<overlay::ModRow> choose_mods(const std::vector<modlist::Mod>& mods, const Stopped& stopped) {
         std::vector<overlay::ModRow> rows;
         for (const modlist::Mod& mod : mods) {
-            overlay::ModRow row{ mod.id, mod.name, mod.description, mod.category, {}, {}, mod.enabled };
-            if (mod.enabled) {
+            overlay::ModRow row{ mod.id, mod.name, mod.description, mod.category, {}, {}, mod.enabled, files_not_read(mod) };
+            if (mod.enabled && stopped.before) {
+                row.status = "not run";
+                row.note = mod.id == stopped.mod_id
+                               ? "Not run this time: the game stopped last time while this mod ran " + stopped.what +
+                                     ". It runs again at the next start; switch it off if the game stops again."
+                               : "Not run this time, as the game stopped last time" + when_it_stopped(stopped) +
+                                     ". It runs again at the next start.";
+            } else if (mod.enabled) {
                 std::string tag;
                 const auto clash = std::find_if(loaded.begin() + 1, loaded.end(), [&](const LoadedMod& other) {
                     tag = modlist::shared_tag(mod, other.info);
@@ -3750,9 +3990,16 @@ end
                 } else {
                     loaded_by_id[mod.id] = loaded.size();
                     loaded.push_back({ mod });
+                    missing.push_back(row.missing);
+                    for (const std::string& what : row.missing) {
+                        say(mod.name + " has " + what + ", which this program does not read");
+                    }
                 }
             }
             rows.push_back(std::move(row));
+        }
+        for (auto* by_mod : { &spent_this_frame, &spent_this_second, &slowest_this_second }) {
+            by_mod->resize(loaded.size());
         }
         memory_held.resize(loaded.size());
         return rows;
@@ -3912,18 +4159,31 @@ end
             lua_pop(L, 1);
         }
         set_versions(L);
-        overlay::set_mods(choose_mods(mods));
+        mark_path = modlist::folder() / mark_name;
+        const Stopped stopped = read_mark(mark_path);
+        overlay::set_mods(choose_mods(mods, stopped));
         make_active_mods(L);
         seal(L);
+        mods_thread = std::this_thread::get_id();
+        if (loaded.size() > 1) {
+            leave_mark();
+        }
         for (size_t number = 1; number < loaded.size(); number++) {
             load_mod(L, loaded[number].info);
         }
         lua_pushnil(L);
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
+        constexpr const char* opens = "F2, or L while the game is paused, opens their list";
+        if (stopped.before) {
+            const std::string when = when_it_stopped(stopped);
+            say("The game stopped last time" + when + ", so no mod runs this time");
+            overlay::message("The game stopped last time" + when + ", so no Lua mod runs this time. " + opens +
+                             ": those switched on run at the next start.");
+            return;
+        }
         const size_t count = loaded.size() - 1;
-        overlay::message(std::to_string(count) + (count == 1 ? " Lua mod is" : " Lua mods are") +
-                         " loaded. F2, or L while the game is paused, opens their list.");
+        overlay::message(std::to_string(count) + (count == 1 ? " Lua mod is" : " Lua mods are") + " loaded. " + opens + ".");
     }
 
     // --- Events ---
@@ -4182,6 +4442,27 @@ void a2ae_lua::set_program_version(std::string_view version) {
     program_version = version;
 }
 
+void a2ae_lua::note_crash() {
+    static bool noted = false;
+    if (noted || std::this_thread::get_id() != mods_thread || calls_deep == 0 || mark_path.empty() || running == 0) {
+        return;
+    }
+    noted = true;
+    // Into the mark, made anew if it was taken away: C's own file functions, as the crash may have left anything
+    // that allocates unsure.
+#ifdef _WIN32
+    std::FILE* file = _wfopen(mark_path.c_str(), L"ab");
+#else
+    std::FILE* file = std::fopen(mark_path.c_str(), "ab");
+#endif
+    if (file == nullptr) {
+        return;
+    }
+    const modlist::Mod& mod = loaded[running].info;
+    std::fprintf(file, "mod: %s\nname: %s\nran: %s\n", mod.id.c_str(), mod.name.c_str(), running_what);
+    std::fclose(file);
+}
+
 const uint8_t* a2ae_lua::skip_function() {
     return &skip_flag;
 }
@@ -4204,6 +4485,10 @@ void a2ae_lua::run_frame(uint8_t* rdram, recomp_context* ctx) {
     recomp_context* const outer = game_ctx;
     game_ctx = ctx;
     Timed::frame();
+    tally_frame();
+    if (mark_there && Clock::now() - mods_began > mark_kept) {
+        take_mark_away();
+    }
     const Timed timed;
     if (lua_checkstack(state, stack_for_a_hook) == 0) {
         game_ctx = outer;

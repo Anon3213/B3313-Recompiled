@@ -25,7 +25,11 @@ screen uses); **F2** opens it wherever the game is. It has:
   the game starts. A mod's category and description are shown under the list while it is chosen, and what became of
   it: "not run" for one that shares an `incompatible` tag with a mod before it (the two do not both run, as in
   sm64coopdx: switching it on switches the other off, and says so), "stopped" for one stopped for safety (below),
-  with why;
+  with why. "partial" marks a mod that uses what is not here: a function not written yet, an event nothing here calls,
+  DynOS folders, sound files or `.luac` files (from its files before it runs, and from what it calls as it does); the
+  first few are named under the list and all in the log. Beside each mod that runs is what it cost over the last
+  second (thirty frames): the time a frame spent in its functions on average, leaving out the time of other mods'
+  functions it called, and Lua's memory it made and holds; under the list, also its slowest frame;
 - a log of what mods printed and of where their scripts failed.
 
 It is worked as sm64coopdx's panels are. The stick, the D-pad or the arrow keys move, and go on moving while held. A,
@@ -38,9 +42,19 @@ chosen than typed.
 
 **What mods say.** A line a mod says in the chat is shown at the lower left for ten seconds, and a popup at the upper
 right for six. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
-sm64coopdx, and the fault is in the list's log. All of it is also in `log.txt` in the mods folder, written anew each
-time the game starts, and in the program's output with `lua:` before it. A fault, or a part of the API a mod uses that
-is not here, is said once.
+sm64coopdx, and the fault is in the list's log as `<the mod> (<what it was running>): <the fault>`. The mod is the one
+whose code raised the fault, found on Lua's stack as it is raised (so a mod calling another's function that fails
+does not take the blame), or for a call that ran out of memory, the mod whose call it was. All of it is also in
+`log.txt` in the mods folder, written anew each time the game starts, and in the program's output with `lua:` before
+it. A fault, or a part of the API a mod uses that is not here, is said once.
+
+**After a crash.** A mod can stop the whole game, for example by writing a pointer that the game then follows to
+nowhere, and one that does so as the game starts would stop it at every start. So, as Don't Starve Together does,
+while mods run a file `game-running.txt` is in the mods folder, taken away when the game closes or has played a minute.
+A start that finds it runs no mod that time, says so in the chat and the log, and shows every mod "not run" in the
+list, with why; the start after runs the mods switched on again. On Windows a crash while a mod's function runs is
+written into that file whenever it comes, so the next start also says which mod and what it ran
+(`while <the mod> ran HOOK_UPDATE`), and that mod's row says to switch it off if the game stops again.
 
 **Safety.** A mod is a program someone else wrote, running on your PC. As in sm64coopdx, mods get no file, network or
 system access from Lua: only the `base`, `math`, `string`, `table`, `coroutine` and `utf8` libraries, without `load`,
@@ -126,7 +140,7 @@ console's own, recompiled, with its memory as the console had it. So:
 - **DynOS content,** and this will stay so: custom models, levels, textures, behaviors from `.bhv` files, and
   characters are the PC port's own systems. A mod's `actors`, `data`, `levels`, `sound` and `textures` folders are not
   read, so mods that are mostly content (character packs, level hacks such as Star Road) do not work. Compiled Lua
-  (`.luac`) is not run.
+  (`.luac`) is not run. The list marks such a mod "partial".
 - **B3313's own additions** to the game's structs and objects are not named: the tables are vanilla's, but for a
   surface's.
 
@@ -197,6 +211,17 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   refused, and adding `string.split` (also as `("x"):split()`) and `_G` names was not; another mod saw none of what
   was refused. A wrong argument to a sealed function was named as Lua names it. The compatibility mods also ran in
   1.0.2 hotfix 3, where `B3313_GAME` was `"v102h3"`.
+- Seeing what mods do (A2AE, by test mods, the list seen in pictures with keys sent to the window). A mod spending
+  about 2 ms a frame and holding 10 MB showed so beside its name, with its slowest frame under the list, and light
+  mods a fraction of a millisecond. A mod calling `network_send` and an unwritten function and hooking
+  `HOOK_ON_CHAT_MESSAGE`, and one with an `actors` folder and a `.luac` file, were marked "partial" with those named;
+  of sm64coopdx's five, Cheats, Day Night Cycle and Hide and Seek were, for events and functions not here. A fault
+  raised with a table in one mod's function, called from another mod's hook, was the first mod's. A mod that wrote a
+  pointer to nowhere into Mario's state and had the game follow it, inside its `HOOK_UPDATE`, crashed the game; the
+  next start ran no mod, said "while Crash Test ran HOOK_UPDATE" in the chat, the log and that mod's row, and the start
+  after ran both mods again. A game stopped within its first minute with no mod's function running made the next start
+  run none too; `game-running.txt` was gone after a minute of play. The safety tests above and the five mods gave the
+  same results as before. In 1.0.2 hotfix 3 the same test mods' log said the same.
 - With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
 - Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
   this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found
@@ -206,7 +231,11 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
 Not tested: `HOOK_ALLOW_HAZARD_SURFACE` at a hazard; a hook refusing the water's plunge, a dialog, a camera mode or a
 transition; a `BEFORE_WARP` that names another place; two mods answering one event; two mods' functions for one
 action, and one that returns -1; a custom action falling into water; a list longer than the screen; typing on a
-keyboard whose layout is not the US one; the safety tests in the 1.0.2 versions; and a person playing.
+keyboard whose layout is not the US one; the safety tests in the 1.0.2 versions, and there the list's costs and a
+crash;
+`game-running.txt` taken away when the game is closed (its quit prompt took no input sent from outside, so this was
+read in the code: Quit returns from `main`, which runs what takes it away); a crash on Linux, where no mod is named;
+and a person playing.
 
 A mod can make the game go round for good: Mario's action is run again whenever it gives way to another, and an
 action that asks for a change every time, refused every time by `HOOK_BEFORE_SET_MARIO_ACTION`, never ends. After
