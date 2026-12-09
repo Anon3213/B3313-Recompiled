@@ -15,6 +15,7 @@
 #ifndef B3313_LUA_MENU_H
 #define B3313_LUA_MENU_H
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,6 +23,14 @@
 #include "lua_overlay.h"
 
 namespace a2ae_lua::menu {
+    // The menu's looks, which the player picks in the settings (Graphics, "Lua Mods Menu"): the game's pause screen,
+    // the program's own menus, and B3313's drained colours.
+    enum class Look : uint32_t { Pause, Recompiled, B3313 };
+    constexpr size_t skin_count = 3;
+
+    // From any thread: the menu takes the look the next time it opens.
+    void set_look(Look look);
+
     // Everything the menu shows, as the game's thread has it.
     struct Contents {
         std::vector<overlay::ModRow> mods;

@@ -4,7 +4,9 @@
 #include "lua_overlay.h"
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
+#include <string_view>
 #include <utility>
 
 #ifdef _WIN32
@@ -29,9 +31,11 @@ namespace {
     using a2ae_lua::overlay::Pad;
     using a2ae_lua::overlay::Sound;
 
+    // The game's own look: its dialog boxes are black at alpha 150 with white text, and its titles are in its HUD
+    // letters (the pause screen's PAUSE).
     constexpr draw::Color white{ 255, 255, 255, 255 };
     constexpr draw::Color notice_red{ 255, 0, 0, 255 };
-    constexpr draw::Color popup_text{ 220, 220, 220, 255 };
+    constexpr draw::Color dialog_box{ 0, 0, 0, 150 };
 
     // Text of the font's own size, on the game's screen of 320 by 240.
     constexpr draw::Size pixel{ 1, 1 };
@@ -148,13 +152,12 @@ namespace {
     }
 
     void draw_chat() {
-        constexpr draw::Color behind{ 0, 0, 0, 180 };
         const size_t count = std::min(messages.size(), messages_shown);
         for (size_t i = 0; i < count; i++) {
             const Shown& message = messages[messages.size() - 1 - i];
             const float y = chat_bottom - static_cast<float>(i) * row_height;
             const float shows = opacity(message.frames_left);
-            draw::rect(chat_left - 3, y - 1, draw::text_width(draw::unmarked(message.text), pixel.x) + 6, row_height, faded(behind, shows));
+            draw::rect(chat_left - 3, y - 1, draw::text_width(draw::unmarked(message.text), pixel.x) + 6, row_height, faded(dialog_box, shows));
             draw::marked_text(message.text, chat_left, y, pixel, white, shows);
         }
     }
@@ -192,8 +195,12 @@ namespace {
         return all;
     }
 
-    void draw_popups() {
-        constexpr draw::Color behind{ 0, 0, 0, 220 };
+    // Each popup as a little dialog box with the game's star before its first line, as sm64coopdx marks its popups.
+    void draw_popups(const Handlers& handlers) {
+        constexpr float star_side = 9;
+        constexpr float star_room = star_side + 3;
+        const uint32_t star = handlers.hud_picture('*');
+        const float before = star != 0 ? star_room : 0;
         float y = popup_top;
         for (auto popup = popups.rbegin(); popup != popups.rend(); ++popup) {
             const std::vector<std::string> lines = rows_of(popup->text, popup_most);
@@ -203,17 +210,42 @@ namespace {
             }
             const float height = static_cast<float>(lines.size()) * row_height + 3;
             const float shows = opacity(popup->frames_left);
-            draw::rect(popup_right - width - 8, y, width + 8, height, faded(behind, shows));
+            const float left = popup_right - width - before - 8;
+            draw::rect(left, y, width + before + 8, height, faded(dialog_box, shows));
+            if (star != 0) {
+                draw::texture(star, 16, left + 3, y + 1, star_side, star_side, faded(white, shows));
+            }
             for (size_t i = 0; i < lines.size(); i++) {
-                draw::marked_text(lines[i], popup_right - width - 4, y + 2 + static_cast<float>(i) * row_height, pixel, popup_text, shows);
+                draw::marked_text(lines[i], left + before + 4, y + 2 + static_cast<float>(i) * row_height, pixel, white, shows);
             }
             y += height + 2;
         }
     }
 
-    // A line of its own in the screen's middle, across, on a dark ground.
+    // Words in the game's HUD letters across the screen's middle, each letter `side` pixels square and set 12 of its 16
+    // texels apart as the game sets them. False, with nothing drawn, if the game has no picture of one of the letters.
+    bool draw_hud_words(std::string_view words, float y, float side, const Handlers& handlers) {
+        const float advance = side * 12 / 16;
+        std::vector<uint32_t> pictures;
+        for (const char c : words) {
+            pictures.push_back(c == ' ' ? 0 : handlers.hud_picture(c));
+            if (c != ' ' && pictures.back() == 0) {
+                return false;
+            }
+        }
+        float x = std::round((draw::screen_width - advance * static_cast<float>(words.size())) / 2);
+        for (const uint32_t picture : pictures) {
+            if (picture != 0) {
+                draw::texture(picture, 16, x, y, side, side, white);
+            }
+            x += advance;
+        }
+        return true;
+    }
+
+    // A line of its own in the screen's middle, across, in a dialog box.
     void draw_centered(const std::string& text, float y, draw::Color color) {
-        constexpr draw::Color behind{ 0, 0, 0, 150 };
+        constexpr draw::Color behind = dialog_box;
         const float width = draw::text_width(text, pixel.x);
         const float x = (draw::screen_width - width) / 2;
         draw::rect(x - 4, y - 2, width + 8, row_height + 2, behind);
@@ -364,11 +396,14 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     return open || settling;
 }
 
-void a2ae_lua::overlay::draw() {
+void a2ae_lua::overlay::draw(const Handlers& handlers) {
+    constexpr float hint_letter = 12;
     if (!open) {
         draw_chat();
-        draw_popups();
-        if (paused) {
+        draw_popups(handlers);
+        // On the pause screen, how the menu opens, in the letters of the pause screen's own title where the game has
+        // them all.
+        if (paused && !draw_hud_words("L LUA MODS", hint_top, hint_letter, handlers)) {
             draw_centered("[L] Lua mods", hint_top, white);
         }
     }

@@ -106,6 +106,9 @@ namespace a2ae_lua::overlay {
         std::function<void(Sound)> sound;
         // The game's HUD art, read on the game's thread as the menu opens.
         std::function<HudArt()> art;
+        // The address the game's display lists name its HUD picture of a character by (a letter, a digit, * for the
+        // star), 0 for one it has none of.
+        std::function<uint32_t(char)> hud_picture;
     };
 
     // Adds an element to its mod's menu and gives its number.
@@ -139,7 +142,7 @@ namespace a2ae_lua::overlay {
     // read as untouched.
     bool input(const Pad& pad, const Handlers& handlers);
     // Once a frame, where the frame's drawing may be added to: the chat, popups and notices.
-    void draw();
+    void draw(const Handlers& handlers);
 } // namespace a2ae_lua::overlay
 
 #endif

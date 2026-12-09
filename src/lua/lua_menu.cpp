@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -57,26 +58,51 @@ namespace {
     using recompui::NavDirection;
     using recompui::ResourceId;
 
-    // Super Mario 64's pause screen shades the game black at alpha 110 and its dialog boxes are black at 150; its text
-    // is white. The panel is darker than a dialog box, as it holds more and smaller text over a moving game. Marks of
-    // what a mod's state is are in words and in a colour.
-    constexpr Color shade_color{ 0, 0, 0, 110 };
-    constexpr Color panel_color{ 0, 0, 0, 185 };
-    constexpr Color hairline{ 255, 255, 255, 33 };
-    constexpr Color text_color{ 242, 242, 242, 255 };
-    constexpr Color dim{ 242, 242, 242, 185 };
-    constexpr Color faint{ 242, 242, 242, 120 };
-    constexpr Color title_yellow{ 255, 217, 59, 255 };
-    constexpr Color focus_wash{ 255, 255, 255, 30 };
-    constexpr Color hover_wash{ 255, 255, 255, 14 };
+    // A skin: the menu's colours and corners, and how it shows the game's art. The marks of what a mod's state is keep
+    // their colours (below) in every skin, as they mean something.
+    struct Skin {
+        Color shade;          // over the game, behind the panel
+        Color panel;
+        Color hairline;       // the panel's border and the rules within it
+        Color text;
+        Color dim;            // descriptions
+        Color faint;          // what is least read: categories, costs, the tabs not chosen
+        Color title;          // a title's letters the game has no picture of
+        Color accent;         // a slider taken and a text box with the focus
+        Color focus;          // the ground of the row with the focus
+        Color hover;          // of the row the pointer is over, and of the chosen mod's
+        Color switch_on;      // an On switch's ground
+        Color switch_on_text;
+        Color star_on;        // the switch's star when the game's is not loaded
+        Color switch_off;
+        float radius;         // the panel's corners
+        float row_radius;
+        bool hud_title;       // titles in the game's HUD letters
+        bool drained;         // the game's art in greys
+    };
+
+    // "Pause", the first: Super Mario 64's pause screen shades the game black at alpha 110 and its dialog boxes are
+    // black at 150, with white text. The panel is darker than a dialog box, as it holds more and smaller text over a
+    // moving game. "Recompiled": the program's own settings menu's navy, blue and corners, so the two look one family.
+    // "B3313": the colours drained, as B3313's own menus and liminal places are, the HUD's letters in greys.
+    constexpr std::array<Skin, a2ae_lua::menu::skin_count> skins{ {
+        { { 0, 0, 0, 110 }, { 0, 0, 0, 185 }, { 255, 255, 255, 33 }, { 242, 242, 242, 255 }, { 242, 242, 242, 185 },
+          { 242, 242, 242, 120 }, { 255, 217, 59, 255 }, { 255, 217, 59, 255 }, { 255, 255, 255, 30 }, { 255, 255, 255, 14 },
+          { 242, 242, 242, 255 }, { 21, 23, 28, 255 }, { 214, 160, 0, 255 }, { 150, 150, 150, 255 }, 8, 6, true, false },
+        { { 2, 7, 18, 150 }, { 7, 15, 34, 240 }, { 242, 242, 242, 51 }, { 242, 242, 242, 255 }, { 204, 204, 204, 255 },
+          { 242, 242, 242, 128 }, { 242, 242, 242, 255 }, { 29, 93, 226, 255 }, { 29, 93, 226, 77 }, { 182, 194, 221, 26 },
+          { 29, 93, 226, 255 }, { 245, 245, 245, 255 }, { 255, 215, 148, 255 }, { 242, 242, 242, 77 }, 16, 8, false, false },
+        { { 0, 0, 0, 150 }, { 10, 10, 10, 220 }, { 255, 255, 255, 24 }, { 214, 214, 214, 255 }, { 214, 214, 214, 170 },
+          { 214, 214, 214, 105 }, { 200, 200, 200, 255 }, { 200, 200, 200, 255 }, { 255, 255, 255, 22 }, { 255, 255, 255, 10 },
+          { 200, 200, 200, 255 }, { 16, 16, 16, 255 }, { 120, 120, 120, 255 }, { 120, 120, 120, 255 }, 2, 2, true, true },
+    } };
+    const Skin* look = &skins[0];
+    std::atomic<uint32_t> look_wanted{ 0 }; // set_look's, taken as the menu opens
+
     constexpr Color amber{ 246, 196, 83, 255 };
     constexpr Color red{ 255, 125, 125, 255 };
     constexpr Color gray{ 190, 190, 190, 255 };
     constexpr Color orange{ 246, 160, 83, 255 };
-    constexpr Color switch_on{ 242, 242, 242, 255 };
-    constexpr Color switch_on_text{ 21, 23, 28, 255 };
-    constexpr Color star_on{ 214, 160, 0, 255 };
-    constexpr Color switch_off{ 150, 150, 150, 255 };
     constexpr Color transparent{ 0, 0, 0, 0 };
 
     // Sizes in recompui's units, a 1080th of the window's height: text at least 2 % of it.
@@ -221,10 +247,11 @@ namespace {
         if (texels.size() != static_cast<size_t>(side) * side) {
             return {};
         }
-        uint64_t hash = 1469598103934665603ULL; // FNV-1a
+        uint64_t hash = 1469598103934665603ULL; // FNV-1a, of the texels and of whether they are drained
         for (const uint16_t texel : texels) {
             hash = (hash ^ texel) * 1099511628211ULL;
         }
+        hash = (hash ^ (look->drained ? 1U : 0U)) * 1099511628211ULL;
         std::array<char, 40> name{};
         std::snprintf(name.data(), name.size(), "?/lua-hud/%016llx", static_cast<unsigned long long>(hash));
         static std::unordered_set<std::string> made;
@@ -246,7 +273,11 @@ namespace {
         std::vector<char> rgba(static_cast<size_t>(out) * out * 4);
         for (int y = 0; y < out; y++) {
             for (int x = 0; x < out; x++) {
-                const uint32_t c = big[static_cast<size_t>(y + pad * scale) * padded * scale + x + pad * scale];
+                uint32_t c = big[static_cast<size_t>(y + pad * scale) * padded * scale + x + pad * scale];
+                if (look->drained) { // its lightness alone (Rec. 601's weights)
+                    const uint32_t grey = (299 * ((c >> 16) & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * (c & 0xFF)) / 1000;
+                    c = (c & 0xFF000000U) | grey << 16 | grey << 8 | grey;
+                }
                 char* o = &rgba[(static_cast<size_t>(y) * out + x) * 4];
                 o[0] = static_cast<char>(c >> 16);
                 o[1] = static_cast<char>(c >> 8);
@@ -291,19 +322,19 @@ namespace {
             made.star->set_width(18);
             made.star->set_height(18);
         }
-        made.word = text(context, made.box, "", chip_size, text_color, 700);
+        made.word = text(context, made.box, "", chip_size, look->text, 700);
         return made;
     }
 
     void set_pill(const Pill& made, bool on, const std::string& on_word = "On", const std::string& off_word = "Off") {
-        made.box->set_background_color(on ? switch_on : transparent);
-        made.box->set_border_color(on ? switch_on : switch_off);
+        made.box->set_background_color(on ? look->switch_on : transparent);
+        made.box->set_border_color(on ? look->switch_on : look->switch_off);
         if (made.star_is_game_art) {
             made.star->set_image_color(on ? Color{ 255, 255, 255, 255 } : Color{ 255, 255, 255, 80 }); // the game's colours, or faded
         } else {
-            made.star->set_image_color(on ? star_on : switch_off);
+            made.star->set_image_color(on ? look->star_on : look->switch_off);
         }
-        made.word->set_color(on ? switch_on_text : gray);
+        made.word->set_color(on ? look->switch_on_text : gray);
         made.word->set_text(on ? on_word : off_word);
     }
 
@@ -333,14 +364,14 @@ namespace {
             set_padding_bottom(9);
             set_padding_right(14);
             set_padding_left(with_triangle ? row_left : 14);
-            set_border_radius(6);
+            set_border_radius(look->row_radius);
             set_cursor(recompui::Cursor::Pointer);
             set_flex_shrink(0);
             // A style let go of puts back only what the element sets itself, so the row sets the ground the hover and
             // focus styles change.
             set_background_color(transparent);
-            hover_style.set_background_color(hover_wash);
-            focus_style.set_background_color(focus_wash);
+            hover_style.set_background_color(look->hover);
+            focus_style.set_background_color(look->focus);
             add_style(&hover_style, recompui::hover_state);
             add_style(&focus_style, recompui::focus_state);
             if (with_triangle) {
@@ -436,11 +467,11 @@ namespace {
             set_padding(8);
             set_border_width(1.5F);
             set_border_radius(6);
-            set_border_color(faint);
+            set_border_color(look->faint);
             set_font_size(body_size);
-            set_color(text_color);
+            set_color(look->text);
             set_min_width(60);
-            focus_style.set_border_color(title_yellow);
+            focus_style.set_border_color(look->accent);
             add_style(&focus_style, recompui::focus_state);
         }
 
@@ -635,7 +666,7 @@ namespace {
         const ModLine& line = view.lines[at];
         ContextId context = view.context;
         line.name->set_text(shown(mod.name));
-        line.name->set_color(mod.enabled ? text_color : dim);
+        line.name->set_color(mod.enabled ? look->text : look->dim);
         line.marks->clear_children();
         if (mod.status == "stopped") {
             chip(context, line.marks, "Stopped", red);
@@ -657,7 +688,7 @@ namespace {
     // its hover and focus styles are laid over.
     void mark_chosen() {
         for (size_t at = 0; at < view.rows.size(); at++) {
-            view.rows[at]->set_background_color(at == view.chosen ? hover_wash : transparent);
+            view.rows[at]->set_background_color(at == view.chosen ? look->hover : transparent);
         }
     }
 
@@ -667,14 +698,14 @@ namespace {
         view.rows.clear();
         view.lines.clear();
         if (view.contents.mods.empty()) {
-            text(context, view.list, "No Lua mods are in the mods folder.", body_size, dim)->set_padding_left(row_left);
+            text(context, view.list, "No Lua mods are in the mods folder.", body_size, look->dim)->set_padding_left(row_left);
             return;
         }
         for (size_t at = 0; at < view.contents.mods.size(); at++) {
             Row* row = context.create_element<Row>(view.list);
             view.rows.push_back(row);
             ModLine line;
-            line.name = text(context, row, "", row_size, text_color);
+            line.name = text(context, row, "", row_size, look->text);
             line.name->set_flex(1, 1);
             line.name->set_white_space(recompui::WhiteSpace::Nowrap);
             line.name->set_overflow(recompui::Overflow::Hidden);
@@ -728,7 +759,7 @@ namespace {
 
     void engage(Option& option, bool engaged) {
         option.engaged = engaged;
-        option.fill->get_parent()->set_border_color(engaged ? title_yellow : transparent);
+        option.fill->get_parent()->set_border_color(engaged ? look->accent : transparent);
     }
 
     void changed(size_t element) {
@@ -742,7 +773,7 @@ namespace {
         Option option;
         option.element = element_at;
         if (element.kind == Kind::Text) {
-            Label* line = text(context, view.details, shown(element.name), body_size, dim);
+            Label* line = text(context, view.details, shown(element.name), body_size, look->dim);
             line->set_white_space(recompui::WhiteSpace::Preline);
             view.options.push_back(option);
             return;
@@ -755,7 +786,7 @@ namespace {
             line->set_gap(12);
             line->set_padding_left(row_left);
             line->set_padding_right(14);
-            text(context, line, shown(element.name), row_size, text_color)->set_flex(1, 1);
+            text(context, line, shown(element.name), row_size, look->text)->set_flex(1, 1);
             option.input = context.create_element<TextBox>(line);
             option.input->set_input_text(element.text);
             option.input->set_width(320);
@@ -766,10 +797,10 @@ namespace {
             return;
         }
         option.row = context.create_element<Row>(view.details);
-        Label* name = text(context, option.row, shown(element.name), row_size, text_color);
+        Label* name = text(context, option.row, shown(element.name), row_size, look->text);
         name->set_flex(1, 1);
         switch (element.kind) {
-        case Kind::Button: chip(context, option.row, "Press", text_color); break;
+        case Kind::Button: chip(context, option.row, "Press", look->text); break;
         case Kind::Checkbox:
             option.pill = pill(context, option.row, view.star);
             set_pill(option.pill, element.checked);
@@ -786,8 +817,8 @@ namespace {
             option.fill = context.create_element<Element>(bar);
             option.fill->set_height(100, recompui::Unit::Percent);
             option.fill->set_border_radius(5);
-            option.fill->set_background_color(text_color);
-            option.value = text(context, option.row, "", row_size, text_color);
+            option.fill->set_background_color(look->text);
+            option.value = text(context, option.row, "", row_size, look->text);
             option.value->set_min_width(56);
             option.value->set_text_align(recompui::TextAlign::Right);
             bar->add_pressed_callback([index, bar](float x, float) {
@@ -874,12 +905,12 @@ namespace {
             return;
         }
         const ModRow& mod = view.contents.mods[view.chosen];
-        text(context, view.details, shown(mod.name), 32, text_color, 700)->set_white_space(recompui::WhiteSpace::Normal);
+        text(context, view.details, shown(mod.name), 32, look->text, 700)->set_white_space(recompui::WhiteSpace::Normal);
         if (!mod.category.empty()) {
-            text(context, view.details, shown(mod.category), small_size, faint);
+            text(context, view.details, shown(mod.category), small_size, look->faint);
         }
         if (!mod.description.empty()) {
-            text(context, view.details, shown(mod.description), body_size, dim)->set_white_space(recompui::WhiteSpace::Preline);
+            text(context, view.details, shown(mod.description), body_size, look->dim)->set_white_space(recompui::WhiteSpace::Preline);
         }
         if (!mod.note.empty()) {
             text(context, view.details, mod.note, body_size, mod.status == "stopped" ? red : amber)->set_white_space(recompui::WhiteSpace::Normal);
@@ -887,14 +918,14 @@ namespace {
         if (const std::string partial = partial_sentence(mod); !partial.empty()) {
             text(context, view.details, partial, body_size, amber)->set_white_space(recompui::WhiteSpace::Normal);
         }
-        view.switched = text(context, view.details, view.contents.switched, body_size, text_color);
+        view.switched = text(context, view.details, view.contents.switched, body_size, look->text);
         view.switched->set_white_space(recompui::WhiteSpace::Normal);
         view.switched->set_display(view.contents.switched.empty() ? recompui::Display::None : recompui::Display::Block);
         const std::vector<size_t> found = options_of(mod);
         if (!found.empty()) {
             Element* rule = context.create_element<Element>(view.details);
             rule->set_height(1);
-            rule->set_background_color(hairline);
+            rule->set_background_color(look->hairline);
             rule->set_margin_top(6);
             rule->set_margin_bottom(6);
             rule->set_flex_shrink(0);
@@ -902,7 +933,7 @@ namespace {
                 add_option(at);
             }
         }
-        view.cost = text(context, view.details, cost_sentence(mod), small_size, faint);
+        view.cost = text(context, view.details, cost_sentence(mod), small_size, look->faint);
         view.cost->set_margin_top(8);
     }
 
@@ -950,8 +981,8 @@ namespace {
             const auto& command = view.contents.commands[at];
             Row* row = context.create_element<Row>(view.command_list);
             view.command_rows.push_back(row);
-            text(context, row, "/" + command.name, row_size, text_color, 700)->set_flex_shrink(0);
-            Label* about = text(context, row, shown(command.description), body_size, dim);
+            text(context, row, "/" + command.name, row_size, look->text, 700)->set_flex_shrink(0);
+            Label* about = text(context, row, shown(command.description), body_size, look->dim);
             about->set_flex(1, 1);
             row->moved = [at](NavDirection direction) {
                 if (direction == NavDirection::Up && at == 0) {
@@ -974,7 +1005,7 @@ namespace {
             };
         }
         if (view.command_rows.empty()) {
-            text(context, view.command_list, "No mod gave a command.", body_size, dim)->set_padding_left(row_left);
+            text(context, view.command_list, "No mod gave a command.", body_size, look->dim)->set_padding_left(row_left);
         }
     }
 
@@ -989,7 +1020,7 @@ namespace {
             Row* row = context.create_element<Row>(view.log_list);
             row->set_padding_top(3); // a log is read as lines, close together
             row->set_padding_bottom(3);
-            Label* words = text(context, row, a2ae_lua::draw::unmarked(line.text), small_size, line.is_fault ? red : text_color);
+            Label* words = text(context, row, a2ae_lua::draw::unmarked(line.text), small_size, line.is_fault ? red : look->text);
             words->set_white_space(recompui::WhiteSpace::Prewrap);
             words->set_flex(1, 1);
             view.log_rows.push_back(row);
@@ -1021,8 +1052,8 @@ namespace {
         view.title->clear_children();
         for (const char* c = page_titles[page]; *c != 0; c++) {
             const auto letter = view.contents.art.letters.find(*c);
-            if (letter == view.contents.art.letters.end()) {
-                text(context, view.title, std::string(1, *c), title_size, title_yellow, 700);
+            if (!look->hud_title || letter == view.contents.art.letters.end()) {
+                text(context, view.title, std::string(1, *c), title_size, look->title, 700);
                 continue;
             }
             Element* glyph = context.create_element<recompui::Image>(view.title, hud_image(letter->second));
@@ -1038,8 +1069,8 @@ namespace {
         show_title(page);
         for (size_t at = 0; at < page_count; at++) {
             view.pages[at]->set_display(at == page ? recompui::Display::Flex : recompui::Display::None);
-            view.tabs[at]->set_border_color(at == page ? text_color : transparent);
-            view.tab_names[at]->set_color(at == page ? text_color : faint);
+            view.tabs[at]->set_border_color(at == page ? look->text : transparent);
+            view.tab_names[at]->set_color(at == page ? look->text : look->faint);
         }
         if (focus_it) {
             focus_on(page_focus(page));
@@ -1138,9 +1169,9 @@ namespace {
             one->set_display(recompui::Display::Flex);
             one->set_align_items(recompui::AlignItems::Center);
             one->set_gap(8);
-            Label* glyph = text(context, one, prompt.glyphs, 30, text_color);
+            Label* glyph = text(context, one, prompt.glyphs, 30, look->text);
             glyph->set_font_family("promptfont");
-            text(context, one, prompt.word, small_size, dim);
+            text(context, one, prompt.word, small_size, look->dim);
         }
     }
 
@@ -1239,18 +1270,25 @@ namespace {
         return scroll;
     }
 
+    // Makes the menu's elements in the look chosen, in a context made the first time and kept after: what was there
+    // before is taken away, and the view starts afresh.
     void build() {
-        view.context = recompui::create_context();
         ContextId context = view.context;
+        if (context == ContextId::null()) {
+            context = recompui::create_context();
+        }
+        view = Menu{};
+        view.context = context;
         context.open();
         Element* root = context.get_root_element();
+        root->clear_children();
         // The menu moves the focus itself (the file's comment says why).
         root->set_as_navigation_container(recompui::NavigationType::None);
 
         view.shade = context.create_element<Element>(root);
         view.shade->set_position(recompui::Position::Absolute);
         view.shade->set_inset(0);
-        view.shade->set_background_color(shade_color);
+        view.shade->set_background_color(look->shade);
 
         Element* page = context.create_element<Element>(root);
         page->set_position(recompui::Position::Absolute);
@@ -1269,11 +1307,11 @@ namespace {
         panel->set_height(100, recompui::Unit::Percent);
         panel->set_padding(panel_padding);
         panel->set_gap(18);
-        panel->set_background_color(panel_color);
+        panel->set_background_color(look->panel);
         panel->set_border_width(1.1F);
-        panel->set_border_color(hairline);
-        panel->set_border_radius(8);
-        panel->set_color(text_color);
+        panel->set_border_color(look->hairline);
+        panel->set_border_radius(look->radius);
+        panel->set_color(look->text);
         panel->action = menu_action;
         panel->frame = frame;
         panel->queue_update();
@@ -1294,7 +1332,7 @@ namespace {
             tab->set_border_radius(0);
             tab->set_border_bottom_width(3);
             tab->set_border_color(transparent);
-            view.tab_names[at] = text(context, tab, page_names[at], tab_size, text_color, 700);
+            view.tab_names[at] = text(context, tab, page_names[at], tab_size, look->text, 700);
             const auto here = static_cast<Page>(at);
             tab->focused = [here]() {
                 if (view.page != here) {
@@ -1343,7 +1381,7 @@ namespace {
         view.details->set_gap(10);
         view.details->set_padding_left(28);
         view.details->set_border_left_width(1.1F);
-        view.details->set_border_color(hairline);
+        view.details->set_border_color(look->hairline);
 
         // The commands: a line to type one in, and those the mods gave.
         view.pages[Commands]->set_flex_direction(recompui::FlexDirection::Column);
@@ -1354,7 +1392,7 @@ namespace {
         line->set_gap(12);
         line->set_padding_left(row_left);
         line->set_flex_shrink(0);
-        text(context, line, "/", row_size, text_color, 700);
+        text(context, line, "/", row_size, look->text, 700);
         view.command_line = context.create_element<TextBox>(line);
         view.command_line->set_flex(1, 1);
         view.command_line->action = menu_action;
@@ -1423,7 +1461,9 @@ bool a2ae_lua::menu::show(const Contents& contents) {
     if (recompui::is_context_capturing_input()) {
         return false; // the settings menu, or another of the program's menus, is open
     }
-    if (view.context == ContextId::null()) {
+    const uint32_t wanted = std::min<uint32_t>(look_wanted.load(), skin_count - 1);
+    if (view.context == ContextId::null() || look != &skins[wanted]) {
+        look = &skins[wanted];
         build();
     }
     view.context.open();
@@ -1467,4 +1507,8 @@ void a2ae_lua::menu::update(const Contents& contents) {
 std::vector<Action> a2ae_lua::menu::take_actions() {
     const std::scoped_lock guard{ actions_lock };
     return std::exchange(actions, {});
+}
+
+void a2ae_lua::menu::set_look(Look look) {
+    look_wanted.store(static_cast<uint32_t>(look));
 }

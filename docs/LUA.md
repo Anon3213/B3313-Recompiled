@@ -18,7 +18,9 @@ this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 **The menu.** With the game paused, **L** opens the Lua mods' menu over it (sm64coopdx has R for its own, which
 B3313's pause screen uses); **F2** opens it wherever the game is. It is drawn by the program's own menus, in the look of
 the game's pause screen, its titles in the game's own HUD letters and its switches marked with the game's star (both
-read from the game as the menu opens), and has three tabs:
+read from the game as the menu opens). The pause screen says how to open it, "L LUA MODS" in the same letters. The
+settings' Graphics tab has two other looks for it, under **Lua Mods Menu**: **Recompiled**, in the navy and blue of the
+program's own menus, and **B3313**, its colours drained and the HUD's letters in greys. It has three tabs:
 
 - **Mods**: the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the
   next time the game starts, and marks of what became of it: "Not run" for one that shares an `incompatible` tag with
@@ -46,7 +48,7 @@ With Extended Multiplayer its own keys still work while the menu is open: T and 
 name is better chosen than typed.
 
 **What mods say.** A line a mod says in the chat is shown at the lower left for ten seconds, and a popup at the upper
-right for six. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
+right for six, each on the black of the game's dialog boxes, a popup with the game's star before it. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
 sm64coopdx, and the fault is in the menu's log as `<the mod> (<what it was running>): <the fault>`. The mod is the one
 whose code raised the fault, found on Lua's stack as it is raised (so a mod calling another's function that fails
 does not take the blame), or for a call that ran out of memory, the mod whose call it was. All of it is also in
@@ -237,7 +239,8 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   finished by typing, ran and answered in the chat once the menu had closed. The tabs, the chosen mod's details, its
   marks and the log showed as described, the titles in the game's HUD letters and the switches with its star. Text
   in `FONT_HUD` (Draw Probe's, Day Night Cycle's clock and Personal Star Counter's numbers) showed in the game's own
-  HUD pictures, tinted as the mod asked.
+  HUD pictures, tinted as the mod asked. Each of the three looks, set in `graphics.json`, showed as described; the
+  pause screen's line, the chat on the dialog boxes' black, and a popup of two lines with the star showed too.
 - With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
 - Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
   this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found

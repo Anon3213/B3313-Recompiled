@@ -8,7 +8,8 @@
 // Only options that work are offered. Those whose work was done by sm64-recomp's patches, which this program no longer
 // has, are left out or hidden: Input Lag, Level of Detail, Draw Distance, HUD Placement, Rumble Strength, Gyro
 // Sensitivity and Mouse Sensitivity. Hi-res Font is src/game/hires_font.cpp, Original by default (the game's own pixel
-// art).
+// art). The program that plays the multiplayer ROMs also has Lua Mods Menu there, the look of the Lua mods' menu
+// (src/lua/lua_menu.h).
 
 #include <filesystem>
 
@@ -19,6 +20,9 @@
 #include "ultramodern/config.hpp"
 #include "util/file.h"
 #include "sm64.h"
+#ifdef A2AE_LIVE
+#include "../lua/lua_menu.h"
+#endif
 
 namespace {
     enum class HiresFont {
@@ -42,6 +46,16 @@ namespace {
         {CopyFramesToRam::Original, "Original", "Original"},
     };
     const std::string copy_frames_to_ram_option = "copy_frames_to_ram";
+
+#ifdef A2AE_LIVE
+    using LuaMenuLook = a2ae_lua::menu::Look;
+    const std::vector<recomp::config::ConfigOptionEnumOption> lua_menu_options = {
+        {LuaMenuLook::Pause, "Pause", "Pause"},
+        {LuaMenuLook::Recompiled, "Recompiled", "Recompiled"},
+        {LuaMenuLook::B3313, "B3313", "B3313"},
+    };
+    const std::string lua_menu_option = "lua_menu_look";
+#endif
 }
 
 void sm64::init_config() {
@@ -105,6 +119,24 @@ void sm64::init_config() {
             recompui::renderer::set_render_to_ram(
                 static_cast<CopyFramesToRam>(std::get<uint32_t>(cur_value)) == CopyFramesToRam::Original);
         });
+
+#ifdef A2AE_LIVE
+    graphics.add_enum_option(
+        lua_menu_option,
+        "Lua Mods Menu",
+        "The look of the Lua mods' menu (F2, or L while paused)."
+        "<br/>"
+        "<b>Pause:</b> the game's pause screen, its titles in the game's own HUD letters. "
+        "<b>Recompiled:</b> this program's own menus. "
+        "<b>B3313:</b> the colours drained, the HUD's letters in greys.",
+        lua_menu_options,
+        LuaMenuLook::Pause
+    );
+    graphics.add_option_change_callback(lua_menu_option,
+        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            a2ae_lua::menu::set_look(static_cast<LuaMenuLook>(std::get<uint32_t>(cur_value)));
+        });
+#endif
 
     recompui::config::create_sound_tab();
     recompui::config::create_mods_tab();

@@ -4378,6 +4378,10 @@ end
             switch_mod,
             list_sound,
             read_hud_art,
+            [](char c) {
+                const lua_Integer index = hud_index(c);
+                return index >= 0 ? hud_picture(0, index) : 0;
+            },
         };
         return handlers;
     }
@@ -4634,7 +4638,7 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         // The frame's list is about to be ended: what mods draw, and over it the list of mods, the chat and the
         // notices, go over everything.
         call_event(ON_HUD_RENDER, 0, reset_hud);
-        overlay::draw();
+        overlay::draw(list_handlers());
         call_drawn_list();
         break;
     case ControllersEnd:
