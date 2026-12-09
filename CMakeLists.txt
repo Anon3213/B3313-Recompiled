@@ -291,7 +291,8 @@ if (A2AE_LIVE)
         ${CMAKE_SOURCE_DIR}/src/lua/lua_mods.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_draw.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_modlist.cpp
-        ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp)
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_menu.cpp)
     target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua)
     target_link_libraries(SuperMario64Recompiled PRIVATE lua)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)

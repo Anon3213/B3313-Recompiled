@@ -1,11 +1,11 @@
-// What sm64coopdx shows a player of its mods outside the game's own picture, drawn here over the game (lua_draw.h):
-// the mod menu, chat commands, the lines mods say in the chat, popups, and the notice that a mod's script failed.
+// What sm64coopdx shows a player of its mods outside the game's own picture: the mod menu, chat commands, the lines
+// mods say in the chat, popups, and the notice that a mod's script failed.
 //
-// sm64coopdx has a pause panel, a chat box and a console of the PC port's own for these. This program has one list
-// over the game instead, opened much as sm64coopdx's panel is, with L while the game is paused (sm64coopdx has R,
-// which B3313's own pause screen uses), or with F2 at any time,
-// and worked with the controller or the keyboard: each mod's menu, the commands mods gave (chosen, or typed on a
-// keyboard), the mods there are with a switch for each, and a log of what mods printed and where they failed.
+// sm64coopdx has a pause panel, a chat box and a console of the PC port's own for these. This program has one menu
+// instead (lua_menu.h), opened much as sm64coopdx's panel is, with L while the game is paused (sm64coopdx has R,
+// which B3313's own pause screen uses), or with F2 at any time: the mods there are with a switch for each and each
+// one's own menu, the commands mods gave, and a log of what mods printed and where they failed. The chat lines,
+// popups and notices belong to the game's picture and are drawn into it here (lua_draw.h).
 
 #ifndef B3313_LUA_OVERLAY_H
 #define B3313_LUA_OVERLAY_H
@@ -63,6 +63,18 @@ namespace a2ae_lua::overlay {
         std::string said;
     };
 
+    // A chat command a mod gave: its name without the slash, and what the mod says of it.
+    struct Command {
+        std::string name;
+        std::string description;
+    };
+
+    // A line of the log; a fault is one a mod's script failed with.
+    struct LogLine {
+        std::string text;
+        bool is_fault;
+    };
+
     // The game's first controller as the game read it this frame: its buttons held and its stick, and whether the game
     // is paused.
     struct Pad {
@@ -72,8 +84,9 @@ namespace a2ae_lua::overlay {
         bool paused = false;
     };
 
-    // The two sounds sm64coopdx's panels make: on moving to another row, and on choosing, opening and going back.
-    enum class Sound : uint8_t { Move, Choose };
+    // The menu's sounds, Super Mario 64's own: moving to another row, choosing one, opening and closing the menu,
+    // going into a mod's details and out of them, and something refused.
+    enum class Sound : uint8_t { Move, Choose, Open, Close, In, Out, Refuse };
 
     struct Handlers {
         // The player pressed a button or changed an element's value.
@@ -111,10 +124,11 @@ namespace a2ae_lua::overlay {
     // How high this program's window is, in its own pixels; 0 before there is one.
     int window_height();
 
-    // Once a frame, when the game has read its controllers: takes the keys and buttons. True while the list is open,
-    // when the game's controllers are to read as untouched.
+    // Once a frame, when the game has read its controllers: opens and closes the menu, and does what the player did in
+    // it. True while it is open, or a key or button that closed it is still held, when the game's controllers are to
+    // read as untouched.
     bool input(const Pad& pad, const Handlers& handlers);
-    // Once a frame, where the frame's drawing may be added to.
+    // Once a frame, where the frame's drawing may be added to: the chat, popups and notices.
     void draw();
 } // namespace a2ae_lua::overlay
 

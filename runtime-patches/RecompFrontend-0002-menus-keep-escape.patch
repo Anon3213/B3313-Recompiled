@@ -1,0 +1,13 @@
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -809,7 +809,8 @@
+         }
+ 
+         // If the config menu isn't open and the game has been started and either the escape key or select button are pressed, open the config menu.
+-        if (!config_was_open && ultramodern::is_game_started()) {
++        // Not while another menu takes the input: the key is that menu's, which may close itself with it.
++        if (!config_was_open && !context_capturing_input && ultramodern::is_game_started()) {
+             bool open_config = false;
+ 
+             switch (cur_event.type) {

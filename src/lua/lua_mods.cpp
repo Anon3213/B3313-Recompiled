@@ -4304,15 +4304,24 @@ end
     bool own_sound = false;
 
     void list_sound(overlay::Sound sound) {
-        constexpr uint32_t next_page = 0x70130081; // SOUND_MENU_MESSAGE_NEXT_PAGE
-        constexpr uint32_t click = 0x70110081;     // SOUND_MENU_CLICK_FILE_SELECT
+        // The menu's sounds, by include/sounds.h's numbers (US), with SOUND_STATUS_WAITING set as play_sound wants it.
+        uint32_t id = 0;
+        switch (sound) {
+        case overlay::Sound::Move: id = 0x7000F881; break;   // SOUND_MENU_CHANGE_SELECT
+        case overlay::Sound::Choose: id = 0x70110081; break; // SOUND_MENU_CLICK_FILE_SELECT
+        case overlay::Sound::Open: id = 0x7002FF81; break;   // SOUND_MENU_PAUSE
+        case overlay::Sound::Close: id = 0x7003FF81; break;  // SOUND_MENU_PAUSE_2
+        case overlay::Sound::In: id = 0x70060081; break;     // SOUND_MENU_CAMERA_ZOOM_IN
+        case overlay::Sound::Out: id = 0x70070081; break;    // SOUND_MENU_CAMERA_ZOOM_OUT
+        case overlay::Sound::Refuse: id = 0x700E0081; break; // SOUND_MENU_CAMERA_BUZZ
+        }
         static const int32_t play_sound = a2ae_live::function_address("play_sound");
         if (play_sound == 0 || game_ctx == nullptr) {
             return;
         }
         own_sound = true;
         GameCall call;
-        call.integer(sound == overlay::Sound::Move ? next_page : click);
+        call.integer(id);
         call.integer(global_sound_source);
         call.run(play_sound);
         own_sound = false;

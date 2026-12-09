@@ -15,34 +15,38 @@ that makes it and opens it) and put mods in it, laid out as sm64coopdx lays them
 `.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
 this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 
-**The list.** With the game paused, **L** opens a list over it (sm64coopdx has R for its own, which B3313's pause
-screen uses); **F2** opens it wherever the game is. It has:
+**The menu.** With the game paused, **L** opens the Lua mods' menu over it (sm64coopdx has R for its own, which
+B3313's pause screen uses); **F2** opens it wherever the game is. It is drawn by the program's own menus, in the look of
+the game's pause screen, and has three tabs:
 
-- each mod's menu (what sm64coopdx shows in its pause panel's mod menu): where one mod alone has a menu it is the
-  list's first page, and where several have one each has a page;
-- the chat commands mods have, to choose or to type;
-- the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the next time
-  the game starts. A mod's category and description are shown under the list while it is chosen, and what became of
-  it: "not run" for one that shares an `incompatible` tag with a mod before it (the two do not both run, as in
-  sm64coopdx: switching it on switches the other off, and says so), "stopped" for one stopped for safety (below),
-  with why. "partial" marks a mod that uses what is not here: a function not written yet, an event nothing here calls,
-  DynOS folders, sound files or `.luac` files (from its files before it runs, and from what it calls as it does); the
-  first few are named under the list and all in the log. Beside each mod that runs is what it cost over the last
-  second (thirty frames): the time a frame spent in its functions on average, leaving out the time of other mods'
-  functions it called, and Lua's memory it made and holds; under the list, also its slowest frame;
-- a log of what mods printed and of where their scripts failed.
+- **Mods**: the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the
+  next time the game starts, and marks of what became of it: "Not run" for one that shares an `incompatible` tag with
+  a mod before it (the two do not both run, as in sm64coopdx: switching it on switches the other off, and says so),
+  "Stopped" for one stopped for safety (below), "Partial" for one that uses what is not here (a function not written
+  yet, an event nothing here calls, DynOS folders, sound files or `.luac` files, from its files before it runs and from
+  what it calls as it does), and "Slow" for one whose functions take 2 ms of a frame or more. Beside the list are the
+  chosen mod's details: its category and description, why it was stopped or not run, the first few things it uses that
+  are not here (all of them are in the log), its own menu (what sm64coopdx shows in its pause panel's mod menu), and
+  what it cost over the last second (thirty frames): the time a frame spent in its functions on average, leaving out
+  the time of other mods' functions it called, its slowest frame, and Lua's memory it made and holds;
+- **Commands**: a line to type a chat command in, and the commands mods have;
+- **Log**: what mods printed and where their scripts failed.
 
-It is worked as sm64coopdx's panels are. The stick, the D-pad or the arrow keys move, and go on moving while held. A,
-Enter or Space chooses. B or Backspace goes back a page, and closes the list from its first. Left and Right change a
-slider. L and R, or Page Up and Page Down, move half a page. Start or F2 closes it. A command chosen with the
-controller is run as it is; chosen with Enter, what follows its name can be typed first. While the list is open the
-game reads its controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended
-Multiplayer its own keys still work while the list is open: T and / open its chat, so there a command's name is better
-chosen than typed.
+The stick, the D-pad or the arrow keys move, and go on moving while held: up and down within a column, right into the
+chosen mod's details and left back to the list, up from the top to the tabs. The shoulder buttons change tabs too. A,
+Enter or Space chooses: it switches a mod, presses a mod's button, switches a checkbox, and takes a slider, which Left
+and Right then change until A or B lets it go. B goes back to the list from a mod's details, and closes the menu from
+the list. Escape, Start or F2 closes it. A command chosen with the controller is run as it is; chosen with the keyboard
+or the mouse, it is put in the line, where what follows its name is typed before Enter. With the mouse, a click does
+what A does, and a click on a slider's bar sets it there. The bottom of the menu shows the buttons or keys of
+whichever was used last. While the menu is open the game reads its controller as untouched, and Escape and the
+controller's Back close it instead of opening the settings. Typing takes text as the keyboard's own layout gives it.
+With Extended Multiplayer its own keys still work while the menu is open: T and / open its chat, so there a command's
+name is better chosen than typed.
 
 **What mods say.** A line a mod says in the chat is shown at the lower left for ten seconds, and a popup at the upper
 right for six. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
-sm64coopdx, and the fault is in the list's log as `<the mod> (<what it was running>): <the fault>`. The mod is the one
+sm64coopdx, and the fault is in the menu's log as `<the mod> (<what it was running>): <the fault>`. The mod is the one
 whose code raised the fault, found on Lua's stack as it is raised (so a mod calling another's function that fails
 does not take the blame), or for a call that ran out of memory, the mod whose call it was. All of it is also in
 `log.txt` in the mods folder, written anew each time the game starts, and in the program's output with `lua:` before
@@ -75,7 +79,7 @@ sm64coopdx, a mod cannot hold the game still or take the PC's memory, nor change
   string metatable cannot be had or changed, and `string.dump` is not there.
 
 A stopped mod is said in the chat and the log, `'<the mod>' was stopped` is shown at the top for five seconds where
-a failed script's notice is, and the list shows it stopped, with why.
+a failed script's notice is, and the menu shows it stopped, with why.
 
 ## How it differs from sm64coopdx underneath
 
@@ -222,6 +226,12 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   after ran both mods again. A game stopped within its first minute with no mod's function running made the next start
   run none too; `game-running.txt` was gone after a minute of play. The safety tests above and the five mods gave the
   same results as before. In 1.0.2 hotfix 3 the same test mods' log said the same.
+- The menu in the program's own menus (A2AE and 1.0.2 hotfix 3, seen in pictures, with keys sent to the window): it
+  opened with F2 and closed with F2 and Escape, and Escape then opened the settings only once it was closed. A mod's
+  button, checkbox and slider (taken with Enter, then changed by the arrows) told the mod their values, and its text
+  box gave the mod what was typed after its value. A command typed in the line, and one chosen from the list and
+  finished by typing, ran and answered in the chat once the menu had closed. The tabs, the chosen mod's details, its
+  marks and the log showed as described.
 - With an empty mods folder the game ran with nothing of this layer said or hooked (A2AE).
 - Speed, in the development build (optimized): with those five mods the program spends 0.18 ms of a frame's 33 in
   this layer. A test that reads and writes 220,000 fields a frame took 21 ms a frame before the fields were found
@@ -230,9 +240,9 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
 
 Not tested: `HOOK_ALLOW_HAZARD_SURFACE` at a hazard; a hook refusing the water's plunge, a dialog, a camera mode or a
 transition; a `BEFORE_WARP` that names another place; two mods answering one event; two mods' functions for one
-action, and one that returns -1; a custom action falling into water; a list longer than the screen; typing on a
-keyboard whose layout is not the US one; the safety tests in the 1.0.2 versions, and there the list's costs and a
-crash;
+action, and one that returns -1; a custom action falling into water; the menu with a controller or the mouse (window
+messages sent from outside reached it as keys but not as clicks); typing on a keyboard whose layout is not the US one;
+the safety tests in the 1.0.2 versions, and there the costs and a crash;
 `game-running.txt` taken away when the game is closed (its quit prompt took no input sent from outside, so this was
 read in the code: Quit returns from `main`, which runs what takes it away); a crash on Linux, where no mod is named;
 and a person playing.
