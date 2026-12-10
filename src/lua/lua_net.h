@@ -16,8 +16,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace a2ae_lua::net {
@@ -41,6 +43,8 @@ namespace a2ae_lua::net {
     bool operator<(const Key& a, const Key& b);
     bool operator==(const Key& a, const Key& b);
     using Path = std::vector<Key>;
+    // A message's table, as network_send takes it: strings, numbers and booleans, by keys that are text or integers.
+    using Entries = std::vector<std::pair<Key, Value>>;
 
     // `which` of the global table; a player's table is their local index, 0 to 15.
     constexpr int global_table = -1;
@@ -61,6 +65,8 @@ namespace a2ae_lua::net {
         virtual void left(size_t mod, int index) = 0;
         // The mod's tables are the session's from now on.
         virtual void valid(size_t mod) = 0;
+        // Another game running the mod sent it a message (send).
+        virtual void received(size_t mod, const Entries& entries) = 0;
         virtual void say(const std::string& line) = 0;
     };
 
@@ -84,6 +90,12 @@ namespace a2ae_lua::net {
     // The mod writes a field. `old` is what it held; `why` says why a write was refused, empty when it is not worth a
     // line (another player's table that is not in the mod).
     Wrote set(size_t mod, int which, const Path& path, const Value& value, Value& old, std::string& why);
+
+    // The mod sends `entries` to every other game in its session that runs it, or to the player at local index `to`.
+    // A reliable message arrives once, in its order, and the game it reaches has by then all the mod wrote before
+    // sending it; one not reliable may be lost. False if it went nowhere: with `why` if it was refused, with `why`
+    // empty if there is nobody to have it (alone, joining, or `to` not in the mod).
+    bool send(size_t mod, std::optional<int> to, bool reliable, const Entries& entries, std::string& why);
 
     // Whether the mod's game is sm64coopdx's server for it: alone always, and in a session the game the server names.
     bool is_authority(size_t mod);

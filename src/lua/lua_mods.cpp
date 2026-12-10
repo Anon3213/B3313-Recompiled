@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -100,9 +101,10 @@ namespace {
     // it. Each one a hook in run_game_hook, run_frame or start calls; keep this in step with them.
     constexpr Event events_called[] = {
         UPDATE,
-        ON_PLAYER_CONNECTED, // these three only in a session that shares the mod (lua_net.h)
+        ON_PLAYER_CONNECTED, // these four only in a session that shares the mod (lua_net.h)
         ON_PLAYER_DISCONNECTED,
         JOINED_GAME,
+        ON_PACKET_RECEIVE,
         MARIO_UPDATE,
         BEFORE_MARIO_UPDATE,
         ON_SET_MARIO_ACTION,
@@ -2704,29 +2706,43 @@ namespace {
 
     // _b3313_sync_set(mod, which, path, key, value): whether the field changed, and what it held. A refusal is said
     // in the log at the line of the mod's that wrote it, which called the prelude's function that called this.
+    // A nil, boolean, number or string as the sessions' tables and messages hold it; false for any other.
+    bool to_net_scalar(lua_State* L, int index, net::Value& value) {
+        value = {};
+        switch (lua_type(L, index)) {
+        case LUA_TNIL: return true;
+        case LUA_TBOOLEAN:
+            value.kind = lua_toboolean(L, index) != 0 ? net::ValueKind::True : net::ValueKind::False;
+            return true;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, index) != 0) {
+                value.kind = net::ValueKind::Integer;
+                value.integer = lua_tointeger(L, index);
+            } else {
+                value.kind = net::ValueKind::Float;
+                value.number = lua_tonumber(L, index);
+            }
+            return true;
+        case LUA_TSTRING: {
+            size_t length = 0;
+            const char* text = lua_tolstring(L, index, &length);
+            value.kind = net::ValueKind::Text;
+            value.text.assign(text, length);
+            return true;
+        }
+        default: return false;
+        }
+    }
+
     int l_sync_set(lua_State* L) {
         net::Path path;
         net::Value value;
         bool good = to_net_path(L, 3, 4, path);
         switch (lua_type(L, 5)) {
-        case LUA_TNIL: break;
-        case LUA_TBOOLEAN: value.kind = lua_toboolean(L, 5) != 0 ? net::ValueKind::True : net::ValueKind::False; break;
+        case LUA_TNIL:
+        case LUA_TBOOLEAN:
         case LUA_TNUMBER:
-            if (lua_isinteger(L, 5) != 0) {
-                value.kind = net::ValueKind::Integer;
-                value.integer = lua_tointeger(L, 5);
-            } else {
-                value.kind = net::ValueKind::Float;
-                value.number = lua_tonumber(L, 5);
-            }
-            break;
-        case LUA_TSTRING: {
-            size_t length = 0;
-            const char* text = lua_tolstring(L, 5, &length);
-            value.kind = net::ValueKind::Text;
-            value.text.assign(text, length);
-            break;
-        }
+        case LUA_TSTRING: to_net_scalar(L, 5, value); break;
         case LUA_TTABLE:
             value.kind = net::ValueKind::Table;
             lua_pushnil(L);
@@ -2800,6 +2816,45 @@ namespace {
     int l_network_is_server(lua_State* L) {
         lua_pushboolean(L, net::is_authority(innermost_mod(L, 1)) ? 1 : 0);
         return 1;
+    }
+
+    // network_send(reliable, table) and network_send_to(index, reliable, table) from `first`: the table's strings,
+    // numbers and booleans, to the other games running the mod that asks (net::send), as HOOK_ON_PACKET_RECEIVE's
+    // table there. Alone, or while joining, it goes nowhere, as in sm64coopdx alone.
+    int send_message(lua_State* L, std::optional<int> to, int first) {
+        const bool reliable = lua_toboolean(L, first) != 0;
+        luaL_checktype(L, first + 1, LUA_TTABLE);
+        const auto refused = [L](const std::string& why) {
+            luaL_where(L, 1);
+            complain(std::string{ lua_tostring(L, -1) } + why + ": the message was not sent");
+            lua_pop(L, 1);
+        };
+        net::Entries entries;
+        lua_pushnil(L);
+        while (lua_next(L, first + 1) != 0) {
+            net::Key key;
+            net::Value value;
+            if (!to_net_key(L, -2, key) || !to_net_scalar(L, -1, value)) {
+                lua_pop(L, 2);
+                refused("a message takes strings, numbers and booleans, by keys that are strings or integers");
+                return 0;
+            }
+            entries.emplace_back(std::move(key), std::move(value));
+            lua_pop(L, 1);
+        }
+        std::string why;
+        if (!net::send(innermost_mod(L, 1), to, reliable, entries, why) && !why.empty()) {
+            refused(why);
+        }
+        return 0;
+    }
+
+    int l_network_send(lua_State* L) {
+        return send_message(L, std::nullopt, 1);
+    }
+
+    int l_network_send_to(lua_State* L) {
+        return send_message(L, static_cast<int>(luaL_checkinteger(L, 1)), 2);
     }
 
     void make_globals(lua_State* L) {
@@ -3079,6 +3134,8 @@ end
             { "log_to_console", l_log },
             { "print", l_print },
             { "network_is_server", l_network_is_server },
+            { "network_send", l_network_send },
+            { "network_send_to", l_network_send_to },
             { "network_is_moderator", l_true },
             { "network_local_index_from_global", l_same_index },
             { "network_global_index_from_local", l_same_index },
@@ -3168,7 +3225,7 @@ end
         lua_pushglobaltable(L);
         luaL_setfuncs(L, functions, 0);
         // What a mod may call and nothing here acts on yet: registering is taken, and said once.
-        for (const char* name : { "network_send", "network_send_to", "network_init_object", "network_send_object",
+        for (const char* name : { "network_init_object", "network_send_object",
                                   "audio_sample_play", "audio_stream_play", "rom_hack_cam_set_collisions",
                                   "camera_set_use_course_specific_settings" }) {
             lua_pushstring(L, name);
@@ -4401,6 +4458,16 @@ end
             ::say(loaded.at(mod).info.name + " is shared with the session");
             call_event_of(JOINED_GAME, mod, 0);
             call_event_of(ON_SYNC_VALID, mod, 0);
+        }
+        void received(size_t mod, const net::Entries& entries) override {
+            lua_State* L = state;
+            lua_createtable(L, 0, static_cast<int>(entries.size()));
+            for (const auto& [key, value] : entries) {
+                push_net_key(L, key);
+                push_net_value(L, value);
+                lua_rawset(L, -3);
+            }
+            call_event_of(ON_PACKET_RECEIVE, mod, 1);
         }
         void say(const std::string& line) override {
             ::say(line);

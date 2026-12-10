@@ -91,6 +91,7 @@ namespace {
     constexpr uint8_t value_table = 6;
     constexpr uint8_t out_writes = 0;
     constexpr uint8_t out_seed = 1;
+    constexpr uint8_t out_message = 2;
     constexpr uint8_t in_field = 0;
     constexpr uint8_t in_joined = 1;
     constexpr uint8_t in_left = 2;
@@ -362,6 +363,53 @@ namespace {
         return in.good && (!path.empty() || value.kind == ValueKind::Table);
     }
 
+    // A message's entries as its payload, which the server passes on unread: their count, then each as a field of
+    // the global table at a path of its one key. False, with `why`, for one that cannot be sent.
+    bool put_entries(const Entries& entries, std::vector<uint8_t>& payload, std::string& why) {
+        if (entries.size() > items_most) {
+            why = "a message holds " + std::to_string(items_most) + " values at most";
+            return false;
+        }
+        payload.push_back(static_cast<uint8_t>(entries.size()));
+        for (const auto& [key, value] : entries) {
+            if (key.is_text && key.text.size() > key_most) {
+                why = "a message's key is " + std::to_string(key_most) + " bytes at most";
+                return false;
+            }
+            if (value.kind == ValueKind::Table || value.kind == ValueKind::Nil) {
+                why = "a message holds strings, numbers and booleans";
+                return false;
+            }
+            if (value.kind == ValueKind::Text && value.text.size() > text_most) {
+                why = "a message's string is " + std::to_string(text_most) + " bytes at most";
+                return false;
+            }
+            put_field(payload, nobody, { key }, value);
+        }
+        if (payload.size() > payload_most) {
+            why = "a message is " + std::to_string(payload_most) + " bytes at most";
+            return false;
+        }
+        return true;
+    }
+
+    // The entries of another game's message; false for a payload this program does not write.
+    bool read_entries(const std::string& payload, Entries& entries) {
+        Reader in{ reinterpret_cast<const uint8_t*>(payload.data()), payload.size() };
+        const size_t count = in.byte();
+        for (size_t i = 0; i < count && in.good; i++) {
+            uint8_t table = 0;
+            Path path;
+            Value value;
+            if (!read_field(in, table, path, value) || table != nobody || path.size() != 1 ||
+                value.kind == ValueKind::Table) {
+                return false;
+            }
+            entries.emplace_back(std::move(path.front()), std::move(value));
+        }
+        return in.done();
+    }
+
     // --- The mods ---
 
     // A write of the mod's own not yet in what the server sent it: `item` is the lane's item that carries it, 0 until
@@ -391,8 +439,10 @@ namespace {
         std::vector<Pending> pending;
         std::deque<std::pair<uint32_t, uint32_t>> taken; // the lane's items taken (out), and the mod's number then
         std::deque<std::vector<uint8_t>> queued;         // items numbered and not yet sent, as ModOut messages
+        size_t queued_bytes = 0;
         std::deque<std::pair<uint32_t, size_t>> lane;    // items sent and not taken, and their bytes
         size_t lane_bytes = 0;
+        std::vector<Entries> heard; // messages of the session's, kept until the mod has its tables
     };
 
     struct Mod {
@@ -550,6 +600,7 @@ namespace {
         std::vector<uint8_t> message{ kind_mod_out, share.number, share.round, 1 };
         put_u32(message, id);
         message.insert(message.end(), body.begin(), body.end());
+        share.queued_bytes += message.size();
         share.queued.push_back(std::move(message));
         return id;
     }
@@ -588,17 +639,17 @@ namespace {
                                 (uint32_t{ message[6] } << 8) | message[7];
             share.lane.emplace_back(id, message.size());
             share.lane_bytes += message.size();
+            share.queued_bytes -= message.size();
             queue_frame(message);
             share.queued.pop_front();
         }
         return share.queued.empty();
     }
 
-    // Sends what the mod's lane has room for: the items queued, then its writes not yet sent.
-    void send_lane(Share& share) {
-        if (!send_queued(share) || !share.valid) {
-            return;
-        }
+    // Numbers the mod's writes not yet sent as Writes items and sends them, as far as the lane has room; or all of them,
+    // queued, for a message, which must come after them. A write left waiting for room goes once, with its newest
+    // value, however often it is written meanwhile.
+    void number_writes(Share& share, bool all) {
         std::vector<FieldOut> fields;
         std::vector<size_t> owners; // each field's place in pending
         for (size_t i = 0; i < share.pending.size(); i++) {
@@ -610,7 +661,7 @@ namespace {
         for (size_t first = 0; first < fields.size();) {
             const size_t count = fields_that_fit(fields, first);
             const std::vector<uint8_t> body = fields_item(out_writes, std::nullopt, fields, first, count);
-            if (!has_room(share, body.size() + 8)) {
+            if (!all && !has_room(share, body.size() + 8)) {
                 return;
             }
             const uint32_t id = queue_item(share, body);
@@ -618,7 +669,16 @@ namespace {
                 share.pending[owners[i]].item = id;
             }
             first += count;
-            send_queued(share);
+            if (!all) {
+                send_queued(share);
+            }
+        }
+    }
+
+    // Sends what the mod's lane has room for: the items queued, then its writes not yet sent.
+    void send_lane(Share& share) {
+        if (send_queued(share) && share.valid) {
+            number_writes(share, false);
         }
     }
 
@@ -928,7 +988,12 @@ namespace {
                 if (player >= max_players || length > payload_most) {
                     return false;
                 }
-                in.text(length); // network_send is not built here yet, so none is sent to this game
+                const std::string payload = in.text(length);
+                Entries entries;
+                // Another game's message this program cannot read is passed over: it is that game's, not the link's.
+                if (apply && read_entries(payload, entries)) {
+                    share->heard.push_back(std::move(entries));
+                }
                 break;
             }
             default: return false;
@@ -958,6 +1023,37 @@ namespace {
         if (listener != nullptr) {
             for (const PlayerEvent& event : events) {
                 event.joined ? listener->joined(key, event.index) : listener->left(key, event.index);
+            }
+            // After the tables: a message finds there all its sender wrote before it.
+            if (share->valid) {
+                const std::vector<Entries> heard = std::move(share->heard);
+                share->heard.clear();
+                for (const Entries& entries : heard) {
+                    listener->received(key, entries);
+                }
+            }
+        }
+        return true;
+    }
+
+    // A message sent once: told to the mod if its tables are the session's, or lost, as it may be on the way.
+    bool hear_cast(Reader& in) {
+        const uint8_t number = in.byte();
+        const uint8_t from = in.byte();
+        const size_t length = in.number(2);
+        if (length > payload_most) {
+            return false;
+        }
+        const std::string payload = in.text(length);
+        if (!in.done() || from >= max_players) {
+            return false; // the server always says whose it is
+        }
+        for (auto& [key, mod] : mods) {
+            Entries entries;
+            if (mod.share && mod.share->number == number && mod.share->valid && listener != nullptr &&
+                read_entries(payload, entries)) {
+                listener->received(key, entries);
+                break;
             }
         }
         return true;
@@ -991,7 +1087,7 @@ namespace {
         case kind_mods_shared: return hear_shares(in);
         case kind_mod_taken: return hear_taken(in);
         case kind_mod_in: return hear_in(in);
-        case kind_mod_cast: return true; // network_send is not built here yet
+        case kind_mod_cast: return hear_cast(in);
         default: return false;
         }
     }
@@ -1164,6 +1260,48 @@ namespace a2ae_lua::net {
             }
         }
         return Wrote::Changed;
+    }
+
+    bool send(size_t number, std::optional<int> to, bool reliable, const Entries& entries, std::string& why) {
+        const auto at = mods.find(number);
+        if (at == mods.end() || !at->second.share || !at->second.share->valid) {
+            return false;
+        }
+        Share& share = *at->second.share;
+        uint8_t peer = nobody;
+        if (to) {
+            if (*to <= 0 || *to >= max_players) {
+                return false; // 0 is this game's own player
+            }
+            peer = player_of(me, *to);
+            if (share.members.count(peer) == 0) {
+                return false;
+            }
+        }
+        std::vector<uint8_t> payload;
+        if (!put_entries(entries, payload, why)) {
+            return false;
+        }
+        if (!reliable) {
+            std::vector<uint8_t> cast{ kind_mod_cast, share.number, peer };
+            put_u16(cast, static_cast<uint16_t>(payload.size()));
+            cast.insert(cast.end(), payload.begin(), payload.end());
+            queue_frame(cast);
+            return true;
+        }
+        std::vector<uint8_t> body{ out_message, peer };
+        put_u16(body, static_cast<uint16_t>(payload.size()));
+        body.insert(body.end(), payload.begin(), payload.end());
+        const size_t waiting = share.lane_bytes + share.queued_bytes;
+        if (waiting != 0 && waiting + body.size() + 8 > lane_bytes_most) {
+            why = "the mod's reliable messages are sent as fast as the others take them, and " +
+                  std::to_string(lane_bytes_most / 1024) + " KB wait already";
+            return false;
+        }
+        number_writes(share, true);
+        queue_item(share, body);
+        send_queued(share);
+        return true;
     }
 
     bool is_authority(size_t mod) {
