@@ -2741,8 +2741,14 @@ namespace {
             luaL_where(L, 2);
             const std::string at = lua_tostring(L, -1);
             lua_pop(L, 1);
-            const std::string key = luaL_tolstring(L, 4, nullptr);
-            lua_pop(L, 1);
+            // A key's text without its metamethods, which are a mod's code and may fail.
+            const int type = lua_type(L, 4);
+            std::string key = std::string{ "a " } + lua_typename(L, type) + " key";
+            if (type == LUA_TSTRING || type == LUA_TNUMBER) {
+                lua_pushvalue(L, 4); // a copy, as lua_tostring turns a number into a string where it lies
+                key = lua_tostring(L, -1);
+                lua_pop(L, 1);
+            }
             complain(at + why + ": " + key + " was not set");
         };
         if (!good) {
@@ -2913,14 +2919,19 @@ do
     local TABLE, hooks = _b3313_sync_table_mark, _b3313_sync_hooks
     _b3313_call_reported, _b3313_sync_get, _b3313_sync_set, _b3313_sync_keys, _b3313_sync_hook_key = nil, nil, nil, nil, nil
     _b3313_sync_table_mark, _b3313_sync_hooks = nil, nil
-    local places = setmetatable({}, { __mode = 'k' }) -- each table to its mod, `which` and path
+    local places = setmetatable({}, { __mode = 'k' }) -- each table to its mod, `which`, path and the tables in it
     local make
     local function shown(proxy, key, value)
         if value ~= TABLE then return value end
+        -- The same table each time while a mod keeps it, as sm64coopdx's are.
         local place = places[proxy]
+        local kept = place.inner[key]
+        if kept then return kept end
         local path = { table.unpack(place.path) }
         path[#path + 1] = key
-        return make(place.mod, place.which, path)
+        kept = make(place.mod, place.which, path)
+        place.inner[key] = kept
+        return kept
     end
     local meta = {
         __index = function(proxy, key)
@@ -2944,7 +2955,7 @@ do
     }
     make = function(mod, which, path)
         local proxy = setmetatable({}, meta)
-        places[proxy] = { mod = mod, which = which, path = path }
+        places[proxy] = { mod = mod, which = which, path = path, inner = setmetatable({}, { __mode = 'v' }) }
         return proxy
     end
     function _b3313_make_sync(mod)

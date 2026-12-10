@@ -16,8 +16,12 @@
 #include <utility>
 
 #ifdef _WIN32
-#define NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX // else windows.h makes std::min and std::max macros
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -709,6 +713,12 @@ namespace {
         share.shown = with_pending(share);
         tell(number, changes(before, share.shown));
         if (listener != nullptr) {
+            // The players already in the mod are told as connected, now that their tables are there.
+            for (const uint8_t player : share.members) {
+                if (player != me) {
+                    listener->joined(number, index_of(me, player));
+                }
+            }
             listener->valid(number);
         }
     }
@@ -1138,15 +1148,19 @@ namespace a2ae_lua::net {
             return Wrote::Same;
         }
         put(*view.tables, view.table, path, value);
-        if (share != nullptr) {
-            // A field written again before it is sent goes once, with its newest value, where it was first written.
-            const auto unsent = std::find_if(share->pending.begin(), share->pending.end(), [&](const Pending& write) {
-                return write.item == 0 && write.table == view.table && write.path == path;
+        if (owner.share) {
+            // Pending, to be sent: while joining too, numbered for the session, as the game's own tables are let go of
+            // once the session's take their place, and a write in between would be lost with them. A field written
+            // again before it is sent goes once, with its newest value, where it was first written.
+            Share& joined = *owner.share;
+            const uint8_t table = share != nullptr ? view.table : which == global_table ? nobody : player_of(me, which);
+            const auto unsent = std::find_if(joined.pending.begin(), joined.pending.end(), [&](const Pending& write) {
+                return write.item == 0 && write.table == table && write.path == path;
             });
-            if (unsent != share->pending.end()) {
+            if (unsent != joined.pending.end()) {
                 unsent->value = value;
             } else {
-                share->pending.push_back({ view.table, path, value, 0 });
+                joined.pending.push_back({ table, path, value, 0 });
             }
         }
         return Wrote::Changed;
