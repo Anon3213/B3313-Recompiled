@@ -86,7 +86,8 @@ namespace a2ae_lua::net {
     // The keys of the table at `path`, in their order.
     std::vector<Key> keys(size_t mod, int which, const Path& path);
 
-    enum class Wrote : uint8_t { Changed, Same, Refused };
+    // Full: refused as the mod's tables have no room for it, which is the mod's as a whole and not the field's.
+    enum class Wrote : uint8_t { Changed, Same, Refused, Full };
     // The mod writes a field. `old` is what it held; `why` says why a write was refused, empty when it is not worth a
     // line (another player's table that is not in the mod).
     Wrote set(size_t mod, int which, const Path& path, const Value& value, Value& old, std::string& why);

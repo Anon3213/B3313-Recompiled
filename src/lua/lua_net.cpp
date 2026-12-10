@@ -104,6 +104,9 @@ namespace {
     constexpr uint8_t kind_session = 2;
     constexpr size_t secret_size = 16;
     constexpr size_t lane_bytes_most = 16 * 1024;
+    // server/src/mods/shared.rs: the most a mod's tables hold there (TABLE_BYTES_MOST), by entry_size's measure. A write
+    // past it is refused here, where the mod hears why, as the server would pass it over in silence.
+    constexpr size_t table_bytes_most = 128 * 1024;
     // Longer than any message there is (MAX_BUNDLE_SIZE there): a frame past it is not the bridge's.
     constexpr size_t frame_most = 1200;
     // The most read from the link in one frame, so that much sent at once cannot hold the game up.
@@ -136,6 +139,23 @@ namespace {
     // with no path.
     using Place = std::pair<uint8_t, Path>;
     using Tables = std::map<Place, Value>;
+
+    // What an entry costs a mod's room, as the server counts it (entry_size there): its keys, its value and 16.
+    size_t entry_size(const Path& path, const Value& value) {
+        size_t size = 16 + (value.kind == ValueKind::Text ? value.text.size() : 8);
+        for (const Key& key : path) {
+            size += key.is_text ? key.text.size() : 8;
+        }
+        return size;
+    }
+
+    size_t bytes_of(const Tables& tables) {
+        size_t bytes = 0;
+        for (const auto& [place, value] : tables) {
+            bytes += entry_size(place.second, value);
+        }
+        return bytes;
+    }
 
     bool starts_with(const Path& path, const Path& prefix) {
         return path.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), path.begin());
@@ -436,6 +456,7 @@ namespace {
         std::set<uint8_t> members;
         Tables confirmed; // the server's, as far as applied
         Tables shown;     // the server's with the pending writes over them, once valid
+        size_t shown_bytes = 0;
         std::vector<Pending> pending;
         std::deque<std::pair<uint32_t, uint32_t>> taken; // the lane's items taken (out), and the mod's number then
         std::deque<std::vector<uint8_t>> queued;         // items numbered and not yet sent, as ModOut messages
@@ -449,6 +470,7 @@ namespace {
         std::string name;
         std::array<uint8_t, 32> hash{};
         Tables local; // the game's own tables, numbered as alone
+        size_t local_bytes = 0;
         std::optional<Share> share;
     };
 
@@ -741,6 +763,7 @@ namespace {
         Tables now = with_pending(share);
         const std::vector<Change> changed = changes(share.shown, now);
         share.shown = std::move(now);
+        share.shown_bytes = bytes_of(share.shown);
         tell(number, changed);
     }
 
@@ -784,6 +807,7 @@ namespace {
         }
         share.valid = true;
         share.shown = with_pending(share);
+        share.shown_bytes = bytes_of(share.shown);
         tell(number, changes(before, share.shown));
         if (listener != nullptr) {
             // The players already in the mod are told as connected, now that their tables are there.
@@ -810,6 +834,7 @@ namespace {
     void leave(size_t /*number*/, Mod& mod) {
         if (mod.share && mod.share->valid) {
             mod.local = renumbered(mod.share->shown, me, 0);
+            mod.local_bytes = bytes_of(mod.local);
         }
         mod.share.reset();
     }
@@ -1127,7 +1152,7 @@ namespace a2ae_lua::net {
         while (length > 0 && length < name.size() && (static_cast<uint8_t>(name[length]) & 0xC0) == 0x80) {
             length--;
         }
-        mods[mod] = Mod{ name.substr(0, length), hash, {}, std::nullopt };
+        mods[mod] = Mod{ name.substr(0, length), hash, {}, 0, std::nullopt };
     }
 
     void start(Listener& told) {
@@ -1251,6 +1276,19 @@ namespace a2ae_lua::net {
         if (old == value) {
             return Wrote::Same;
         }
+        // The room it takes, less that of what it replaces; a nil, which only removes, is never refused.
+        size_t& bytes = view.tables == &owner.local ? owner.local_bytes : owner.share->shown_bytes;
+        size_t replaced = 0;
+        each_under(*view.tables, view.table, path, [&](Tables::iterator at) {
+            replaced += entry_size(at->first.second, at->second);
+            return std::next(at);
+        });
+        const size_t added = value.kind == ValueKind::Nil ? 0 : entry_size(path, value);
+        if (added > replaced && bytes + added - replaced > table_bytes_most) {
+            why = "a mod's sync tables hold " + std::to_string(table_bytes_most / 1024) + " KB at most";
+            return Wrote::Full;
+        }
+        bytes = bytes + added - replaced;
         put(*view.tables, view.table, path, value);
         if (owner.share) {
             // Pending, to be sent: while joining too, numbered for the session, as the game's own tables are let go of

@@ -2804,7 +2804,12 @@ namespace {
         std::string why;
         const net::Wrote wrote =
             net::set(static_cast<size_t>(lua_tointeger(L, 1)), static_cast<int>(lua_tointeger(L, 2)), path, value, old, why);
-        if (wrote == net::Wrote::Refused && !why.empty()) {
+        if (wrote == net::Wrote::Full) {
+            // Said once for the place, whichever key: the room is the mod's, not the field's.
+            luaL_where(L, 2);
+            complain(std::string{ lua_tostring(L, -1) } + why + ": what is written there past it is not set");
+            lua_pop(L, 1);
+        } else if (wrote == net::Wrote::Refused && !why.empty()) {
             refused(why);
         }
         lua_pushboolean(L, wrote == net::Wrote::Changed ? 1 : 0);
