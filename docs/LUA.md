@@ -128,15 +128,14 @@ console's own, recompiled, with its memory as the console had it. So:
 | Mod menu, chat | `hook_mod_menu_text`, `_button`, `_checkbox`, `_slider`, `_inputbox` and `update_mod_menu_element_*`, with sm64coopdx's numbering of the elements; `hook_chat_command`; `djui_chat_message_create` and `djui_popup_create` with their colour marks |
 | Sync tables | `gGlobalSyncTable` and `gPlayerSyncTable`, each mod's own as in sm64coopdx: the values they take, nested tables, and `hook_on_sync_table_change`, whose function is called when a field is given another value. In an Extended Multiplayer session they are shared with the games that run the same mod by the same files: the session's server keeps them and puts every change in one order, so every game holds the same values; a game sees its own write at once, and the server's value once the server has it. `network_is_server()` is the game the server names for the mod (alone, always yours), and `HOOK_JOINED_GAME` and `HOOK_ON_SYNC_VALID` are called once the session's tables have taken the place of your own |
 | Messages | `network_send` and `network_send_to` send a table of strings, numbers and booleans (1 KB at most) to the other games in the session that run the mod, or to one, as `HOOK_ON_PACKET_RECEIVE`'s table there. A reliable one arrives once and in its order, and the game it reaches has by then every sync table write the mod made before sending it; one not reliable may be lost. Alone, and until `HOOK_ON_SYNC_VALID`, they go nowhere. A mod sending reliably faster than the others take it is refused past 16 KB waiting, said in the log |
-| Other players | In an Extended Multiplayer session, `gNetworkPlayers[1]` to `[15]` are the others (`connected`, `name`, level and area), `network_player_connected_count` counts them, and for one in your level and area `gMarioStates[i]` has their place, the way they face, their health and `marioObj`, the object the game draws them with. To read only |
+| Other players | In an Extended Multiplayer session, `gNetworkPlayers[1]` to `[15]` are the others (`connected`, `name`, level and area), `network_player_connected_count` counts them, and for one in your level and area `gMarioStates[i]` has their place, the way they face, their health and `marioObj`, the object the game draws them with. To read only. Once a mod's tables are the session's, it sees only the players whose games run it too: any other is not `connected` to it, not counted, and its `gMarioStates[i]` is empty. Before then (alone, joining, or with no link to the session) it sees everyone in the session |
 | Other | `mod_storage_*`, `warp_to_level` and its relatives, `hud_get_value`/`hud_set_value`, `hud_hide`/`hud_show`, `get_date_and_time`, `get_dialog_id`, `get_current_fov`, `sins`/`coss`, `is_game_paused`, `get_global_timer`; sm64coopdx's own vector functions (`vec3f_dist`, `vec3f_dif`, … for `vec3f`, `vec3s` and `vec3i`), its angle conversions, `smooth_step`, and the `obj_set_*` helpers for an object's velocity, angles, hitbox and what it is drawn as |
 
 ## What is not
 
 - **Objects shared between games.** Objects spawned "synced" are this game's alone, and `network_init_object` and
   `network_send_object` do nothing. Of another player a mod is given no action, velocity or controller, and nothing while they are in another
-  level or area but where that is. A player whose game does not run the mod has no table in it and is not told to the
-  mod as connected, though `gNetworkPlayers` still shows them.
+  level or area but where that is.
 - **Some events:** `HOOK_ALLOW_PVP_ATTACK` and `HOOK_ON_PVP_ATTACK` (hits between players are Extended
   Multiplayer's), the collision hooks (`HOOK_ON_FIND_FLOOR` and its kin), the drawing hooks on objects and the scene
   (`HOOK_ON_OBJECT_RENDER`, `HOOK_ON_GEO_PROCESS`), `HOOK_ON_PAUSE_EXIT`, `HOOK_ON_CHAT_MESSAGE`,
@@ -207,7 +206,8 @@ said otherwise. Pictures are of the window, 640 by 480 unless said.
   Day Night Cycle writing its clock every frame and Hide and Seek beside it. Messages, in two runs more: every reliable
   one came, in order, with the sender's write made before it already there; every one sent to one player reached
   them; strings, a float, a boolean and an integer came as they were sent; and after a fix to the bridge, every one
-  sent not reliably came too, both ways.
+  sent not reliably came too, both ways. A mod only the first game ran saw no other player, while the probe both ran
+  saw the other game's.
 - sm64coopdx's five shipped mods that are Lua alone (`cheats`, `day-night-cycle`, `faster-swimming`, `hide-and-seek`,
   `personal-starcount-ex`) loaded and ran with no Lua error (A2AE and 1.0.2 with the Unabandoned tweaks). Seen in pictures: Hide and Seek's banner and its seeker as metal Mario, Day Night Cycle's
   clock going, the star counter's stars and numbers in place of the game's, and the menus of Cheats and Day Night

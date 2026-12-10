@@ -100,6 +100,11 @@ namespace a2ae_lua::net {
     // Whether the mod's game is sm64coopdx's server for it: alone always, and in a session the game the server names.
     bool is_authority(size_t mod);
 
+    // Whether the mod sees the player at local index `index` (0 is this game's own): once its tables are the session's,
+    // only if their game runs it, as decided for the design. None until then, when the session as the game shows it
+    // stands: alone, joining, with no link, or where the server shares no mod.
+    std::optional<bool> sees(size_t mod, int index);
+
     // A key that names a field of a mod's tables apart from every other, for hooks on a field.
     std::string hook_key(int which, const Path& path);
 

@@ -730,10 +730,9 @@ namespace {
         }
         if (object->type == type_mario && std::strcmp(key, "playerIndex") == 0) {
             // sm64coopdx's own field: which of its players a Mario is. The game's two are 0 and 1; the other players'
-            // are kept from spare_begin, at their index (mario_states_index).
-            const bool spare = object->address >= spare_begin && object->address < spare_begin + max_players * type.size;
-            lua_pushinteger(L, spare ? (object->address - spare_begin) / type.size
-                                     : (object->address - mario_states) / type.size % max_players);
+            // are kept from spare_begin, at their index, and then those a mod does not see (mario_states_index).
+            const bool spare = object->address >= spare_begin && object->address < spare_begin + 2 * max_players * type.size;
+            lua_pushinteger(L, (object->address - (spare ? spare_begin : mario_states)) / type.size % max_players);
             return 1;
         }
         if (object->type == type_object && push_custom_field(L, object->address, 2)) {
@@ -1624,6 +1623,12 @@ namespace {
                    : "";
     }
 
+    // The Mario a mod is shown for a player it does not see: one of zeros for each index, after those kept for the
+    // other players (and well before the controllers, at 0x8000).
+    uint32_t hidden_mario(lua_Integer index) {
+        return spare_begin + static_cast<uint32_t>(max_players + index) * data::types[type_mario].size;
+    }
+
     // Once a frame: the other players who are here are written into the Marios kept for them, with the objects the
     // game draws them with; one who is not here is a Mario with no object.
     void mirror_players() {
@@ -1651,6 +1656,20 @@ namespace {
             write_u16(mario + health, told == 0 || told > most_told ? full_health : static_cast<uint16_t>((told - 1) << 8));
             write_u32(mario + mario_obj, object);
         }
+        // The Marios shown a mod for the players it does not see stay zeros, whatever a mod wrote into one.
+        std::memset(game_rdram + (hidden_mario(1) - 0x80000000U), 0, static_cast<size_t>(puppet_count) * size);
+    }
+
+    size_t innermost_mod(lua_State* L, int level);
+
+    // Whether the mod that asks sees the player at `index`: by the session's mod tables once they are its own (only a
+    // player whose game runs the mod, lua_net.h's sees), else as the game shows the session.
+    bool mod_sees(lua_State* L, lua_Integer index) {
+        if (index == 0) {
+            return true;
+        }
+        const std::optional<bool> sees = net::sees(innermost_mod(L, 1), static_cast<int>(index));
+        return sees.value_or(player_slot(index) != 0);
     }
 
     // --- Stopping the game's function, and Mario's actions in Lua ---
@@ -1897,7 +1916,7 @@ namespace {
     int l_connected_count(lua_State* L) {
         lua_Integer count = 1;
         for (int index = 1; index <= puppet_count; index++) {
-            count += player_slot(index) != 0 ? 1 : 0;
+            count += mod_sees(L, index) ? 1 : 0;
         }
         lua_pushinteger(L, count);
         return 1;
@@ -2577,7 +2596,7 @@ namespace {
             return 1;
         }
         const uint32_t size = data::types[type_mario].size;
-        push_struct(L, type_mario, at == 0 ? mario_states : spare_begin + static_cast<uint32_t>(at) * size);
+        push_struct(L, type_mario, at == 0 ? mario_states : mod_sees(L, at) ? spare_begin + static_cast<uint32_t>(at) * size : hidden_mario(at));
         return 1;
     }
 
@@ -2603,7 +2622,7 @@ namespace {
         if (key == nullptr) {
             lua_pushnil(L);
         } else if (std::strcmp(key, "connected") == 0) {
-            lua_pushboolean(L, index == 0 || player_slot(index) != 0);
+            lua_pushboolean(L, mod_sees(L, index));
         } else if (std::strcmp(key, "currLevelNum") == 0) {
             const uint32_t slot = player_slot(index);
             lua_pushinteger(L, static_cast<int16_t>(index == 0 ? read_u16(curr_level) : slot != 0 ? read_u16(slot + slot_level) : 0));
@@ -2809,8 +2828,6 @@ namespace {
         }
         return 1;
     }
-
-    size_t innermost_mod(lua_State* L, int level);
 
     // network_is_server(): whether this game is sm64coopdx's server for the mod that asks.
     int l_network_is_server(lua_State* L) {

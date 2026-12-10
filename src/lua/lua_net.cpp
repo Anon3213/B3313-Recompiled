@@ -1313,6 +1313,14 @@ namespace a2ae_lua::net {
         return share.valid && share.authority == me;
     }
 
+    std::optional<bool> sees(size_t mod, int index) {
+        const auto at = mods.find(mod);
+        if (at == mods.end() || !at->second.share || !at->second.share->valid) {
+            return std::nullopt;
+        }
+        return index == 0 || (index > 0 && index < max_players && at->second.share->members.count(player_of(me, index)) != 0);
+    }
+
     std::string hook_key(int which, const Path& path) {
         std::string key = std::to_string(which) + "|";
         for (const Key& part : path) {
