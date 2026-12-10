@@ -292,7 +292,8 @@ if (A2AE_LIVE)
         ${CMAKE_SOURCE_DIR}/src/lua/lua_draw.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_modlist.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp
-        ${CMAKE_SOURCE_DIR}/src/lua/lua_menu.cpp)
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_menu.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_net.cpp)
     target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua)
     target_link_libraries(SuperMario64Recompiled PRIVATE lua)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)
@@ -402,7 +403,7 @@ if (WIN32)
 
     target_sources(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/icons/app.rc)
     # Dbghelp: the crash dump (catch_crashes in src/main/main.cpp).
-    target_link_libraries(SuperMario64Recompiled PRIVATE SDL2 Winmm.lib Dbghelp.lib)
+    target_link_libraries(SuperMario64Recompiled PRIVATE SDL2 Winmm.lib Dbghelp.lib Ws2_32.lib)
     add_compile_definitions(NOMINMAX)
 endif()
 

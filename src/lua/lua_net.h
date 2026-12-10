@@ -1,0 +1,110 @@
+// The mods' sync tables, kept for each mod and shared through B3313 Extended Multiplayer's session when its bridge
+// started this game with a link to it (B3313_MOD_LINK and B3313_MOD_LINK_SECRET in the environment). The session's
+// server keeps each shared mod's tables and puts every change in one order, which every game applies, so all hold the
+// same tables; a game's own writes show at once and give way to the server's values once the server has them. The
+// messages and the link are those of that project's protocol/src/mods.rs and bridge/src/mod_link.rs, byte for byte.
+//
+// A mod's tables are reached by `which` (the global table, or a player's by sm64coopdx's local index, 0 being this
+// game's player) and a path of keys. Alone (no session, or the mod not shared in it) they are this game's own, as in
+// sm64coopdx's single player. Joining a session, the game gives the server its own player's table, and the global one
+// if the server asks it, and goes on showing its own tables, writes staying here, until it has all the server has:
+// then the server's tables take their place, and `Listener::valid` says so.
+
+#ifndef B3313_LUA_NET_H
+#define B3313_LUA_NET_H
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace a2ae_lua::net {
+    enum class ValueKind : uint8_t { Nil, False, True, Integer, Float, Text, Table };
+
+    // A field's value as Lua holds it: a number keeps whether it is an integer.
+    struct Value {
+        ValueKind kind = ValueKind::Nil;
+        int64_t integer = 0;
+        double number = 0;
+        std::string text;
+    };
+    bool operator==(const Value& a, const Value& b);
+
+    // A key of a sync table: text, or an integer.
+    struct Key {
+        bool is_text = false;
+        int64_t integer = 0;
+        std::string text;
+    };
+    bool operator<(const Key& a, const Key& b);
+    bool operator==(const Key& a, const Key& b);
+    using Path = std::vector<Key>;
+
+    // `which` of the global table; a player's table is their local index, 0 to 15.
+    constexpr int global_table = -1;
+
+    // The most keys from a table to a field, the field's own last; of a key that is text; of a value that is text.
+    constexpr size_t path_most = 8;
+    constexpr size_t key_most = 64;
+    constexpr size_t text_most = 256;
+
+    // What the Lua layer is told, on the game's thread, during `turn`.
+    class Listener {
+    public:
+        virtual ~Listener() = default;
+        // A field shown to `mod` changed by what the session sent, not by the mod's own write.
+        virtual void changed(size_t mod, int which, const Path& path, const Value& old, const Value& now) = 0;
+        // Another player's game now shares the mod, or no longer does, by their local index.
+        virtual void joined(size_t mod, int index) = 0;
+        virtual void left(size_t mod, int index) = 0;
+        // The mod's tables are the session's from now on.
+        virtual void valid(size_t mod) = 0;
+        virtual void say(const std::string& line) = 0;
+    };
+
+    // A mod the game runs, by the number the Lua layer knows it by, before `start`: its name and the SHA-256 of its
+    // files. A mod with no name (an empty one) is never shared.
+    void add_mod(size_t mod, const std::string& name, const std::array<uint8_t, 32>& hash);
+
+    // Opens the link if the environment names one.
+    void start(Listener& listener);
+
+    // Once a frame: what the session sent is applied and what the mods wrote is sent.
+    void turn();
+
+    // The field at `path` of a table as the mod is shown it, or nullptr for none.
+    const Value* get(size_t mod, int which, const Path& path);
+
+    // The keys of the table at `path`, in their order.
+    std::vector<Key> keys(size_t mod, int which, const Path& path);
+
+    enum class Wrote : uint8_t { Changed, Same, Refused };
+    // The mod writes a field. `old` is what it held; `why` says why a write was refused, empty when it is not worth a
+    // line (another player's table that is not in the mod).
+    Wrote set(size_t mod, int which, const Path& path, const Value& value, Value& old, std::string& why);
+
+    // Whether the mod's game is sm64coopdx's server for it: alone always, and in a session the game the server names.
+    bool is_authority(size_t mod);
+
+    // A key that names a field of a mod's tables apart from every other, for hooks on a field.
+    std::string hook_key(int which, const Path& path);
+
+    // SHA-256, fed in pieces.
+    class Sha256 {
+    public:
+        Sha256();
+        void add(std::string_view bytes);
+        std::array<uint8_t, 32> finish();
+
+    private:
+        void block(const uint8_t* data);
+        std::array<uint32_t, 8> state_;
+        std::array<uint8_t, 64> buffer_{};
+        size_t buffered_ = 0;
+        uint64_t length_ = 0;
+    };
+} // namespace a2ae_lua::net
+
+#endif

@@ -4,6 +4,7 @@
 #include "lua_api.h"
 #include "lua_draw.h"
 #include "lua_modlist.h"
+#include "lua_net.h"
 #include "lua_overlay.h"
 
 #include <algorithm>
@@ -61,6 +62,7 @@ namespace {
     namespace draw = a2ae_lua::draw;
     namespace modlist = a2ae_lua::modlist;
     namespace overlay = a2ae_lua::overlay;
+    namespace net = a2ae_lua::net;
 
     // sm64coopdx's events, by its names. A mod may register for any of them; the ones this program calls are those
     // run_game_hook and run_frame name (docs/LUA.md lists them).
@@ -98,6 +100,9 @@ namespace {
     // it. Each one a hook in run_game_hook, run_frame or start calls; keep this in step with them.
     constexpr Event events_called[] = {
         UPDATE,
+        ON_PLAYER_CONNECTED, // these three only in a session that shares the mod (lua_net.h)
+        ON_PLAYER_DISCONNECTED,
+        JOINED_GAME,
         MARIO_UPDATE,
         BEFORE_MARIO_UPDATE,
         ON_SET_MARIO_ACTION,
@@ -722,8 +727,11 @@ namespace {
             return 1;
         }
         if (object->type == type_mario && std::strcmp(key, "playerIndex") == 0) {
-            // sm64coopdx's own field: which of its players a Mario is. The game's two are 0 and 1.
-            lua_pushinteger(L, (object->address - mario_states) / type.size % max_players);
+            // sm64coopdx's own field: which of its players a Mario is. The game's two are 0 and 1; the other players'
+            // are kept from spare_begin, at their index (mario_states_index).
+            const bool spare = object->address >= spare_begin && object->address < spare_begin + max_players * type.size;
+            lua_pushinteger(L, spare ? (object->address - spare_begin) / type.size
+                                     : (object->address - mario_states) / type.size % max_players);
             return 1;
         }
         if (object->type == type_object && push_custom_field(L, object->address, 2)) {
@@ -2611,6 +2619,183 @@ namespace {
         return 1;
     }
 
+    // --- The sync tables (lua_net.h keeps their values; the prelude makes each mod's tables) ---
+
+    // What _b3313_sync_get gives for a field that is a table, for the prelude to make a table of the mod's for.
+    const char sync_table_mark = 0;
+    // The hooks on the sync tables' fields: by mod, then by lua_net's hook key, a table of `tag` and `func`.
+    constexpr const char* sync_hooks_key = "b3313.sync_hooks";
+    // The prelude's _b3313_make_sync, by its reference in the registry.
+    int make_sync = LUA_NOREF;
+
+    // A key of a sync table as Lua gives it: a string, or a number that is an integer.
+    bool to_net_key(lua_State* L, int index, net::Key& key) {
+        if (lua_type(L, index) == LUA_TSTRING) {
+            size_t length = 0;
+            const char* text = lua_tolstring(L, index, &length);
+            key = { true, 0, std::string(text, length) };
+            return true;
+        }
+        int is_integer = 0;
+        const lua_Integer integer = lua_type(L, index) == LUA_TNUMBER ? lua_tointegerx(L, index, &is_integer) : 0;
+        key = { false, integer, {} };
+        return is_integer != 0;
+    }
+
+    void push_net_key(lua_State* L, const net::Key& key) {
+        if (key.is_text) {
+            lua_pushlstring(L, key.text.data(), key.text.size());
+        } else {
+            lua_pushinteger(L, key.integer);
+        }
+    }
+
+    // The path the prelude keeps for a sync table (an array of keys), and the key at `key_index` after it, if not 0.
+    bool to_net_path(lua_State* L, int index, int key_index, net::Path& path) {
+        if (!lua_istable(L, index)) {
+            return false;
+        }
+        const auto count = static_cast<lua_Integer>(lua_rawlen(L, index));
+        for (lua_Integer i = 1; i <= count; i++) {
+            lua_rawgeti(L, index, i);
+            net::Key key;
+            const bool good = to_net_key(L, -1, key);
+            lua_pop(L, 1);
+            if (!good) {
+                return false;
+            }
+            path.push_back(std::move(key));
+        }
+        net::Key key;
+        if (key_index != 0 && !to_net_key(L, key_index, key)) {
+            return false;
+        }
+        if (key_index != 0) {
+            path.push_back(std::move(key));
+        }
+        return true;
+    }
+
+    void push_net_value(lua_State* L, const net::Value& value) {
+        switch (value.kind) {
+        case net::ValueKind::Nil: lua_pushnil(L); break;
+        case net::ValueKind::False: lua_pushboolean(L, 0); break;
+        case net::ValueKind::True: lua_pushboolean(L, 1); break;
+        case net::ValueKind::Integer: lua_pushinteger(L, value.integer); break;
+        case net::ValueKind::Float: lua_pushnumber(L, value.number); break;
+        case net::ValueKind::Text: lua_pushlstring(L, value.text.data(), value.text.size()); break;
+        case net::ValueKind::Table: lua_pushlightuserdata(L, const_cast<char*>(&sync_table_mark)); break;
+        }
+    }
+
+    // _b3313_sync_get(mod, which, path, key): the field's value, the mark for a table.
+    int l_sync_get(lua_State* L) {
+        net::Path path;
+        const net::Value* value = to_net_path(L, 3, 4, path)
+                                      ? net::get(static_cast<size_t>(lua_tointeger(L, 1)), static_cast<int>(lua_tointeger(L, 2)), path)
+                                      : nullptr;
+        if (value == nullptr) {
+            lua_pushnil(L);
+        } else {
+            push_net_value(L, *value);
+        }
+        return 1;
+    }
+
+    // _b3313_sync_set(mod, which, path, key, value): whether the field changed, and what it held. A refusal is said
+    // in the log at the line of the mod's that wrote it, which called the prelude's function that called this.
+    int l_sync_set(lua_State* L) {
+        net::Path path;
+        net::Value value;
+        bool good = to_net_path(L, 3, 4, path);
+        switch (lua_type(L, 5)) {
+        case LUA_TNIL: break;
+        case LUA_TBOOLEAN: value.kind = lua_toboolean(L, 5) != 0 ? net::ValueKind::True : net::ValueKind::False; break;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, 5) != 0) {
+                value.kind = net::ValueKind::Integer;
+                value.integer = lua_tointeger(L, 5);
+            } else {
+                value.kind = net::ValueKind::Float;
+                value.number = lua_tonumber(L, 5);
+            }
+            break;
+        case LUA_TSTRING: {
+            size_t length = 0;
+            const char* text = lua_tolstring(L, 5, &length);
+            value.kind = net::ValueKind::Text;
+            value.text.assign(text, length);
+            break;
+        }
+        case LUA_TTABLE:
+            value.kind = net::ValueKind::Table;
+            lua_pushnil(L);
+            if (lua_next(L, 5) != 0) {
+                lua_pop(L, 2);
+                good = false; // only an empty table is taken, as it is made a sync table in turn
+            }
+            break;
+        default: good = false;
+        }
+        const auto refused = [L](const std::string& why) {
+            luaL_where(L, 2);
+            const std::string at = lua_tostring(L, -1);
+            lua_pop(L, 1);
+            const std::string key = luaL_tolstring(L, 4, nullptr);
+            lua_pop(L, 1);
+            complain(at + why + ": " + key + " was not set");
+        };
+        if (!good) {
+            refused("a sync table takes numbers, booleans, strings and empty tables, by keys that are strings or integers");
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        net::Value old;
+        std::string why;
+        const net::Wrote wrote =
+            net::set(static_cast<size_t>(lua_tointeger(L, 1)), static_cast<int>(lua_tointeger(L, 2)), path, value, old, why);
+        if (wrote == net::Wrote::Refused && !why.empty()) {
+            refused(why);
+        }
+        lua_pushboolean(L, wrote == net::Wrote::Changed ? 1 : 0);
+        push_net_value(L, old);
+        return 2;
+    }
+
+    // _b3313_sync_keys(mod, which, path): the keys of that table, as an array.
+    int l_sync_keys(lua_State* L) {
+        net::Path path;
+        lua_newtable(L);
+        if (to_net_path(L, 3, 0, path)) {
+            lua_Integer at = 1;
+            for (const net::Key& key : net::keys(static_cast<size_t>(lua_tointeger(L, 1)), static_cast<int>(lua_tointeger(L, 2)), path)) {
+                push_net_key(L, key);
+                lua_rawseti(L, -2, at++);
+            }
+        }
+        return 1;
+    }
+
+    // _b3313_sync_hook_key(which, path, key): the hook key of that field; for a key no table takes, one no field has.
+    int l_sync_hook_key(lua_State* L) {
+        net::Path path;
+        if (to_net_path(L, 2, 3, path)) {
+            const std::string key = net::hook_key(static_cast<int>(lua_tointeger(L, 1)), path);
+            lua_pushlstring(L, key.data(), key.size());
+        } else {
+            lua_pushliteral(L, "none");
+        }
+        return 1;
+    }
+
+    size_t innermost_mod(lua_State* L, int level);
+
+    // network_is_server(): whether this game is sm64coopdx's server for the mod that asks.
+    int l_network_is_server(lua_State* L) {
+        lua_pushboolean(L, net::is_authority(innermost_mod(L, 1)) ? 1 : 0);
+        return 1;
+    }
+
     void make_globals(lua_State* L) {
         const auto indexed = [L](const char* name, lua_CFunction index) {
             lua_newtable(L);
@@ -2624,7 +2809,6 @@ namespace {
         indexed("gControllers", controllers_index);
 
         lua_newtable(L); // gNetworkPlayers
-        lua_newtable(L); // gPlayerSyncTable
         for (int i = 0; i < max_players; i++) {
             lua_newtable(L);
             lua_pushinteger(L, i);
@@ -2635,15 +2819,20 @@ namespace {
             lua_pushcfunction(L, network_player_index);
             lua_setfield(L, -2, "__index");
             lua_setmetatable(L, -2);
-            lua_rawseti(L, -3, i);
-            lua_newtable(L);
             lua_rawseti(L, -2, i);
         }
-        lua_setglobal(L, "gPlayerSyncTable");
         lua_setglobal(L, "gNetworkPlayers");
 
+        // What the prelude makes each mod's sync tables with (lua_net.h keeps their values).
+        lua_pushlightuserdata(L, const_cast<char*>(&sync_table_mark));
+        lua_setglobal(L, "_b3313_sync_table_mark");
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, sync_hooks_key);
+        lua_setglobal(L, "_b3313_sync_hooks");
+
         // Kept by each game for itself: nothing here is sent to another player yet.
-        for (const char* name : { "gGlobalSyncTable", "gLevelValues", "gBehaviorValues", "gServerSettings", "gNametagsSettings" }) {
+        for (const char* name : { "gLevelValues", "gBehaviorValues", "gServerSettings", "gNametagsSettings" }) {
             lua_newtable(L);
             lua_setglobal(L, name);
         }
@@ -2713,53 +2902,70 @@ FONT_LEGACY, FONT_TINY, FONT_COUNT = -1, -1, 7
 TEXT_HALIGN_LEFT, TEXT_HALIGN_CENTER, TEXT_HALIGN_RIGHT = 0, 0.5, 1
 TEXT_VALIGN_TOP, TEXT_VALIGN_CENTER, TEXT_VALIGN_BOTTOM = 0, 0.5, 1
 
--- The sync tables. Nothing is sent from them here, but they are sm64coopdx's in what a mod sees of them on its own
--- game: a field takes a number, a boolean, a string, nil or an empty table (which is a sync table in turn), and the
--- function hooked to a field is called with its tag, the old value and the new when the field is given another value.
+-- The sync tables, sm64coopdx's: each mod has its own gGlobalSyncTable and gPlayerSyncTable, made as the mod loads
+-- (_b3313_make_sync). A field takes a number, a boolean, a string, nil or an empty table (which is a sync table in
+-- turn), and the function hooked to a field is called with its tag, the old value and the new when the field is given
+-- another value. The values are kept in lua_net.cpp, where a session shares them: a table here is only a mod's place
+-- in them, which is why a table kept from a sync table goes on showing what is there now.
 do
     local call_reported = _b3313_call_reported
-    _b3313_call_reported = nil
-    local hooks_of = setmetatable({}, { __mode = 'k' })
-    local function sync_table()
-        local values, hooks = {}, {}
-        local proxy = setmetatable({}, {
-            __index = values,
-            __newindex = function(_, key, value)
-                local old = values[key]
-                if old == value then return end
-                local kind = type(value)
-                if kind == 'table' and next(value) == nil and type(old) ~= 'table' then
-                    values[key] = sync_table()
-                    return
-                end
-                if kind ~= 'number' and kind ~= 'boolean' and kind ~= 'string' and kind ~= 'nil' or type(old) == 'table' then
-                    log_to_console('a sync table takes numbers, booleans, strings and empty tables: ' .. tostring(key) .. ' was not set')
-                    return
-                end
-                values[key] = value
-                local hook = hooks[key]
-                if hook then call_reported(hook.func, hook.tag, old, value) end
-            end,
-            __pairs = function() return next, values, nil end,
-        })
-        hooks_of[proxy] = hooks
+    local get, set, keys, hook_key = _b3313_sync_get, _b3313_sync_set, _b3313_sync_keys, _b3313_sync_hook_key
+    local TABLE, hooks = _b3313_sync_table_mark, _b3313_sync_hooks
+    _b3313_call_reported, _b3313_sync_get, _b3313_sync_set, _b3313_sync_keys, _b3313_sync_hook_key = nil, nil, nil, nil, nil
+    _b3313_sync_table_mark, _b3313_sync_hooks = nil, nil
+    local places = setmetatable({}, { __mode = 'k' }) -- each table to its mod, `which` and path
+    local make
+    local function shown(proxy, key, value)
+        if value ~= TABLE then return value end
+        local place = places[proxy]
+        local path = { table.unpack(place.path) }
+        path[#path + 1] = key
+        return make(place.mod, place.which, path)
+    end
+    local meta = {
+        __index = function(proxy, key)
+            local place = places[proxy]
+            return shown(proxy, key, get(place.mod, place.which, place.path, key))
+        end,
+        __newindex = function(proxy, key, value)
+            local place = places[proxy]
+            local changed, old = set(place.mod, place.which, place.path, key, value)
+            if not changed then return end
+            local mine = hooks[place.mod]
+            local hook = mine and mine[hook_key(place.which, place.path, key)]
+            if hook then call_reported(hook.func, hook.tag, shown(proxy, key, old), proxy[key]) end
+        end,
+        __pairs = function(proxy)
+            local place, fields = places[proxy], {}
+            for _, key in ipairs(keys(place.mod, place.which, place.path)) do fields[key] = proxy[key] end
+            return next, fields, nil
+        end,
+        __metatable = false,
+    }
+    make = function(mod, which, path)
+        local proxy = setmetatable({}, meta)
+        places[proxy] = { mod = mod, which = which, path = path }
         return proxy
     end
-    gGlobalSyncTable = sync_table()
-    local players = {}
-    for i = 0, MAX_PLAYERS - 1 do players[i] = sync_table() end
-    gPlayerSyncTable = setmetatable({}, {
-        __index = players,
-        __newindex = function() error('gPlayerSyncTable is read-only: set the fields of its tables', 2) end,
-        __pairs = function() return next, players, nil end,
-    })
+    function _b3313_make_sync(mod)
+        local players = {}
+        for i = 0, MAX_PLAYERS - 1 do players[i] = make(mod, i, {}) end
+        local player_tables = setmetatable({}, {
+            __index = players,
+            __newindex = function() error('gPlayerSyncTable is read-only: set the fields of its tables', 2) end,
+            __pairs = function() return next, players, nil end,
+            __metatable = false,
+        })
+        return make(mod, -1, {}), player_tables
+    end
     function hook_on_sync_table_change(sync, field, tag, func)
-        local hooks = hooks_of[sync]
-        if hooks == nil or type(func) ~= 'function' then
+        local place = places[sync]
+        if place == nil or type(func) ~= 'function' then
             log_to_console('hook_on_sync_table_change takes a sync table, a field, a tag and a function')
             return
         end
-        hooks[field] = { tag = tag, func = func }
+        hooks[place.mod] = hooks[place.mod] or {}
+        hooks[place.mod][hook_key(place.which, place.path, field)] = { tag = tag, func = func }
     end
 end
 ACTION_HOOK_EVERY_FRAME, ACTION_HOOK_GRAVITY = 0, 1
@@ -2861,7 +3067,7 @@ end
             { "djui_popup_create", l_popup },
             { "log_to_console", l_log },
             { "print", l_print },
-            { "network_is_server", l_true },
+            { "network_is_server", l_network_is_server },
             { "network_is_moderator", l_true },
             { "network_local_index_from_global", l_same_index },
             { "network_global_index_from_local", l_same_index },
@@ -2897,6 +3103,10 @@ end
             { "djui_hud_set_rotation", l_nothing },
             { "djui_hud_set_text_alignment", l_set_text_alignment },
             { "_b3313_call_reported", l_call_reported },
+            { "_b3313_sync_get", l_sync_get },
+            { "_b3313_sync_set", l_sync_set },
+            { "_b3313_sync_keys", l_sync_keys },
+            { "_b3313_sync_hook_key", l_sync_hook_key },
             { "djui_hud_set_rotation_interpolated", l_nothing },
             { "djui_hud_is_pause_menu_created", l_false },
             { "network_player_set_description", l_nothing },
@@ -3475,6 +3685,16 @@ end
         lua_getfield(L, LUA_REGISTRYINDEX, shared_key);
         lua_setfield(L, -2, "__index");
         lua_setmetatable(L, -2);
+        // Its own sync tables, as each mod has in sm64coopdx.
+        lua_rawgeti(L, LUA_REGISTRYINDEX, make_sync);
+        lua_pushinteger(L, static_cast<lua_Integer>(loaded_by_id.at(mod.id)));
+        if (lua_pcall(L, 1, 2, 0) == LUA_OK) {
+            lua_setfield(L, -3, "gPlayerSyncTable");
+            lua_setfield(L, -2, "gGlobalSyncTable");
+        } else {
+            say("the sync tables of " + mod.name + ": " + lua_tostring(L, -1), true);
+            lua_pop(L, 1);
+        }
         // The mod's own copies of the storage functions, which know whose file they keep.
         static const luaL_Reg storage[] = {
             { "mod_storage_save", l_storage_save },
@@ -4111,6 +4331,71 @@ end
     }
 
     void call_event(Event event, int arguments, void (*between)() = nullptr);
+    void call_event_of(Event event, size_t mod, int arguments);
+
+    // --- A session's sync tables (lua_net.h) ---
+
+    // What a mod is shared by: the SHA-256 of each of its files, by its path in the mod, its length and its bytes, so
+    // that two games share a mod only if they run it as the same files.
+    std::array<uint8_t, 32> hash_of(const modlist::Mod& mod) {
+        net::Sha256 hash;
+        for (const std::string& name : mod.all_files) {
+            const std::filesystem::path file =
+                mod.is_directory ? mod.path / std::filesystem::path{ std::u8string_view{ reinterpret_cast<const char8_t*>(name.data()), name.size() } }
+                                 : mod.path;
+            std::ifstream in{ file, std::ios::binary };
+            const std::string bytes{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+            hash.add(name);
+            std::string length(9, '\0'); // a zero to end the name, then the length in eight bytes, high byte first
+            for (size_t i = 0; i < 8; i++) {
+                length[8 - i] = static_cast<char>(static_cast<uint64_t>(bytes.size()) >> (8 * i));
+            }
+            hash.add(length);
+            hash.add(bytes);
+        }
+        return hash.finish();
+    }
+
+    void push_mario(int index) {
+        const uint32_t size = data::types[type_mario].size;
+        push_struct(state, type_mario, index == 0 ? mario_states : spare_begin + static_cast<uint32_t>(index) * size);
+    }
+
+    class SessionListener final : public net::Listener {
+    public:
+        void changed(size_t mod, int which, const net::Path& path, const net::Value& old, const net::Value& now) override {
+            lua_State* L = state;
+            const int top = lua_gettop(L);
+            lua_getfield(L, LUA_REGISTRYINDEX, sync_hooks_key);
+            if (lua_rawgeti(L, -1, static_cast<lua_Integer>(mod)) == LUA_TTABLE &&
+                lua_getfield(L, -1, net::hook_key(which, path).c_str()) == LUA_TTABLE) {
+                lua_getfield(L, -1, "func");
+                lua_getfield(L, -2, "tag");
+                // A table that was or is there is given as nil: the prelude's tables are not made from here.
+                push_net_value(L, old.kind == net::ValueKind::Table ? net::Value{} : old);
+                push_net_value(L, now.kind == net::ValueKind::Table ? net::Value{} : now);
+                call(L, 3, 0, "a sync table's hook");
+            }
+            lua_settop(L, top);
+        }
+        void joined(size_t mod, int index) override {
+            push_mario(index);
+            call_event_of(ON_PLAYER_CONNECTED, mod, 1);
+        }
+        void left(size_t mod, int index) override {
+            push_mario(index);
+            call_event_of(ON_PLAYER_DISCONNECTED, mod, 1);
+        }
+        void valid(size_t mod) override {
+            ::say(loaded.at(mod).info.name + " is shared with the session");
+            call_event_of(JOINED_GAME, mod, 0);
+            call_event_of(ON_SYNC_VALID, mod, 0);
+        }
+        void say(const std::string& line) override {
+            ::say(line);
+        }
+    };
+    SessionListener session_listener;
 
     void start(uint8_t* rdram) {
         game_rdram = rdram;
@@ -4202,6 +4487,10 @@ end
             say(std::string{ "the prelude: " } + lua_tostring(L, -1), true);
             lua_pop(L, 1);
         }
+        lua_getglobal(L, "_b3313_make_sync");
+        make_sync = luaL_ref(L, LUA_REGISTRYINDEX);
+        lua_pushnil(L);
+        lua_setglobal(L, "_b3313_make_sync");
         set_versions(L);
         mark_path = modlist::folder() / mark_name;
         const Stopped stopped = read_mark(mark_path);
@@ -4213,11 +4502,15 @@ end
             leave_mark();
         }
         for (size_t number = 1; number < loaded.size(); number++) {
+            net::add_mod(number, loaded[number].info.id, hash_of(loaded[number].info));
+        }
+        for (size_t number = 1; number < loaded.size(); number++) {
             load_mod(L, loaded[number].info);
         }
         lua_pushnil(L);
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
+        net::start(session_listener);
         constexpr const char* opens = "F2, or L while the game is paused, opens their list";
         if (stopped.before) {
             const std::string when = when_it_stopped(stopped);
@@ -4281,6 +4574,24 @@ end
 
     void call_event(Event event, int arguments, void (*between)()) {
         call_event_for_result(event, arguments, LUA_TNONE, Wins::Last, between);
+    }
+
+    // Calls one mod's callbacks of an event, as what a session shares is told to each mod apart.
+    void call_event_of(Event event, size_t mod, int arguments) {
+        lua_State* L = state;
+        const int first = lua_gettop(L) - arguments + 1;
+        for (size_t i = 0; i < callbacks.at(event).size(); i++) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, callbacks.at(event)[i]);
+            if (owner_of(L, -1) != mod) {
+                lua_pop(L, 1);
+                continue;
+            }
+            for (int argument = 0; argument < arguments; argument++) {
+                lua_pushvalue(L, first + argument);
+            }
+            call(L, arguments, 0, event_names[event]);
+        }
+        lua_settop(L, first - 1);
     }
 
     bool heard(Event event) {
@@ -4554,6 +4865,7 @@ void a2ae_lua::run_frame(uint8_t* rdram, recomp_context* ctx) {
     }
     draw::begin_frame(rdram, overlay::window_height());
     mirror_players();
+    net::turn(); // what the session sent, before the mods run this frame
     call_event(UPDATE, 0);
     game_ctx = outer;
 }
