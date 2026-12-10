@@ -82,6 +82,9 @@ namespace {
     constexpr uint8_t kind_mod_in = 43;
     constexpr uint8_t kind_mod_applied = 44;
     constexpr uint8_t kind_mod_cast = 45;
+    constexpr uint8_t kind_mario_out = 46;
+    constexpr uint8_t kind_marios = 47;
+    constexpr size_t marios_most = 15;
     constexpr uint8_t value_nil = 0;
     constexpr uint8_t value_false = 1;
     constexpr uint8_t value_true = 2;
@@ -1092,6 +1095,35 @@ namespace {
         return true;
     }
 
+    // The others' Marios, each whose the server says, never this game's own.
+    bool hear_marios(Reader& in) {
+        const size_t count = in.byte();
+        if (count > marios_most) {
+            return false;
+        }
+        std::vector<std::pair<uint8_t, Mario>> marios;
+        for (size_t i = 0; i < count && in.good; i++) {
+            const uint8_t player = in.byte();
+            Mario mario{};
+            for (uint8_t& byte : mario) {
+                byte = in.byte();
+            }
+            if (player >= max_players) {
+                return false;
+            }
+            marios.emplace_back(player, mario);
+        }
+        if (!in.done()) {
+            return false;
+        }
+        for (const auto& [player, mario] : marios) {
+            if (player != me && listener != nullptr) {
+                listener->mario(index_of(me, player), mario);
+            }
+        }
+        return true;
+    }
+
     // One frame of the bridge's; false for one no bridge sends, which closes the link.
     bool hear(const std::vector<uint8_t>& frame) {
         if (frame.empty()) {
@@ -1121,6 +1153,7 @@ namespace {
         case kind_mod_taken: return hear_taken(in);
         case kind_mod_in: return hear_in(in);
         case kind_mod_cast: return hear_cast(in);
+        case kind_marios: return hear_marios(in);
         default: return false;
         }
     }
@@ -1357,6 +1390,37 @@ namespace a2ae_lua::net {
         }
         const Share& share = *at->second.share;
         return share.valid && share.authority == me;
+    }
+
+    void send_mario(const Mario& mario) {
+        if (link == no_socket || !told_number) {
+            return;
+        }
+        const bool shared = std::any_of(mods.begin(), mods.end(), [](const auto& entry) {
+            return entry.second.share && entry.second.share->valid;
+        });
+        if (shared) {
+            std::vector<uint8_t> frame{ kind_mario_out };
+            frame.insert(frame.end(), mario.begin(), mario.end());
+            queue_frame(frame);
+        }
+    }
+
+    std::optional<uint8_t> session_number(size_t mod) {
+        const auto at = mods.find(mod);
+        if (at == mods.end() || !at->second.share || !at->second.share->valid) {
+            return std::nullopt;
+        }
+        return at->second.share->number;
+    }
+
+    std::optional<size_t> mod_numbered(uint8_t number) {
+        for (const auto& [key, mod] : mods) {
+            if (mod.share && mod.share->valid && mod.share->number == number) {
+                return key;
+            }
+        }
+        return std::nullopt;
     }
 
     std::optional<bool> sees(size_t mod, int index) {

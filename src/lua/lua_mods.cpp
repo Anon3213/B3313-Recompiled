@@ -1701,6 +1701,10 @@ namespace {
     constexpr uint32_t action_group_bits = 0x1C0;
     constexpr uint32_t action_group_shift = 6;
     std::array<uint32_t, (action_group_bits >> action_group_shift) + 1> allocated_actions{};
+    // Each mod's actions in the order it allocated them, and each action's mod and place there: games running other mods
+    // number an action otherwise, so the others are told it by the mod and its place (trade_marios).
+    std::map<size_t, std::vector<uint32_t>> actions_of_mod;
+    std::map<uint32_t, std::pair<size_t, uint8_t>> action_allocated;
 
     // allocate_mario_action(flags): a new action's number, the flags with an index of its own in its group, as
     // sm64coopdx counts them.
@@ -1712,7 +1716,13 @@ namespace {
             lua_pushinteger(L, 0);
             return 1;
         }
-        lua_pushinteger(L, (flags & ~custom_action_index_bits) | custom_action_flag | used++);
+        const uint32_t action = (flags & ~custom_action_index_bits) | custom_action_flag | used++;
+        std::vector<uint32_t>& own = actions_of_mod[innermost_mod(L, 1)];
+        if (own.size() <= UINT8_MAX) {
+            action_allocated[action] = { innermost_mod(L, 1), static_cast<uint8_t>(own.size()) };
+            own.push_back(action);
+        }
+        lua_pushinteger(L, action);
         return 1;
     }
 
@@ -4460,6 +4470,123 @@ end
         push_struct(state, type_mario, index == 0 ? mario_states : spare_begin + static_cast<uint32_t>(index) * size);
     }
 
+    // --- The others' Marios beyond what the session shows (net::Mario) ---
+
+    // Each field the others are told, where it lies in the record (big-endian; a float as its bits). The action and the
+    // last action each have two bytes more, at `ref`: a mod's own action is told by the session's number for the mod
+    // and its place among the mod's actions, no_ref for one of the game's own.
+    struct MarioField {
+        const char* name;
+        uint32_t within; // past the field's own start, for an element of `vel`
+        uint8_t at;
+        uint8_t size;
+        uint8_t ref;
+    };
+    constexpr uint8_t no_ref = 0xFF;
+    constexpr uint8_t lost_ref = 0xFE; // a mod's action that the session does not share, which the others lack
+    constexpr std::array<MarioField, 13> mario_fields{ {
+        { "action", 0, 0, 4, 26 },
+        { "prevAction", 0, 4, 4, 44 },
+        { "actionArg", 0, 8, 4, no_ref },
+        { "flags", 0, 12, 4, no_ref },
+        { "actionState", 0, 16, 2, no_ref },
+        { "actionTimer", 0, 18, 2, no_ref },
+        { "input", 0, 20, 2, no_ref },
+        { "intendedYaw", 0, 22, 2, no_ref },
+        { "invincTimer", 0, 24, 2, no_ref },
+        { "vel", 0, 28, 4, no_ref },
+        { "vel", 4, 32, 4, no_ref },
+        { "vel", 8, 36, 4, no_ref },
+        { "forwardVel", 0, 40, 4, no_ref },
+    } };
+
+    // The newest each other player's game told, and the frame it came at: a Mario not told of for this long is shown a
+    // mod as one doing nothing, as he may have left.
+    struct HeardMario {
+        net::Mario mario{};
+        uint32_t frame = 0;
+        bool heard = false;
+    };
+    std::array<HeardMario, max_players> heard_marios{};
+    uint32_t mario_frames = 0;
+    constexpr uint32_t mario_fresh_frames = 15;
+    constexpr uint32_t mario_send_every = 3; // ten times a second at the game's thirty frames
+
+    std::pair<uint8_t, uint8_t> action_ref(uint32_t action) {
+        if ((action & custom_action_flag) == 0) {
+            return { no_ref, 0 };
+        }
+        const auto at = action_allocated.find(action);
+        const std::optional<uint8_t> number = at == action_allocated.end() ? std::nullopt : net::session_number(at->second.first);
+        return number ? std::make_pair(*number, at->second.second) : std::make_pair(lost_ref, uint8_t{ 0 });
+    }
+
+    // This game's number for an action another told: a mod's own by this game's allocation for the same mod, or none.
+    uint32_t local_action(uint32_t told, uint8_t mod, uint8_t place) {
+        if (mod == no_ref) {
+            return (told & custom_action_flag) == 0 ? told : 0;
+        }
+        const std::optional<size_t> local = mod == lost_ref ? std::nullopt : net::mod_numbered(mod);
+        const auto own = local ? actions_of_mod.find(*local) : actions_of_mod.end();
+        return own != actions_of_mod.end() && place < own->second.size() ? own->second[place] : 0;
+    }
+
+    // Sends this game's Mario now and then, and writes into each other player's Mario what their game last told, or
+    // nothing for one not here or not heard from lately.
+    void trade_marios() {
+        mario_frames++;
+        const uint32_t size = data::types[type_mario].size;
+        static const uint32_t mario_obj = offset_of("MarioState", "marioObj");
+        // Each field's place in a MarioState, looked up once.
+        static const std::array<uint32_t, mario_fields.size()> offsets = [] {
+            std::array<uint32_t, mario_fields.size()> found{};
+            for (size_t i = 0; i < mario_fields.size(); i++) {
+                found[i] = offset_of("MarioState", mario_fields[i].name) + mario_fields[i].within;
+            }
+            return found;
+        }();
+        if (mario_frames % mario_send_every == 0) {
+            net::Mario own{};
+            for (size_t f = 0; f < mario_fields.size(); f++) {
+                const MarioField& field = mario_fields[f];
+                const uint32_t address = mario_states + offsets[f];
+                const uint32_t value = field.size == 4 ? read_u32(address) : read_u16(address);
+                for (uint8_t i = 0; i < field.size; i++) {
+                    own[field.at + i] = static_cast<uint8_t>(value >> (8 * (field.size - 1 - i)));
+                }
+                if (field.ref != no_ref) {
+                    const auto [mod, place] = action_ref(value);
+                    own[field.ref] = mod;
+                    own[field.ref + 1] = place;
+                }
+            }
+            net::send_mario(own);
+        }
+        for (int index = 1; index <= puppet_count; index++) {
+            const uint32_t mario = spare_begin + static_cast<uint32_t>(index) * size;
+            const HeardMario& heard = heard_marios[static_cast<size_t>(index)];
+            const bool shown = read_u32(mario + mario_obj) != 0 && heard.heard && mario_frames - heard.frame <= mario_fresh_frames;
+            for (size_t f = 0; f < mario_fields.size(); f++) {
+                const MarioField& field = mario_fields[f];
+                uint32_t value = 0;
+                if (shown) {
+                    for (uint8_t i = 0; i < field.size; i++) {
+                        value = value << 8 | heard.mario[field.at + i];
+                    }
+                    if (field.ref != no_ref) {
+                        value = local_action(value, heard.mario[field.ref], heard.mario[field.ref + 1]);
+                    }
+                }
+                const uint32_t address = mario + offsets[f];
+                if (field.size == 4) {
+                    write_u32(address, value);
+                } else {
+                    write_u16(address, static_cast<uint16_t>(value));
+                }
+            }
+        }
+    }
+
     class SessionListener final : public net::Listener {
     public:
         void changed(size_t mod, int which, const net::Path& path, const net::Value& old, const net::Value& now) override {
@@ -4499,6 +4626,11 @@ end
                 lua_rawset(L, -3);
             }
             call_event_of(ON_PACKET_RECEIVE, mod, 1);
+        }
+        void mario(int index, const net::Mario& mario) override {
+            if (index > 0 && index < max_players) {
+                heard_marios[static_cast<size_t>(index)] = { mario, mario_frames, true };
+            }
         }
         void say(const std::string& line) override {
             ::say(line);
@@ -4975,6 +5107,7 @@ void a2ae_lua::run_frame(uint8_t* rdram, recomp_context* ctx) {
     draw::begin_frame(rdram, overlay::window_height());
     mirror_players();
     net::turn(); // what the session sent, before the mods run this frame
+    trade_marios();
     call_event(UPDATE, 0);
     game_ctx = outer;
 }

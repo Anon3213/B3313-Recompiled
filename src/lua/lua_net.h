@@ -54,6 +54,11 @@ namespace a2ae_lua::net {
     constexpr size_t key_most = 64;
     constexpr size_t text_most = 256;
 
+    // What a game tells the others of its Mario beyond what the session shows of every player (MARIO_BYTES of the
+    // protocol's mods): read and written only by the games, the server passing it on as it came.
+    constexpr size_t mario_bytes = 48;
+    using Mario = std::array<uint8_t, mario_bytes>;
+
     // What the Lua layer is told, on the game's thread, during `turn`.
     class Listener {
     public:
@@ -67,6 +72,8 @@ namespace a2ae_lua::net {
         virtual void valid(size_t mod) = 0;
         // Another game running the mod sent it a message (send).
         virtual void received(size_t mod, const Entries& entries) = 0;
+        // The newest of what the game of the player at local index `index` said of its Mario (send_mario).
+        virtual void mario(int index, const Mario& mario) = 0;
         virtual void say(const std::string& line) = 0;
     };
 
@@ -97,6 +104,15 @@ namespace a2ae_lua::net {
     // sending it; one not reliable may be lost. False if it went nowhere: with `why` if it was refused, with `why`
     // empty if there is nobody to have it (alone, joining, or `to` not in the mod).
     bool send(size_t mod, std::optional<int> to, bool reliable, const Entries& entries, std::string& why);
+
+    // Sends the others in the session this game's Mario, if it is in any shared mod; the bridge sends the newest ten
+    // times a second, and the server only to the games in a shared mod that see this player in full.
+    void send_mario(const Mario& mario);
+
+    // The number the session knows a mod by, once its tables are the session's; and the mod the session knows by
+    // `number`, if its tables are this game's too. The same number names the same mod in every game.
+    std::optional<uint8_t> session_number(size_t mod);
+    std::optional<size_t> mod_numbered(uint8_t number);
 
     // Whether the mod's game is sm64coopdx's server for it: alone always, and in a session the game the server names.
     bool is_authority(size_t mod);
