@@ -4506,6 +4506,7 @@ end
         net::Mario mario{};
         uint32_t frame = 0;
         bool heard = false;
+        bool written = false; // what was heard is in the Mario, to be put back to zeros once it is not
     };
     std::array<HeardMario, max_players> heard_marios{};
     uint32_t mario_frames = 0;
@@ -4564,8 +4565,13 @@ end
         }
         for (int index = 1; index <= puppet_count; index++) {
             const uint32_t mario = spare_begin + static_cast<uint32_t>(index) * size;
-            const HeardMario& heard = heard_marios[static_cast<size_t>(index)];
+            HeardMario& heard = heard_marios[static_cast<size_t>(index)];
             const bool shown = read_u32(mario + mario_obj) != 0 && heard.heard && mario_frames - heard.frame <= mario_fresh_frames;
+            // Zeros once when it stops being shown, not every frame: alone, what a mod writes there stays.
+            if (!shown && !heard.written) {
+                continue;
+            }
+            heard.written = shown;
             for (size_t f = 0; f < mario_fields.size(); f++) {
                 const MarioField& field = mario_fields[f];
                 uint32_t value = 0;
@@ -4629,7 +4635,10 @@ end
         }
         void mario(int index, const net::Mario& mario) override {
             if (index > 0 && index < max_players) {
-                heard_marios[static_cast<size_t>(index)] = { mario, mario_frames, true };
+                HeardMario& heard = heard_marios[static_cast<size_t>(index)];
+                heard.mario = mario;
+                heard.frame = mario_frames;
+                heard.heard = true;
             }
         }
         void say(const std::string& line) override {
