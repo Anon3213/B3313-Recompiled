@@ -759,6 +759,19 @@ namespace {
 
     // Once the game has all the server has and the global table is there, the server's tables take the place of its
     // own: what changes for the mod's players is told, and the mod is told the tables are valid.
+    // Tells the mod the session's messages kept for it, once its tables are the session's: after them, so that a message
+    // finds there all its sender wrote before it.
+    void deliver_heard(size_t number, Share& share) {
+        if (!share.valid || listener == nullptr) {
+            return;
+        }
+        const std::vector<Entries> heard = std::move(share.heard);
+        share.heard.clear();
+        for (const Entries& entries : heard) {
+            listener->received(number, entries);
+        }
+    }
+
     void check_valid(size_t number, Share& share, const Tables& local) {
         if (share.valid || !share.valid_at || share.applied < *share.valid_at || !is_table(share.confirmed, nobody, {})) {
             return;
@@ -781,6 +794,8 @@ namespace {
             }
             listener->valid(number);
         }
+        // Those heard while joining, whichever message made the tables the session's.
+        deliver_heard(number, share);
     }
 
     void join(Mod& mod, uint8_t number, uint8_t round) {
@@ -1024,15 +1039,8 @@ namespace {
             for (const PlayerEvent& event : events) {
                 event.joined ? listener->joined(key, event.index) : listener->left(key, event.index);
             }
-            // After the tables: a message finds there all its sender wrote before it.
-            if (share->valid) {
-                const std::vector<Entries> heard = std::move(share->heard);
-                share->heard.clear();
-                for (const Entries& entries : heard) {
-                    listener->received(key, entries);
-                }
-            }
         }
+        deliver_heard(key, *share);
         return true;
     }
 

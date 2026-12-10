@@ -2623,6 +2623,15 @@ namespace {
             lua_pushnil(L);
         } else if (std::strcmp(key, "connected") == 0) {
             lua_pushboolean(L, mod_sees(L, index));
+        } else if (!mod_sees(L, index)) {
+            // A player the mod does not see is as one not there: nowhere, no name.
+            if (std::strcmp(key, "name") == 0) {
+                lua_pushliteral(L, "");
+            } else if (std::strcmp(key, "currAreaSyncValid") == 0 || std::strcmp(key, "currLevelSyncValid") == 0) {
+                lua_pushboolean(L, 0);
+            } else {
+                lua_pushinteger(L, 0);
+            }
         } else if (std::strcmp(key, "currLevelNum") == 0) {
             const uint32_t slot = player_slot(index);
             lua_pushinteger(L, static_cast<int16_t>(index == 0 ? read_u16(curr_level) : slot != 0 ? read_u16(slot + slot_level) : 0));
