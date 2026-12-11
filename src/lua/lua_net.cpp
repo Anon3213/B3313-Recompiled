@@ -102,9 +102,13 @@ namespace {
     constexpr uint8_t in_seed = 4;
     constexpr uint8_t in_message = 5;
 
-    // bridge/src/mod_link.rs
+    // bridge/src/mod_link.rs. The link's version (LINK_VERSION there) goes up by one, here and there together, whenever
+    // its frames or the mod messages it carries change. A hello's kind, version and secret, and the refusal, keep their
+    // places in every version, so the two programs always tell each other apart.
+    constexpr uint8_t link_version = 1;
     constexpr uint8_t kind_hello = 1;
     constexpr uint8_t kind_session = 2;
+    constexpr uint8_t kind_refused = 3;
     constexpr size_t secret_size = 16;
     constexpr size_t lane_bytes_most = 16 * 1024;
     // server/src/mods/shared.rs: the most a mod's tables hold there (TABLE_BYTES_MOST), by entry_size's measure. A write
@@ -585,22 +589,34 @@ namespace {
         return true;
     }
 
-    // Reads what is there; false once the link is gone.
-    bool read_link() {
+    // Reads what is there; false once the link failed. `ended` says the bridge closed it after what was read, which is
+    // still taken: a refusal comes just before the bridge closes the link.
+    bool read_link(bool& ended) {
         uint8_t buffer[16 * 1024];
         for (size_t read = 0; read < read_per_turn;) {
             const auto got = recv(link, reinterpret_cast<char*>(buffer), sizeof buffer, 0);
             if (got > 0) {
                 link_in.insert(link_in.end(), buffer, buffer + got);
                 read += static_cast<size_t>(got);
-            } else if (got < 0 && would_block()) {
+            } else if (got == 0) {
+                ended = true;
+                return true;
+            } else if (would_block()) {
                 return true;
             } else {
-                close_link(got == 0 ? "the bridge closed it" : "it failed");
+                close_link("it failed");
                 return false;
             }
         }
         return true;
+    }
+
+    // Why the bridge refused this game's hello, which spoke another version of the link: which program to update.
+    std::string refused_why(uint8_t theirs) {
+        const std::string versions = "the multiplayer program speaks version " + std::to_string(theirs) +
+                                     " of the link to the game, and this game version " + std::to_string(link_version);
+        return versions + (theirs > link_version ? ": update B3313 Recompiled to the release made for that program"
+                                                 : ": update B3313 Extended Multiplayer");
     }
 
     void write_link() {
@@ -1195,7 +1211,7 @@ namespace a2ae_lua::net {
         if (address == nullptr || secret == nullptr) {
             return;
         }
-        std::vector<uint8_t> hello{ kind_hello };
+        std::vector<uint8_t> hello{ kind_hello, link_version };
         const std::string digits = secret;
         const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
         for (size_t i = 0; i < secret_size; i++) {
@@ -1217,7 +1233,8 @@ namespace a2ae_lua::net {
     }
 
     void turn() {
-        if (link == no_socket || !read_link()) {
+        bool ended = false;
+        if (link == no_socket || !read_link(ended)) {
             return;
         }
         size_t at = 0;
@@ -1233,12 +1250,20 @@ namespace a2ae_lua::net {
             const std::vector<uint8_t> frame(link_in.begin() + static_cast<std::ptrdiff_t>(at + 2),
                                              link_in.begin() + static_cast<std::ptrdiff_t>(at + 2 + length));
             at += 2 + length;
+            if (frame.size() == 2 && frame[0] == kind_refused) {
+                close_link(refused_why(frame[1]));
+                return;
+            }
             if (!hear(frame)) {
                 close_link("the bridge sent what it never sends");
                 return;
             }
         }
         link_in.erase(link_in.begin(), link_in.begin() + static_cast<std::ptrdiff_t>(at));
+        if (ended) {
+            close_link("the bridge closed it");
+            return;
+        }
         for (auto& [number, mod] : mods) {
             if (mod.share) {
                 send_lane(*mod.share);
