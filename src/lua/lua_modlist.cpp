@@ -323,8 +323,15 @@ namespace {
             why = "it is larger than a server may offer";
             return std::nullopt;
         }
+        // At most one byte more than a bundle may hold, should the file have grown since it was measured.
         std::ifstream in{ mod.path, std::ios::binary };
-        const std::string bytes{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+        std::string bytes(static_cast<size_t>(bundle_most) + 1, '\0');
+        in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        bytes.resize(static_cast<size_t>(in.gcount()));
+        if (bytes.size() > bundle_most) {
+            why = "it is larger than a server may offer";
+            return std::nullopt;
+        }
         a2ae_lua::net::Sha256 check;
         check.add(bytes);
         if (in.bad() || check.finish() != hash) {
@@ -372,20 +379,25 @@ namespace {
         }
         const std::string text = utf8(*list);
         size_t at = 0;
+        size_t entries = 0;
         while (at <= text.size()) {
             const size_t end = std::min(text.find('|', at), text.size());
             const std::string entry = text.substr(at, end - at);
             at = end + 1;
+            if (entry.empty()) {
+                continue;
+            }
+            // Counted as named, taken or not, so a list however long reads no more bundles than a server offers.
+            if (++entries > session_most) {
+                session.troubles.push_back("Some of the server's mods are not run: the bridge named more than a server offers.");
+                break;
+            }
             const size_t colon = entry.find(':');
             const std::string id = colon == std::string::npos ? std::string{} : entry.substr(colon + 1);
             const std::string_view hex = std::string_view{ entry }.substr(0, colon);
             const std::optional<std::array<uint8_t, 32>> hash = from_hex(hex);
             if (!hash || !is_fit_id(id)) {
                 session.troubles.push_back("One of the server's mods is not run: the bridge named it as no mod is named.");
-                continue;
-            }
-            if (session.mods.size() == session_most) {
-                session.troubles.push_back("The server's mod " + id + " is not run: the bridge named more mods than a server offers.");
                 continue;
             }
             if (std::any_of(session.mods.begin(), session.mods.end(), [&id](const Mod& mod) { return mod.id == id; })) {

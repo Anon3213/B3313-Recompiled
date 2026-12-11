@@ -4345,9 +4345,10 @@ end
     }
 
     // Which of the mods that are on run: all but one that shares an `incompatible` tag with a mod before it in the
-    // load order, and none when the game stopped with mods the time before. The rows of the list's mods page say what
-    // became of each: a switch shows whether the mod runs at the next start, so one not run for a tag shows as off, and
-    // switching it on switches off the one it gave way to (switch_mod).
+    // load order, or a mod of the player's that shares one with a mod of the session's server, which runs for the
+    // session as the player chose as they joined; and none when the game stopped with mods the time before. The rows of
+    // the list's mods page say what became of each: a switch shows whether the mod runs at the next start, so one not
+    // run for a tag shows as off, and switching it on switches off the one it gave way to (switch_mod).
     std::vector<overlay::ModRow> choose_mods(const std::vector<modlist::Mod>& mods, const Stopped& stopped) {
         std::vector<overlay::ModRow> rows;
         for (const modlist::Mod& mod : mods) {
@@ -4366,16 +4367,32 @@ end
                                      ". It runs again at the next start.";
             } else if (mod.enabled) {
                 std::string tag;
-                const auto clash = std::find_if(loaded.begin() + 1, loaded.end(), [&](const LoadedMod& other) {
-                    tag = modlist::shared_tag(mod, other.info);
-                    return !tag.empty();
-                });
-                if (clash != loaded.end()) {
+                const modlist::Mod* clash = nullptr;
+                const bool server = modlist::from_server(mod);
+                // A server's mod gives way only to another server's mod before it; a mod of the player's, to any
+                // mod before it and to every server's mod.
+                for (auto other = loaded.begin() + 1; clash == nullptr && other != loaded.end(); ++other) {
+                    if ((!server || modlist::from_server(other->info)) && !(tag = modlist::shared_tag(mod, other->info)).empty()) {
+                        clash = &other->info;
+                    }
+                }
+                for (auto other = mods.begin(); clash == nullptr && !server && other != mods.end(); ++other) {
+                    if (modlist::from_server(*other) && !(tag = modlist::shared_tag(mod, *other)).empty()) {
+                        clash = &*other;
+                    }
+                }
+                if (clash != nullptr && modlist::from_server(*clash) && !server) {
                     row.enabled = false;
                     row.status = "not run";
-                    row.note = "Not run: it and " + clash->info.name + " are both '" + tag + "', and " + clash->info.name +
-                               " runs. Switching this one on switches " + clash->info.name + " off.";
-                    say(mod.name + " is not run: it and " + clash->info.name + " are both '" + tag + "'");
+                    row.note = "Not run this session: it and the server's " + clash->name + " are both '" + tag + "', and " +
+                               clash->name + " runs for the session.";
+                    say(mod.name + " is not run: it and the server's " + clash->name + " are both '" + tag + "'");
+                } else if (clash != nullptr) {
+                    row.enabled = false;
+                    row.status = "not run";
+                    row.note = "Not run: it and " + clash->name + " are both '" + tag + "', and " + clash->name +
+                               " runs. Switching this one on switches " + clash->name + " off.";
+                    say(mod.name + " is not run: it and " + clash->name + " are both '" + tag + "'");
                 } else {
                     loaded_by_id[mod.id] = loaded.size();
                     loaded.push_back({ mod });
@@ -4398,23 +4415,25 @@ end
     overlay::Switched switch_mod(const overlay::ModRow& row) {
         constexpr const char* later = "Applies the next time the game starts.";
         overlay::Switched done;
-        const auto running = loaded_by_id.find(row.id);
-        if (running != loaded_by_id.end() && modlist::from_server(loaded[running->second].info)) {
+        const std::vector<modlist::Mod> mods = modlist::find();
+        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const modlist::Mod& one) { return one.id == row.id; });
+        // A server's mod, run or not, is not the player's to switch: its id in disabled.txt would switch off the
+        // player's own mod of that name once the server's is gone.
+        if (mod != mods.end() && modlist::from_server(*mod)) {
             done.refused = true;
             done.said = "This mod is the server's: whether it runs is chosen as the game joins a session.";
             return done;
         }
         modlist::set_enabled(row.id, row.enabled);
-        if (!row.enabled) {
-            return done;
-        }
-        const std::vector<modlist::Mod> mods = modlist::find();
-        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const modlist::Mod& one) { return one.id == row.id; });
-        if (mod == mods.end()) {
+        if (!row.enabled || mod == mods.end()) {
             return done;
         }
         std::string names;
         for (const modlist::Mod& other : mods) {
+            // A server's mod is not switched off from here; the player's mod gives way to it while it runs.
+            if (modlist::from_server(other)) {
+                continue;
+            }
             if (other.id != mod->id && other.enabled && !modlist::shared_tag(*mod, other).empty()) {
                 modlist::set_enabled(other.id, false);
                 done.also_off.push_back(other.id);
