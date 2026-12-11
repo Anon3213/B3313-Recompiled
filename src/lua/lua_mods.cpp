@@ -1068,6 +1068,7 @@ namespace {
 
     bool call(lua_State* L, int arguments, int results, const char* what);
     std::string storage_mod(lua_State* L);
+    std::filesystem::path storage_file(const std::string& mod);
     std::map<std::string, std::string> read_storage(const std::string& mod);
     int l_get_active_mod(lua_State* L);
     int l_get_mod_files(lua_State* L);
@@ -1464,7 +1465,7 @@ namespace {
         const std::string mod = storage_mod(L);
         std::map<std::string, std::string> values = read_storage(mod);
         const bool removed = values.erase(luaL_checkstring(L, 1)) != 0;
-        std::ofstream file{ storage_folder / (mod + ".sav"), std::ios::trunc };
+        std::ofstream file{ storage_file(mod), std::ios::trunc };
         for (const auto& [name, text] : values) {
             file << name << '=' << text << '\n';
         }
@@ -1474,7 +1475,7 @@ namespace {
 
     int l_storage_clear(lua_State* L) {
         std::error_code error;
-        lua_pushboolean(L, std::filesystem::remove(storage_folder / (storage_mod(L) + ".sav"), error));
+        lua_pushboolean(L, std::filesystem::remove(storage_file(storage_mod(L)), error));
         return 1;
     }
 
@@ -2523,7 +2524,7 @@ namespace {
     // mod_storage: a text file for each mod, a key and its value on a line.
     std::map<std::string, std::string> read_storage(const std::string& mod) {
         std::map<std::string, std::string> values;
-        std::ifstream file{ storage_folder / (mod + ".sav") };
+        std::ifstream file{ storage_file(mod) };
         for (std::string line; std::getline(file, line);) {
             if (const size_t at = line.find('='); at != std::string::npos) {
                 values[line.substr(0, at)] = line.substr(at + 1);
@@ -2556,8 +2557,9 @@ namespace {
         std::map<std::string, std::string> values = read_storage(mod);
         values[key] = value;
         std::error_code error;
-        std::filesystem::create_directories(storage_folder, error);
-        std::ofstream file{ storage_folder / (mod + ".sav"), std::ios::trunc };
+        const std::filesystem::path kept = storage_file(mod);
+        std::filesystem::create_directories(kept.parent_path(), error);
+        std::ofstream file{ kept, std::ios::trunc };
         for (const auto& [name, text] : values) {
             file << name << '=' << text << '\n';
         }
@@ -3305,6 +3307,14 @@ end
     std::vector<LoadedMod> loaded(1);
     std::map<std::string, size_t> loaded_by_id;
 
+    // A mod's saved values: in lua-storage, or for a server's mod in lua-storage/server, so that it and the player's
+    // own mod of the same id never read each other's.
+    std::filesystem::path storage_file(const std::string& mod) {
+        const auto found = loaded_by_id.find(mod);
+        const bool from_server = found != loaded_by_id.end() && modlist::from_server(loaded[found->second].info);
+        return (from_server ? storage_folder / "server" : storage_folder) / (mod + ".sav");
+    }
+
     // The mod whose file a chunk's name is: a mod's file is the chunk "<the mod's id>/<the file's path in the mod>",
     // or "<its file>" for a mod of one file, and Lua begins a fault's text with it. So a fault names its mod, and no
     // path on this PC. 0 for a chunk of no mod's.
@@ -3688,18 +3698,16 @@ end
     }
 
     // A mod's file as Lua names its chunk: "<the mod's id>/<its path in the mod>", or "<its file>" for a mod of one.
-    std::string chunk_name(const modlist::Mod& mod, const std::filesystem::path& file) {
-        if (!mod.is_directory) {
-            return utf8(file.filename().u8string());
-        }
-        return mod.id + "/" + utf8(file.lexically_relative(mod.path).generic_u8string());
+    std::string chunk_name(const modlist::Mod& mod, const std::string& file) {
+        return mod.is_directory ? mod.id + "/" + file : file;
     }
 
     // Runs a file of a mod with the mod's globals, unless it was run already, and leaves on the stack what it gave:
     // true for a file that gave nothing, nil for one that failed or is being run now (a loop of requires). Each
     // mod has globals of its own, which fall back on the shared ones, as in sm64coopdx: two mods' `local`-less names
     // do not meet.
-    void run_once(lua_State* L, const std::string& mod_id, const std::filesystem::path& file, const std::string& chunk) {
+    void run_once(lua_State* L, const modlist::Mod& mod, const std::string& file, const std::string& chunk) {
+        const std::string& mod_id = mod.id;
         lua_getfield(L, LUA_REGISTRYINDEX, loaded_key);
         if (lua_getfield(L, -1, chunk.c_str()) != LUA_TNIL) {
             if (lua_islightuserdata(L, -1)) {
@@ -3714,12 +3722,12 @@ end
         lua_pushlightuserdata(L, const_cast<char*>(&being_loaded));
         lua_setfield(L, -2, chunk.c_str());
 
-        std::ifstream in{ file, std::ios::binary };
-        std::string source{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+        const std::optional<std::string> read = modlist::read(mod, file);
+        std::string source = read.value_or(std::string{});
         if (source.starts_with("\xEF\xBB\xBF")) {
             source.erase(0, 3); // a byte order mark, which Lua takes only from a file it opens itself
         }
-        bool good = in.is_open();
+        bool good = read.has_value();
         if (!good) {
             complain(chunk + " could not be read");
         } else if (luaL_loadbufferx(L, source.data(), source.size(), ("@" + chunk).c_str(), "t") != LUA_OK) {
@@ -3750,7 +3758,11 @@ end
     // file that asks, as sm64coopdx finds it. The files in a mod's folders below its top are run only so.
     int l_require(lua_State* L) {
         const std::string id = lua_tostring(L, lua_upvalueindex(1));
-        const std::filesystem::path root{ std::u8string_view{ reinterpret_cast<const char8_t*>(lua_tostring(L, lua_upvalueindex(2))) } };
+        const auto loaded_as = loaded_by_id.find(id);
+        if (loaded_as == loaded_by_id.end()) {
+            return 0;
+        }
+        const modlist::Mod& mod = loaded[loaded_as->second].info;
         if (lua_isstring(L, 1) == 0) {
             complain(place(L) + "require: it takes a file's name");
             return 0;
@@ -3769,12 +3781,12 @@ end
             from = path_of(asker.source + 1).parent_path().lexically_relative(path_of(id));
         }
         const std::filesystem::path wanted = (from / path_of(name)).lexically_normal();
-        std::error_code error;
-        if (wanted.empty() || *wanted.begin() == ".." || wanted.is_absolute() || !std::filesystem::is_regular_file(root / wanted, error)) {
-            complain(place(L) + "require: the mod has no file " + utf8(wanted.generic_u8string()));
+        const std::string file = utf8(wanted.generic_u8string());
+        if (wanted.empty() || *wanted.begin() == ".." || wanted.is_absolute() || !modlist::has(mod, file)) {
+            complain(place(L) + "require: the mod has no file " + file);
             return 0;
         }
-        run_once(L, id, root / wanted, id + "/" + utf8(wanted.generic_u8string()));
+        run_once(L, mod, file, id + "/" + file);
         return 1;
     }
 
@@ -3833,8 +3845,7 @@ end
         }
         if (mod.is_directory) {
             lua_pushstring(L, mod.id.c_str());
-            lua_pushstring(L, utf8(mod.path.u8string()).c_str());
-            lua_pushcclosure(L, l_require, 2);
+            lua_pushcclosure(L, l_require, 1);
             lua_setfield(L, -2, "require");
         }
         lua_getfield(L, LUA_REGISTRYINDEX, environments_key);
@@ -3842,8 +3853,8 @@ end
         lua_setfield(L, -2, mod.id.c_str());
         lua_pop(L, 1);
         // The files at the mod's top, in their order; one of them that another has required already is not run twice.
-        for (const std::filesystem::path& file : mod.files) {
-            run_once(L, mod.id, file, chunk_name(mod, file));
+        for (const std::string& file : mod.files) {
+            run_once(L, mod, file, chunk_name(mod, file));
             lua_pop(L, 1);
         }
     }
@@ -4341,6 +4352,11 @@ end
         std::vector<overlay::ModRow> rows;
         for (const modlist::Mod& mod : mods) {
             overlay::ModRow row{ mod.id, mod.name, mod.description, mod.category, {}, {}, mod.enabled, files_not_read(mod) };
+            if (modlist::from_server(mod)) {
+                row.status = "server's";
+                row.note = "The session's server offered this mod, and it runs for this session in place of any of yours "
+                           "of its name. Which of the server's mods are taken is chosen as the game is joined.";
+            }
             if (mod.enabled && stopped.before) {
                 row.status = "not run";
                 row.note = mod.id == stopped.mod_id
@@ -4381,8 +4397,14 @@ end
     // The list's switch: a mod switched on switches off the mods it shares a tag with, as two such do not both run.
     overlay::Switched switch_mod(const overlay::ModRow& row) {
         constexpr const char* later = "Applies the next time the game starts.";
-        modlist::set_enabled(row.id, row.enabled);
         overlay::Switched done;
+        const auto running = loaded_by_id.find(row.id);
+        if (running != loaded_by_id.end() && modlist::from_server(loaded[running->second].info)) {
+            done.refused = true;
+            done.said = "This mod is the server's: whether it runs is chosen as the game joins a session.";
+            return done;
+        }
+        modlist::set_enabled(row.id, row.enabled);
         if (!row.enabled) {
             return done;
         }
@@ -4449,11 +4471,7 @@ end
     std::array<uint8_t, 32> hash_of(const modlist::Mod& mod) {
         net::Sha256 hash;
         for (const std::string& name : mod.all_files) {
-            const std::filesystem::path file =
-                mod.is_directory ? mod.path / std::filesystem::path{ std::u8string_view{ reinterpret_cast<const char8_t*>(name.data()), name.size() } }
-                                 : mod.path;
-            std::ifstream in{ file, std::ios::binary };
-            const std::string bytes{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+            const std::string bytes = modlist::read(mod, name).value_or(std::string{});
             hash.add(name);
             std::string length(9, '\0'); // a zero to end the name, then the length in eight bytes, high byte first
             for (size_t i = 0; i < 8; i++) {
@@ -4744,6 +4762,9 @@ end
         set_versions(L);
         mark_path = modlist::folder() / mark_name;
         const Stopped stopped = read_mark(mark_path);
+        for (const std::string& trouble : modlist::session_troubles()) {
+            say(trouble, true);
+        }
         overlay::set_mods(choose_mods(mods, stopped));
         make_active_mods(L);
         seal(L);

@@ -116,6 +116,9 @@ namespace {
             }
             mod->enabled = !mod->enabled;
             const a2ae_lua::overlay::Switched done = handlers.switched(*mod);
+            if (done.refused) {
+                mod->enabled = !mod->enabled;
+            }
             for (ModRow& other : mods) {
                 if (std::find(done.also_off.begin(), done.also_off.end(), other.id) != done.also_off.end()) {
                     other.enabled = false;

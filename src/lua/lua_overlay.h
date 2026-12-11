@@ -62,6 +62,7 @@ namespace a2ae_lua::overlay {
     struct Switched {
         std::vector<std::string> also_off;
         std::string said;
+        bool refused = false; // the mod is not the player's to switch: it stays as it was
     };
 
     // A chat command a mod gave: its name without the slash, and what the mod says of it.
