@@ -64,6 +64,17 @@ list, with why; the start after runs the mods switched on again. On Windows a cr
 written into that file whenever it comes, so the next start also says which mod and what it ran
 (`while <the mod> ran HOOK_UPDATE`), and that mod's row says to switch it off if the game stops again.
 
+**A server's mods.** An Extended Multiplayer server may offer Lua mods to the players who lack them, and its panel
+asks which to take as the game joins. Those taken are named to the game by `B3313_SESSION_MODS`, the folder of the
+panel's cache, and `B3313_SESSION_MOD_LIST`, `<sha256>:<id>|…`. Each is one file there, `<sha256>.mod`, which holds the
+mod's Lua files and nothing else, at most 1 MB, and at most 32 mods are taken. The game reads it whole, checks it against
+its SHA-256, and runs it from memory: nothing of it is unpacked, and its files, `require` and the hash a session shares
+it by are read as a folder mod's are from the disk, so it runs as the same mod would from `lua-mods`. It runs for that
+start alone, in place of a mod of yours with the same id, and a mod of yours that shares an `incompatible` tag with it
+gives way to it. Its `mod_storage_*` file is kept in `lua-storage/server`, apart from your own mod's of that name. The
+list marks it "Server's" and refuses its switch, as whether it runs is chosen as the game joins. One named that does
+not run, as one whose file is not what its hash says, is said in the log with why.
+
 **Safety.** A mod is a program someone else wrote, running on your PC. As in sm64coopdx, mods get no file, network or
 system access from Lua: only the `base`, `math`, `string`, `table`, `coroutine` and `utf8` libraries, without `load`,
 `loadfile`, `dofile` and `collectgarbage`. `mod_storage_*` keeps a text file for each mod in `lua-storage`. Unlike
