@@ -288,8 +288,8 @@ downloaded into that folder: names and numbers only, none of its code. `python t
 `font_data.inc` from B3313 Extended Multiplayer's `TrollEngine/Multiplayer/font.txt` (0BSD). All three outputs are
 committed.
 
-The runtime is `src/lua/lua_mods.cpp` (the Lua state, structs, game calls, hooks, sm64coopdx's functions), with the
-mods folder in `lua_modlist.cpp`, what mods draw in `lua_draw.cpp`, and the list, the chat, the notices and the
+The runtime is `src/lua/lua_mods.cpp` (the Lua state, structs, game calls, hooks, sm64coopdx's functions), a
+section to a file in `src/lua/lua_mods/`, which it includes in order as one translation unit, with the mods folder in `lua_modlist.cpp`, what mods draw in `lua_draw.cpp`, and the list, the chat, the notices and the
 keyboard in `lua_overlay.cpp`. Lua itself is in `third_party/lua` (MIT), built as C++, so that a Lua error is a C++
 exception and runs the destructors of the functions it passes. It has one change, marked in `lstrlib.c`: the pattern
 matcher calls `b3313_lua_pattern_check` every 4096 steps, where no hook can run, so that a pattern is ended by the
@@ -302,5 +302,5 @@ function may return, the mod menu's numbering, the sync tables, the fonts' sizes
 times of chat lines, popups and the notice of a failed script. None of its code is here.
 
 Other players are read from where Extended Multiplayer's game code keeps them (its `Multiplayer/mailbox.h` and
-`puppet.c`), at the places of its mailbox version 25: `lua_mods.cpp` has them under "The other players". A change to
+`puppet.c`), at the places of its mailbox version 25: `lua_mods/players.inc` has them under "The other players". A change to
 that layout needs them changed here, and until then a mod sees nobody, as the version is checked.
