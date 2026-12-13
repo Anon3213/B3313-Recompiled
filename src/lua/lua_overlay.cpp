@@ -125,12 +125,14 @@ namespace {
         Runs line;
         int age = 0;
         bool status = false;
+        bool session = false; // the session's, not a mod's
     };
 
     // A popup, and the frames since it came.
     struct PopupEntry {
         Runs text;
         int age = 0;
+        bool session = false;
     };
 
     // The chat keeps as many lines as the bridge does; popups go once shown.
@@ -516,22 +518,22 @@ namespace {
         blink++;
     }
 
-    void add_line(Runs line, bool status, bool is_new) {
+    void add_line(Runs line, bool status, bool is_new, bool session) {
         if (status && !chat.empty() && chat.back().status) {
             chat.pop_back();
         }
         // A line from before this game linked is kept to page back to, as one shown its time already.
-        chat.push_back({ std::move(line), is_new ? 0 : 255 * frames_a_second, status });
+        chat.push_back({ std::move(line), is_new ? 0 : 255 * frames_a_second, status, session });
         while (chat.size() > chat_kept) {
             chat.pop_front();
         }
     }
 
-    void add_popup(Runs text) {
+    void add_popup(Runs text, bool session) {
         const Lettering letters(1);
         const size_t rows = cut(text, (popup_width - 4 * popup_frame) * unit, letters, rows_most).size();
         popups_y -= (static_cast<float>(rows) + 1) * popup_row + popup_edge;
-        popups.push_back({ std::move(text), 0 });
+        popups.push_back({ std::move(text), 0, session });
         while (popups.size() > popups_kept) {
             popups.pop_front();
         }
@@ -591,11 +593,11 @@ void a2ae_lua::overlay::set_mod_missing(const std::string& id, std::vector<std::
 }
 
 void a2ae_lua::overlay::message(const std::string& line) {
-    add_line(runs_of(line, white), false, true);
+    add_line(runs_of(line, white), false, true, false);
 }
 
 void a2ae_lua::overlay::popup(const std::string& text) {
-    add_popup(runs_of(text, said_gray));
+    add_popup(runs_of(text, said_gray), false);
 }
 
 void a2ae_lua::overlay::chat_line(const net::ChatLine& line) {
@@ -611,7 +613,7 @@ void a2ae_lua::overlay::chat_line(const net::ChatLine& line) {
     case Speaker::Bridge:
     case Speaker::Status: runs.push_back({ line.text, command_yellow }); break;
     }
-    add_line(std::move(runs), line.speaker == Speaker::Status, viewed);
+    add_line(std::move(runs), line.speaker == Speaker::Status, viewed, true);
     if (viewed && line.speaker == Speaker::Player) {
         owed_sound = Sound::MessageIn;
     } else if (viewed && line.speaker == Speaker::Me) {
@@ -628,7 +630,14 @@ void a2ae_lua::overlay::chat_view(const net::ChatView& now) {
 }
 
 void a2ae_lua::overlay::notice(const net::Notice& notice) {
-    add_popup({ { notice.name, name_color(notice.color) }, { " " + notice.words, said_gray } });
+    add_popup({ { notice.name, name_color(notice.color) }, { " " + notice.words, said_gray } }, true);
+}
+
+void a2ae_lua::overlay::chat_ended() {
+    // The ROM's chat shows them from now on, and they are not to be seen twice.
+    std::erase_if(chat, [](const ChatEntry& entry) { return entry.session; });
+    std::erase_if(popups, [](const PopupEntry& popup) { return popup.session; });
+    view = {};
 }
 
 void a2ae_lua::overlay::log(const std::string& line, bool is_fault) {

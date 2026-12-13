@@ -135,6 +135,8 @@ namespace a2ae_lua::overlay {
     void chat_line(const net::ChatLine& line);
     void chat_view(const net::ChatView& view);
     void notice(const net::Notice& notice);
+    // The session's chat is no longer this game's to draw: its lines and popups go, and the mods' stay.
+    void chat_ended();
     // A line for the log; a fault is one a mod's script failed with.
     void log(const std::string& line, bool is_fault);
     // The notice sm64coopdx gives of a mod whose script failed, for five seconds from its latest failure.

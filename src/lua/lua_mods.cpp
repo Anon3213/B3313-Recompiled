@@ -4691,6 +4691,9 @@ end
         void notice(const net::Notice& notice) override {
             overlay::notice(notice);
         }
+        void chat_ended() override {
+            overlay::chat_ended();
+        }
     };
     SessionListener session_listener;
     // No mod runs, so there is no Lua state, and the session's chat is drawn all the same, sm64coopdx's way.

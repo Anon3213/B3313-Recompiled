@@ -544,7 +544,7 @@ namespace {
         link_out.clear();
         say("The link to the session closed (" + why + "): every mod plays alone from now on");
         if (listener != nullptr) {
-            listener->chat_view(ChatView{}); // the bridge draws the chat in the game's picture again
+            listener->chat_ended();
         }
         for (auto& [number, mod] : mods) {
             leave(number, mod);

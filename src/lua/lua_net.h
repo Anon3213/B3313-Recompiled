@@ -112,6 +112,8 @@ namespace a2ae_lua::net {
         virtual void chat_line(const ChatLine& line) = 0;
         virtual void chat_view(const ChatView& view) = 0;
         virtual void notice(const Notice& notice) = 0;
+        // The link closed: the bridge draws the chat in the game's picture again, from now on.
+        virtual void chat_ended() = 0;
     };
 
     // A mod the game runs, by the number the Lua layer knows it by, before `start`: its name and the SHA-256 of its
