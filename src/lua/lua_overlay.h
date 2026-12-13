@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "lua_net.h"
+
 namespace a2ae_lua::overlay {
     enum class Kind : uint8_t { Text, Button, Checkbox, Slider, Inputbox };
 
@@ -88,7 +90,8 @@ namespace a2ae_lua::overlay {
 
     // The menu's sounds, Super Mario 64's own: moving to another row, choosing one, opening and closing the menu,
     // going into a mod's details and out of them, and something refused.
-    enum class Sound : uint8_t { Move, Choose, Open, Close, In, Out, Refuse };
+    // The last three are sm64coopdx's for another's line of the chat, one's own, and a popup.
+    enum class Sound : uint8_t { Move, Choose, Open, Close, In, Out, Refuse, MessageIn, MessageOut, Popup };
 
     // Pictures of the game's own HUD, as its memory holds them when the menu opens: 16 by 16 texels of RGBA 5551 each,
     // its font's letters by character (those the game has) and its star, empty if the game has none loaded.
@@ -127,6 +130,11 @@ namespace a2ae_lua::overlay {
     void message(const std::string& line);
     // A popup, at the upper right for six seconds.
     void popup(const std::string& text);
+    // The session's chat as the bridge gives it (lua_net.h): its lines among the mods' own, what is shown of it besides
+    // them, and its popups.
+    void chat_line(const net::ChatLine& line);
+    void chat_view(const net::ChatView& view);
+    void notice(const net::Notice& notice);
     // A line for the log; a fault is one a mod's script failed with.
     void log(const std::string& line, bool is_fault);
     // The notice sm64coopdx gives of a mod whose script failed, for five seconds from its latest failure.

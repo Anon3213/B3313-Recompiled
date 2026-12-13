@@ -1,6 +1,7 @@
 // Lua mods (lua_api.h): the Lua state, the mods loaded into it, sm64coopdx's hooks called from the game's functions,
 // its structs read and written in the console's memory, and the game's functions called from Lua.
 
+#include "game_font.h"
 #include "lua_api.h"
 #include "lua_draw.h"
 #include "lua_modlist.h"
@@ -4681,14 +4682,34 @@ end
         void say(const std::string& line) override {
             ::say(line);
         }
+        void chat_line(const net::ChatLine& line) override {
+            overlay::chat_line(line);
+        }
+        void chat_view(const net::ChatView& view) override {
+            overlay::chat_view(view);
+        }
+        void notice(const net::Notice& notice) override {
+            overlay::notice(notice);
+        }
     };
     SessionListener session_listener;
+    // No mod runs, so there is no Lua state, and the session's chat is drawn all the same, sm64coopdx's way.
+    bool chat_alone = false;
 
     void start(uint8_t* rdram) {
         game_rdram = rdram;
+        // The chat and the popups are drawn in the game's own font, read from the player's ROM, which the bridge names.
+        if (const char* rom = getenv("B3313_SM64_ROM"); rom != nullptr && *rom != '\0') {
+            if (std::string why; !a2ae_lua::game_font::load(rom, why)) {
+                say("The chat is drawn in the mods' font: " + why);
+            }
+        }
         const std::vector<modlist::Mod> mods = modlist::find();
         if (mods.empty()) {
-            return; // no mods: no Lua state at all
+            // No mods: no Lua state at all, and only the session's chat if there is a session.
+            net::start(session_listener);
+            chat_alone = true;
+            return;
         }
         storage_folder = modlist::folder().parent_path() / "lua-storage";
         log_file.open(modlist::folder() / "log.txt", std::ios::trunc);
@@ -4959,6 +4980,9 @@ end
         case overlay::Sound::In: id = 0x70060081; break;     // SOUND_MENU_CAMERA_ZOOM_IN
         case overlay::Sound::Out: id = 0x70070081; break;    // SOUND_MENU_CAMERA_ZOOM_OUT
         case overlay::Sound::Refuse: id = 0x700E0081; break; // SOUND_MENU_CAMERA_BUZZ
+        case overlay::Sound::MessageIn: id = 0x70040081; break;  // SOUND_MENU_MESSAGE_APPEAR
+        case overlay::Sound::MessageOut: id = 0x70050081; break; // SOUND_MENU_MESSAGE_DISAPPEAR
+        case overlay::Sound::Popup: id = 0x70080081; break;      // SOUND_MENU_PINCH_MARIO_FACE
         }
         static const int32_t play_sound = a2ae_live::function_address("play_sound");
         if (play_sound == 0 || game_ctx == nullptr) {
@@ -5131,13 +5155,34 @@ void a2ae_lua::clear_skip() {
 }
 
 std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
-    // With no mod to run the game is given no hook of this layer's, and is the game it is without it.
-    static const std::vector<GameHook> hooks = modlist::find().empty() ? std::vector<GameHook>{} : hook_list();
+    // With no mod to run the game is given no hook of this layer's, and is the game it is without it, but for the two
+    // the session's chat is drawn by when a bridge links the game to a session: where the link opens, and where the
+    // frame's drawing ends. A hook is known by its place in the list, so the others stay in it, named nothing.
+    static const std::vector<GameHook> hooks = [] {
+        std::vector<GameHook> all = hook_list();
+        if (!modlist::find().empty()) {
+            return all;
+        }
+        if (getenv("B3313_MOD_LINK") == nullptr) {
+            return std::vector<GameHook>{};
+        }
+        for (size_t hook = 0; hook < all.size(); hook++) {
+            if (hook != GameLoopBegin && hook != FrameListEndBegin) {
+                all[hook].func = "";
+            }
+        }
+        return all;
+    }();
     return hooks;
 }
 
 void a2ae_lua::run_frame(uint8_t* rdram, recomp_context* ctx) {
     if (state == nullptr) {
+        if (chat_alone) {
+            game_rdram = rdram;
+            draw::begin_frame(rdram, overlay::window_height());
+            net::turn();
+        }
         return;
     }
     game_rdram = rdram;
@@ -5170,6 +5215,10 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         start(rdram);
     }
     if (state == nullptr) {
+        if (chat_alone && hook == FrameListEndBegin) {
+            overlay::draw(list_handlers());
+            call_drawn_list();
+        }
         game_ctx = outer;
         return;
     }

@@ -59,6 +59,38 @@ namespace a2ae_lua::net {
     constexpr size_t mario_bytes = 48;
     using Mario = std::array<uint8_t, mario_bytes>;
 
+    // A colour of the bridge's: a player's cap.
+    using Rgb = std::array<uint8_t, 3>;
+
+    // A line of the session's chat, whole: who said it, their name and colour if a player, and what they said. A
+    // status line says how things stand, as the time left to join again, and takes the place of one just before it.
+    enum class Speaker : uint8_t { Player, Server, Bridge, Status, Me };
+    struct ChatLine {
+        Speaker speaker = Speaker::Server;
+        Rgb color{};
+        std::string name;
+        std::string text;
+    };
+
+    // What the chat shows besides its lines: the line being typed, if it is open; whether the mouse rests on it, which
+    // shows it as an open chat does; large text; the most lines shown while it is closed and the seconds each shows;
+    // how many pages the player went back through it.
+    struct ChatView {
+        std::optional<std::string> draft;
+        bool hovering = false;
+        bool large = false;
+        uint8_t lines_most = 0;
+        uint8_t seconds = 0;
+        uint16_t pages_back = 0;
+    };
+
+    // A popup: a player, by name and colour, and what became of them, which may hold a line end.
+    struct Notice {
+        Rgb color{};
+        std::string name;
+        std::string words;
+    };
+
     // What the Lua layer is told, on the game's thread, during `turn`.
     class Listener {
     public:
@@ -75,6 +107,11 @@ namespace a2ae_lua::net {
         // The newest of what the game of the player at local index `index` said of its Mario (send_mario).
         virtual void mario(int index, const Mario& mario) = 0;
         virtual void say(const std::string& line) = 0;
+        // The session's chat, which this game draws itself (lua_overlay.h), as the bridge gives it: a line whole; what
+        // is shown besides the lines, the line being typed among it; and a popup of a player's news.
+        virtual void chat_line(const ChatLine& line) = 0;
+        virtual void chat_view(const ChatView& view) = 0;
+        virtual void notice(const Notice& notice) = 0;
     };
 
     // A mod the game runs, by the number the Lua layer knows it by, before `start`: its name and the SHA-256 of its

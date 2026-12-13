@@ -105,10 +105,13 @@ namespace {
     // bridge/src/mod_link.rs. The link's version (LINK_VERSION there) goes up by one, here and there together, whenever
     // its frames or the mod messages it carries change. A hello's kind, version and secret, and the refusal, keep their
     // places in every version, so the two programs always tell each other apart.
-    constexpr uint8_t link_version = 1;
+    constexpr uint8_t link_version = 2;
     constexpr uint8_t kind_hello = 1;
     constexpr uint8_t kind_session = 2;
     constexpr uint8_t kind_refused = 3;
+    constexpr uint8_t kind_chat_line = 4;
+    constexpr uint8_t kind_chat_view = 5;
+    constexpr uint8_t kind_notice = 6;
     constexpr size_t secret_size = 16;
     constexpr size_t lane_bytes_most = 16 * 1024;
     // server/src/mods/shared.rs: the most a mod's tables hold there (TABLE_BYTES_MOST), by entry_size's measure. A write
@@ -540,6 +543,9 @@ namespace {
         link_in.clear();
         link_out.clear();
         say("The link to the session closed (" + why + "): every mod plays alone from now on");
+        if (listener != nullptr) {
+            listener->chat_view(ChatView{}); // the bridge draws the chat in the game's picture again
+        }
         for (auto& [number, mod] : mods) {
             leave(number, mod);
         }
@@ -1164,7 +1170,52 @@ namespace {
             return false;
         }
         Reader in{ frame.data() + 1, frame.size() - 1 };
+        // The chat's frames: their text runs to the frame's end, a name is its length in a byte then its bytes.
+        const auto rest = [&in] { return in.text(in.size - std::min(in.at, in.size)); };
+        const auto color = [&in] { return Rgb{ in.byte(), in.byte(), in.byte() }; };
         switch (frame[0]) {
+        case kind_chat_line: {
+            ChatLine line;
+            const uint8_t speaker = in.byte();
+            line.color = color();
+            line.name = in.text(in.byte());
+            line.text = rest();
+            if (!in.good || speaker > static_cast<uint8_t>(Speaker::Me)) {
+                return false;
+            }
+            line.speaker = static_cast<Speaker>(speaker);
+            listener->chat_line(line);
+            return true;
+        }
+        case kind_chat_view: {
+            ChatView view;
+            const uint8_t flags = in.byte();
+            view.lines_most = in.byte();
+            view.seconds = in.byte();
+            view.pages_back = static_cast<uint16_t>(in.number(2));
+            std::string draft = rest();
+            if (!in.good) {
+                return false;
+            }
+            if ((flags & 1) != 0) {
+                view.draft = std::move(draft);
+            }
+            view.hovering = (flags & 2) != 0;
+            view.large = (flags & 4) != 0;
+            listener->chat_view(view);
+            return true;
+        }
+        case kind_notice: {
+            Notice notice;
+            notice.color = color();
+            notice.name = in.text(in.byte());
+            notice.words = rest();
+            if (!in.good) {
+                return false;
+            }
+            listener->notice(notice);
+            return true;
+        }
         case kind_mods_shared: return hear_shares(in);
         case kind_mod_taken: return hear_taken(in);
         case kind_mod_in: return hear_in(in);

@@ -2,6 +2,8 @@
 
 #include "lua_draw.h"
 
+#include "game_font.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -170,15 +172,16 @@ namespace {
         int rows;
         std::vector<uint16_t> texels;
 
-        // A rectangle of the text, in texels from the picture's upper left: each texel it lies on gets its share.
-        void add(float left, float top, float width, float height) {
+        // A rectangle of the text, in texels from the picture's upper left: each texel it lies on gets its share, of
+        // `ink` in 256ths where the rectangle is not wholly inked.
+        void add(float left, float top, float width, float height, float ink = 1) {
             const float right = left + width;
             const float bottom = top + height;
             for (int row = std::max(0, static_cast<int>(std::floor(top))); row < rows && static_cast<float>(row) < bottom; row++) {
                 const float down = std::min(bottom, static_cast<float>(row + 1)) - std::max(top, static_cast<float>(row));
                 for (int column = std::max(0, static_cast<int>(std::floor(left))); column < columns && static_cast<float>(column) < right; column++) {
                     const float across = std::min(right, static_cast<float>(column + 1)) - std::max(left, static_cast<float>(column));
-                    texels[static_cast<size_t>(row) * columns + column] += static_cast<uint16_t>(across * down * 256);
+                    texels[static_cast<size_t>(row) * columns + column] += static_cast<uint16_t>(across * down * ink * 256);
                 }
             }
         }
@@ -199,13 +202,17 @@ namespace {
     // game's, which the renderer draws at the window's own resolution. A texture is as much as the console's texture
     // memory holds, 4096 bytes of 4-bit texels, so a picture is cut into tiles: each 16 of the game's pixels wide,
     // whose rows are then whole 64-bit words as the console loads them, and as high as fits.
-    void text_in_pictures(std::string_view text, float x, float y, draw::Size pixel, draw::Color color) {
+    void text_in_pictures(std::string_view text, float x, float y, draw::Size pixel, draw::Color color, draw::Face face) {
         constexpr int tile_width = 16;
         constexpr int texels_in_memory = 8192;
+        const bool game_face = face == draw::Face::Game;
+        const float cell_height = game_face ? static_cast<float>(a2ae_lua::game_font::cell_height) : draw::font_height;
         const int left = std::max(0, static_cast<int>(std::floor(x)));
         const int top = std::max(0, static_cast<int>(std::floor(y)));
-        const int right = std::min(static_cast<int>(draw::screen_width), static_cast<int>(std::ceil(x + draw::text_width(text, pixel.x))));
-        const int bottom = std::min(static_cast<int>(draw::screen_height), static_cast<int>(std::ceil(y + draw::font_height * pixel.y)));
+        // A glyph of the game's may ink past its advance, the last one too.
+        const float overhang = game_face ? 3 * pixel.x : 0;
+        const int right = std::min(static_cast<int>(draw::screen_width), static_cast<int>(std::ceil(x + draw::text_width(text, pixel.x, face) + overhang)));
+        const int bottom = std::min(static_cast<int>(draw::screen_height), static_cast<int>(std::ceil(y + cell_height * pixel.y)));
         if (right <= left || bottom <= top) {
             return;
         }
@@ -216,6 +223,21 @@ namespace {
         coverage.texels.assign(static_cast<size_t>(coverage.columns) * coverage.rows, 0);
         float pen = x;
         for (const char c : text) {
+            if (game_face) {
+                // Each inked pixel of the glyph's cell, as much as it is inked.
+                const a2ae_lua::game_font::Glyph& glyph = a2ae_lua::game_font::glyph(c);
+                for (int row = 0; row < a2ae_lua::game_font::cell_height; row++) {
+                    for (int column = 0; column < a2ae_lua::game_font::cell_width; column++) {
+                        if (const uint8_t ink = glyph.ink[row][column]; ink != 0) {
+                            coverage.add((pen + static_cast<float>(column) * pixel.x - static_cast<float>(left)) * scale,
+                                         (y + static_cast<float>(row) * pixel.y - static_cast<float>(top)) * scale,
+                                         pixel.x * scale, pixel.y * scale, static_cast<float>(ink) / 255);
+                        }
+                    }
+                }
+                pen += static_cast<float>(glyph.advance) * pixel.x;
+                continue;
+            }
             if (c == ' ') {
                 pen += static_cast<float>(font_space_width) * pixel.x;
                 continue;
@@ -341,23 +363,36 @@ void a2ae_lua::draw::texture(uint32_t image, int side, float x, float y, float w
     command(texture_perspective, perspective_on);
 }
 
-float a2ae_lua::draw::text_width(std::string_view text, float pixel) {
+bool a2ae_lua::draw::has_game_face() {
+    return game_font::loaded();
+}
+
+float a2ae_lua::draw::text_width(std::string_view text, float pixel, Face face) {
     float width = 0;
+    const bool game_face = face == Face::Game && game_font::loaded();
     for (const char c : text) {
-        width += static_cast<float>(c == ' ' ? font_space_width : glyph_of(c).width + 1) * pixel;
+        if (game_face) {
+            width += static_cast<float>(game_font::glyph(c).advance) * pixel;
+        } else {
+            width += static_cast<float>(c == ' ' ? font_space_width : glyph_of(c).width + 1) * pixel;
+        }
     }
     return width;
 }
 
-void a2ae_lua::draw::text(std::string_view text, float x, float y, Size pixel, Color color) {
+void a2ae_lua::draw::text(std::string_view text, float x, float y, Size pixel, Color color, Face face) {
     if (text.empty() || color.a == 0 || memory == nullptr) {
+        return;
+    }
+    if (face == Face::Game && game_font::loaded()) {
+        text_in_pictures(text, x, y, pixel, color, Face::Game);
         return;
     }
     const auto is_whole = [](float number) { return number >= 1 && number == std::floor(number); };
     if (is_whole(pixel.x) && is_whole(pixel.y) && is_whole(x + 1) && is_whole(y + 1)) {
         text_in_rectangles(text, x, y, pixel, color);
     } else {
-        text_in_pictures(text, x, y, pixel, color);
+        text_in_pictures(text, x, y, pixel, color, Face::Mods);
     }
 }
 
@@ -405,7 +440,7 @@ std::string a2ae_lua::draw::unmarked(std::string_view text) {
     return plain;
 }
 
-float a2ae_lua::draw::marked_text(std::string_view text, float x, float y, Size pixel, Color color, float opacity) {
+float a2ae_lua::draw::marked_text(std::string_view text, float x, float y, Size pixel, Color color, float opacity, Face face) {
     const auto faded = [opacity](Color solid) {
         solid.a = static_cast<uint8_t>(std::clamp(static_cast<float>(solid.a) * opacity, 0.0F, 255.0F));
         return solid;
@@ -414,8 +449,8 @@ float a2ae_lua::draw::marked_text(std::string_view text, float x, float y, Size 
     size_t run_begin = 0;
     const auto draw_run = [&](size_t run_end) {
         const std::string_view run = text.substr(run_begin, run_end - run_begin);
-        draw::text(run, x, y, pixel, faded(now));
-        x += text_width(run, pixel.x);
+        draw::text(run, x, y, pixel, faded(now), face);
+        x += text_width(run, pixel.x, face);
     };
     for (size_t at = 0; at < text.size();) {
         Color marked = now;
