@@ -10,6 +10,7 @@
 #ifndef B3313_LUA_OVERLAY_H
 #define B3313_LUA_OVERLAY_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -100,6 +101,28 @@ namespace a2ae_lua::overlay {
         std::vector<uint16_t> star;
     };
 
+    // Another player as the game has them this frame, by the remote slot their state is in.
+    struct Seen {
+        bool in_game = false; // the game has their state: they are in a level, which `level` and `area` say
+        int level = 0;
+        int area = 0;
+        uint8_t health = 0;     // 0 for not told, else one more than the wedges of their power meter
+        bool on_screen = false; // their Mario is drawn this frame and the place over his head is ahead of the camera
+        float x = 0;            // that place on the screen, in the game's pixels
+        float y = 0;
+        float depth = 0;        // and how far ahead of the camera, in the level's units
+    };
+
+    // What of the game the list of players and the names over the others are drawn from, read once a frame.
+    constexpr size_t remote_slots = 15;
+    struct Scene {
+        int level = 0; // this game's own
+        int area = 0;
+        float fov_scale = 1; // how much larger things look than at the game's usual field of view, 45 degrees
+        uint32_t mario_head = 0; // the address of the game's HUD picture of Mario's head, 0 if it has none loaded
+        std::array<Seen, remote_slots> others;
+    };
+
     struct Handlers {
         // The player pressed a button or changed an element's value.
         std::function<void(const Element&)> changed;
@@ -113,6 +136,8 @@ namespace a2ae_lua::overlay {
         // The address the game's display lists name its HUD picture of a character by (a letter, a digit, * for the
         // star), 0 for one it has none of.
         std::function<uint32_t(char)> hud_picture;
+        // The game as the list of players and the names over the others are drawn from it.
+        std::function<Scene()> scene;
     };
 
     // Adds an element to its mod's menu and gives its number.
@@ -135,7 +160,16 @@ namespace a2ae_lua::overlay {
     void chat_line(const net::ChatLine& line);
     void chat_view(const net::ChatView& view);
     void notice(const net::Notice& notice);
-    // The session's chat is no longer this game's to draw: its lines and popups go, and the mods' stay.
+    // Who is in the session, which the list of players and the names over the others' Marios show as sm64coopdx shows
+    // its own: the list while D-pad down (the button the game's own list is held up with) or Tab (sm64coopdx's key)
+    // is held, the names always.
+    void players(const net::Players& players);
+    // Whether this game draws the session's players now, when the game's own list is kept from its button.
+    bool draws_players();
+    // Once a frame, with the buttons the game read held: whether the list is held up.
+    void list_input(uint16_t buttons_down);
+    // The session's chat and players are no longer this game's to draw: the session's lines and popups go, and the
+    // mods' stay.
     void chat_ended();
     // A line for the log; a fault is one a mod's script failed with.
     void log(const std::string& line, bool is_fault);

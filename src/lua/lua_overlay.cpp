@@ -35,7 +35,7 @@ namespace {
     // The game's own look: its dialog boxes are black at alpha 150 with white text, and its titles are in its HUD
     // letters (the pause screen's PAUSE).
     constexpr draw::Color white{ 255, 255, 255, 255 };
-    constexpr draw::Color notice_red{ 255, 0, 0, 255 };
+    constexpr draw::Color notice_red{ 255, 125, 125, 255 }; // the mods menu's red for a stopped mod
     constexpr draw::Color dialog_box{ 0, 0, 0, 150 };
 
     // Text of the mods' font at its own size, on the game's screen of 320 by 240.
@@ -45,7 +45,9 @@ namespace {
     // The notice of a failed script stays five seconds, in the game's thirty frames a second.
     constexpr int notice_frames = 150;
     constexpr float notice_top = 22;
-    constexpr float hint_top = 6;
+    // The pause screen's hint, at its foot in the middle: B3313's pause screen leaves that free, between the chat's
+    // corner and the minimap, and its top middle is where mods draw their own words.
+    constexpr float hint_top = 240 - 6 - 12;
 
     // The chat and the popups are sm64coopdx's (src/pc/djui/djui_chat_box.c, djui_chat_message.c, djui_popup.c,
     // djui_inputbox.c and djui_theme.c's dark theme), measured in its units, which are a pixel of a window 1080 high at
@@ -107,6 +109,64 @@ namespace {
     constexpr int popup_frames = 180;
     constexpr int frames_a_second = 30;
 
+    // The list of players is sm64coopdx's (src/pc/djui/djui_panel_playerlist.c, djui_panel_menu.c and the dark theme):
+    // a panel 710 wide in the screen's middle, black at 230 in a frame 8 wide at 200 and 16 inside it; its title 64
+    // high, in letters of four colours by turns; under it a row for each of 16 players, 32 high and 4 apart, black at
+    // 128, every other one darker; in each, 8 apart from its left, the player's head 32 square, their name 180 wide in
+    // the colour of their cap, a word for them 100 wide in its middle, then where they are 200 wide and the act 100
+    // wide, both to the right. B3313's levels are told by number here, and the area takes the act's place. The word for
+    // a player is a mod's in sm64coopdx; here it is their role.
+    constexpr float list_width = 710;
+    constexpr float list_frame = 8;
+    constexpr float list_padding = 16;
+    constexpr float list_title = 64;
+    constexpr float list_title_letter = 56;
+    constexpr float list_row = 32;
+    constexpr float list_row_gap = 4;
+    constexpr size_t list_rows = 16;
+    constexpr float list_cell_gap = 8;
+    constexpr float head_side = 32;
+    // A role's mark is 5 by 8 of the game's pixels, as the game's own list draws it: smaller, its pixels would not line
+    // up with the screen's and its gaps would close.
+    constexpr float mark_width = 24; // the mark's 5 pixels, and a little
+    constexpr float name_width = 265;
+    constexpr float level_width = 200;
+    constexpr float area_width = 100;
+    constexpr draw::Color list_fill{ 0, 0, 0, 230 };
+    constexpr draw::Color list_edge{ 0, 0, 0, 200 };
+    constexpr uint8_t row_alpha = 128;
+    constexpr uint8_t row_light = 32;
+    constexpr uint8_t row_dark = 16;
+    constexpr draw::Color title_colors[] = { { 0xFF, 0x30, 0x30, 255 }, { 0x40, 0xE7, 0x40, 255 }, { 0x40, 0xB0, 0xFF, 255 }, { 0xFF, 0xEF, 0x40, 255 } };
+    // The marks the game's own list and the panel put before a role's name, a crown for the host and a shield for a
+    // moderator, as B3313 Extended Multiplayer's font draws them (TrollEngine/Multiplayer/font.txt), in its colours:
+    // gold, as a crown is, and a light blue.
+    constexpr draw::Color host_gold{ 255, 216, 0, 255 };
+    constexpr draw::Color moderator_blue{ 110, 200, 255, 255 };
+    constexpr std::array<std::string_view, 8> crown = { ".....", ".....", "#.#.#", "#.#.#", "#.#.#", "#####", "#####", "#####" };
+    constexpr std::array<std::string_view, 8> shield = { ".....", "#####", "#####", "#####", "#####", ".###.", ".###.", "..#.." };
+    constexpr uint8_t role_moderator = 1;
+    constexpr uint8_t role_host = 2;
+    // The list's buttons: the game's own list is held up with D-pad down, and sm64coopdx's with Tab.
+    constexpr uint16_t button_d_down = 0x0400;
+
+    // The names over the others' Marios are sm64coopdx's (src/pc/nametags.c), in its own pixels of the game's screen:
+    // in its special font, whose cell of 8 by 16 is the game's dialog font's, 32 pixels high at a scale of 1, the scale
+    // being 300 over how far ahead of the camera the place is, larger as the field of view narrows; centred on a place
+    // 100 over the head (Seen's); in the colour of the player's name, outlined a quarter as
+    // bright one of the font's pixels away on four sides; the nearer over the farther; faded out as the scale nears 4.
+    // With their health shown sm64coopdx draws the game's power meter 90 wide over the name, its top 72 above the
+    // name's; here eight wedges in a bar in the meter's colours stand for it, as the meter's pictures are not found in
+    // every version's memory.
+    constexpr float tag_reach = 300;
+    constexpr float tag_font = 2; // the font's pixels, in the screen's, at a scale of 1
+    constexpr float tag_mods_font = 2.5F;
+    constexpr float tag_fade_scale = 4;
+    constexpr float tag_outline = 0.25F;
+    constexpr float health_width = 64;
+    constexpr float health_height = 8;
+    constexpr float health_gap = 4;
+
     constexpr size_t log_kept = 400;
 
     // The game's controller: the buttons that open the menu while the game is paused.
@@ -149,6 +209,9 @@ namespace {
     a2ae_lua::net::ChatView view;
     bool viewed = false;
     float popups_y = popup_edge; // where the newest popup's top is, in units, easing down to its place
+    // Who is in the session, while this game draws them, and whether the list is held up.
+    std::optional<a2ae_lua::net::Players> session_players;
+    bool list_held = false;
     int blink = 0;               // frames since the line typed last changed
     // A sound for a line or popup that came between drawings, played at the next on the game's thread.
     std::optional<a2ae_lua::overlay::Sound> owed_sound;
@@ -474,6 +537,183 @@ namespace {
         popups_y = popups_y * 0.75F + 1;
     }
 
+    // A player's health over their name, its top at y: as many of eight wedges as they have, in the colour the game's
+    // power meter takes at that health, the rest dark.
+    void draw_health(uint8_t told, float x, float y, float scale, float opacity) {
+        constexpr int wedges = 8;
+        if (told == 0 || told > wedges + 1) {
+            return;
+        }
+        const int health = told - 1;
+        // The meter's own: blue when full or nearly, green, yellow, then red.
+        const draw::Color color = health >= 7 ? draw::Color{ 80, 170, 255, 255 }
+                                  : health >= 5 ? draw::Color{ 64, 220, 64, 255 }
+                                  : health >= 3 ? draw::Color{ 255, 224, 0, 255 }
+                                                : draw::Color{ 255, 48, 48, 255 };
+        const float width = health_width * scale;
+        const float height = health_height * scale;
+        const float edge = std::max(scale, 0.5F);
+        const float left = x - width / 2;
+        draw::rect(left - edge, y - edge, width + 2 * edge, height + 2 * edge, faded({ 0, 0, 0, 255 }, opacity));
+        const float cell = width / wedges;
+        for (int wedge = 0; wedge < wedges; wedge++) {
+            const draw::Color fill = wedge < health ? color : draw::Color{ 40, 40, 40, 255 };
+            draw::rect(left + static_cast<float>(wedge) * cell + edge / 2, y, cell - edge, height, faded(fill, opacity));
+        }
+    }
+
+    // The names over the others' Marios that are on the screen, the farthest first.
+    void draw_name_tags(const a2ae_lua::overlay::Scene& scene) {
+        struct Tag {
+            const a2ae_lua::net::Player* player;
+            const a2ae_lua::overlay::Seen* seen;
+            float scale;
+        };
+        std::vector<Tag> tags;
+        for (const a2ae_lua::net::Player& player : session_players->rows) {
+            if (player.slot >= a2ae_lua::overlay::remote_slots) {
+                continue; // this game's own player, whose name sm64coopdx does not show
+            }
+            const a2ae_lua::overlay::Seen& seen = scene.others.at(player.slot);
+            if (seen.on_screen && seen.depth > 0) {
+                tags.push_back({ &player, &seen, tag_reach / seen.depth * scene.fov_scale });
+            }
+        }
+        std::sort(tags.begin(), tags.end(), [](const Tag& a, const Tag& b) { return a.scale < b.scale; });
+        const bool game = draw::has_game_face();
+        const draw::Face face = game ? draw::Face::Game : draw::Face::Mods;
+        constexpr float cell_height = 16;
+        for (const Tag& tag : tags) {
+            const float opacity = std::clamp(tag_fade_scale - tag.scale, 0.0F, 1.0F);
+            if (opacity <= 0) {
+                continue;
+            }
+            const float side = (game ? tag_font : tag_mods_font) * tag.scale;
+            const draw::Size pixel{ side, side };
+            const std::string& name = tag.player->name;
+            const float left = tag.seen->x - draw::text_width(name, side, face) / 2;
+            const float top = tag.seen->y - cell_height * tag_font * tag.scale / 2;
+            const draw::Color color = name_color(tag.player->color);
+            const auto dark = [](uint8_t channel) { return static_cast<uint8_t>(static_cast<float>(channel) * tag_outline); };
+            const draw::Color outline = faded({ dark(color.r), dark(color.g), dark(color.b), 255 }, opacity);
+            const float off = tag_font * tag.scale / 2;
+            draw::text(name, left - off, top, pixel, outline, face);
+            draw::text(name, left + off, top, pixel, outline, face);
+            draw::text(name, left, top - off, pixel, outline, face);
+            draw::text(name, left, top + off, pixel, outline, face);
+            draw::text(name, left, top, pixel, faded(color, opacity), face);
+            if (session_players->health_shown) {
+                draw_health(tag.seen->health, tag.seen->x, top - (health_gap + health_height) * tag.scale, tag.scale, opacity);
+            }
+        }
+    }
+
+    // A role's mark with its top left at x, y, each of its pixels `pixel` square: nothing for a player with no role.
+    void draw_role_mark(uint8_t role, float x, float y, float pixel) {
+        if (role != role_host && role != role_moderator) {
+            return;
+        }
+        const auto& rows = role == role_host ? crown : shield;
+        const draw::Color color = role == role_host ? host_gold : moderator_blue;
+        for (size_t row = 0; row < rows.size(); row++) {
+            for (size_t column = 0; column < rows[row].size(); column++) {
+                if (rows[row][column] == '#') {
+                    draw::rect(x + static_cast<float>(column) * pixel, y + static_cast<float>(row) * pixel, pixel, pixel, color);
+                }
+            }
+        }
+    }
+
+    // The runs that fit `width`: the name's end goes first, then what follows it.
+    Runs fitted(std::string name, draw::Color name_in, std::string after, float width, const Lettering& letters) {
+        const auto runs = [&] { return Runs{ { name, name_in }, { after, said_gray } }; };
+        while (!name.empty() && letters.width(runs()) > width) {
+            name.pop_back();
+        }
+        while (!after.empty() && letters.width(runs()) > width) {
+            after.pop_back();
+        }
+        return runs();
+    }
+
+    // The list of players in the screen's middle: the title, then a row for each player, this game's own first.
+    void draw_player_list(const a2ae_lua::overlay::Scene& scene, const Handlers& handlers) {
+        const float u = unit;
+        const Lettering letters(1);
+        // As tall as the players listed need, not sm64coopdx's sixteen rows always, which a few players leave mostly empty.
+        const size_t rows = std::clamp<size_t>(session_players->rows.size(), 1, list_rows);
+        const float body = static_cast<float>(rows) * list_row + static_cast<float>(rows - 1) * list_row_gap;
+        const float width = list_width * u;
+        const float height = (2 * (list_frame + list_padding) + list_title + body) * u;
+        const float left = std::round((draw::screen_width - width) / 2);
+        const float top = std::round((draw::screen_height - height) / 2);
+        const float frame = list_frame * u;
+        draw::rect(left, top, width, frame, list_edge);
+        draw::rect(left, top + height - frame, width, frame, list_edge);
+        draw::rect(left, top + frame, frame, height - 2 * frame, list_edge);
+        draw::rect(left + width - frame, top + frame, frame, height - 2 * frame, list_edge);
+        draw::rect(left + frame, top + frame, width - 2 * frame, height - 2 * frame, list_fill);
+
+        // The title, in the game's HUD letters where it has them all, else in its dialog font, its foot at the title's.
+        constexpr std::string_view title = "PLAYERS";
+        const float inside = left + (list_frame + list_padding) * u;
+        const float inner_width = width - 2 * (list_frame + list_padding) * u;
+        const float title_foot = top + (list_frame + list_padding + list_title) * u;
+        const float letter = list_title_letter * u;
+        const float advance = letter * 12 / 16;
+        std::vector<uint32_t> pictures;
+        for (const char c : title) {
+            pictures.push_back(handlers.hud_picture(c));
+        }
+        if (std::all_of(pictures.begin(), pictures.end(), [](uint32_t picture) { return picture != 0; })) {
+            float x = std::round(inside + (inner_width - advance * static_cast<float>(title.size())) / 2);
+            for (size_t i = 0; i < pictures.size(); i++) {
+                draw::texture(pictures[i], 16, x, title_foot - letter, letter, letter, title_colors[i % std::size(title_colors)]);
+                x += advance;
+            }
+        } else {
+            Runs runs;
+            for (size_t i = 0; i < title.size(); i++) {
+                runs.push_back({ std::string(1, title[i]), title_colors[i % std::size(title_colors)] });
+            }
+            const Lettering large(2);
+            large.draw(runs, inside + (inner_width - large.width(runs)) / 2, title_foot - line_units * 2 * u, 1);
+        }
+
+        float row_top = title_foot;
+        size_t index = 0;
+        for (const a2ae_lua::net::Player& player : session_players->rows) {
+            if (index == list_rows) {
+                break;
+            }
+            const uint8_t shade = index % 2 == 0 ? row_light : row_dark;
+            draw::rect(inside, row_top, inner_width, list_row * u, { shade, shade, shade, row_alpha });
+            const float text_top = row_top + (list_row - line_units) / 2 * u;
+            float x = inside + list_cell_gap * u;
+            if (scene.mario_head != 0) {
+                draw::texture(scene.mario_head, 16, x, row_top, head_side * u, head_side * u, white);
+            }
+            x += (head_side + list_cell_gap) * u;
+            draw_role_mark(player.role, std::round(x), std::round(row_top + (list_row * u - 8) / 2), 1);
+            x += (mark_width + list_cell_gap) * u;
+            letters.draw(fitted(player.name, name_color(player.color), player.after, name_width * u, letters), x, text_top, 1);
+            x += (name_width + list_cell_gap) * u;
+            // Where they are: this game's own player where the game is, another where their state says, and nowhere
+            // while the game has no state of theirs (they are at a menu, or not in play).
+            const bool own = player.slot >= a2ae_lua::overlay::remote_slots;
+            const a2ae_lua::overlay::Seen* seen = own ? nullptr : &scene.others.at(player.slot);
+            if (own || seen->in_game) {
+                const Runs level{ { "Level " + std::to_string(own ? scene.level : seen->level), said_gray } };
+                const Runs area{ { "Area " + std::to_string(own ? scene.area : seen->area), said_gray } };
+                letters.draw(level, x + level_width * u - letters.width(level), text_top, 1);
+                x += (level_width + list_cell_gap) * u;
+                letters.draw(area, x + area_width * u - letters.width(area), text_top, 1);
+            }
+            row_top += (list_row + list_row_gap) * u;
+            index++;
+        }
+    }
+
     // Words in the game's HUD letters across the screen's middle, each letter `side` pixels square and set 12 of its 16
     // texels apart as the game sets them. False, with nothing drawn, if the game has no picture of one of the letters.
     bool draw_hud_words(std::string_view words, float y, float side, const Handlers& handlers) {
@@ -633,11 +873,30 @@ void a2ae_lua::overlay::notice(const net::Notice& notice) {
     add_popup({ { notice.name, name_color(notice.color) }, { " " + notice.words, said_gray } }, true);
 }
 
+void a2ae_lua::overlay::players(const net::Players& now) {
+    session_players = now;
+}
+
+bool a2ae_lua::overlay::draws_players() {
+    return session_players.has_value();
+}
+
+void a2ae_lua::overlay::list_input(uint16_t buttons_down) {
+    int count = 0;
+    const Uint8* keys = SDL_GetKeyboardState(&count);
+    const bool tab = SDL_SCANCODE_TAB < count && keys[SDL_SCANCODE_TAB] != 0;
+    // Not while a line is typed, when Tab is the line's, nor while the menu is open over everything.
+    list_held = session_players.has_value() && !open && !view.draft.has_value() &&
+                ((buttons_down & button_d_down) != 0 || tab);
+}
+
 void a2ae_lua::overlay::chat_ended() {
-    // The ROM's chat shows them from now on, and they are not to be seen twice.
+    // The ROM's chat, list and names show them from now on, and they are not to be seen twice.
     std::erase_if(chat, [](const ChatEntry& entry) { return entry.session; });
     std::erase_if(popups, [](const PopupEntry& popup) { return popup.session; });
     view = {};
+    session_players.reset();
+    list_held = false;
 }
 
 void a2ae_lua::overlay::log(const std::string& line, bool is_fault) {
@@ -708,16 +967,24 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
 void a2ae_lua::overlay::draw(const Handlers& handlers) {
     constexpr float hint_letter = 12;
     if (!open) {
+        // The names under the chat, as sm64coopdx draws them with the game's HUD, and the list over it all.
+        const std::optional<Scene> scene = session_players.has_value() ? std::optional(handlers.scene()) : std::nullopt;
+        if (scene.has_value()) {
+            draw_name_tags(*scene);
+        }
         draw_chat();
         draw_popups();
+        if (scene.has_value() && list_held) {
+            draw_player_list(*scene, handlers);
+        }
         if (owed_sound.has_value()) {
             handlers.sound(*owed_sound);
             owed_sound.reset();
         }
         // On the pause screen, how the menu opens, in the letters of the pause screen's own title where the game has
         // them all.
-        if (paused && !draw_hud_words("L LUA MODS", hint_top, hint_letter, handlers)) {
-            draw_centered("[L] Lua mods", hint_top, white);
+        if (paused && !draw_hud_words("L MODS", hint_top, hint_letter, handlers)) {
+            draw_centered("L Mods", hint_top, white);
         }
     }
     if (notice_left > 0) {

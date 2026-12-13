@@ -91,6 +91,23 @@ namespace a2ae_lua::net {
         std::string words;
     };
 
+    // A player of the session as its list and the names over the others' Marios show them: the remote slot their state
+    // is in (`own_slot` for this game's own player, first in the list), their role (0 a player, 1 a moderator, 2 the
+    // host), the colour of their cap, their name, and what follows it (their stars, and this game's own the timer).
+    constexpr uint8_t own_slot = 255;
+    struct Player {
+        uint8_t slot = own_slot;
+        uint8_t role = 0;
+        Rgb color{};
+        std::string name;
+        std::string after;
+    };
+    // Everyone in the session, with whether the player wants the others' health shown over their names.
+    struct Players {
+        bool health_shown = false;
+        std::vector<Player> rows;
+    };
+
     // What the Lua layer is told, on the game's thread, during `turn`.
     class Listener {
     public:
@@ -112,7 +129,9 @@ namespace a2ae_lua::net {
         virtual void chat_line(const ChatLine& line) = 0;
         virtual void chat_view(const ChatView& view) = 0;
         virtual void notice(const Notice& notice) = 0;
-        // The link closed: the bridge draws the chat in the game's picture again, from now on.
+        // Who is in the session, whenever that changes: this game draws the list and the names over the others too.
+        virtual void players(const Players& players) = 0;
+        // The link closed: the bridge draws the chat, the list and the names in the game's picture again, from now on.
         virtual void chat_ended() = 0;
     };
 

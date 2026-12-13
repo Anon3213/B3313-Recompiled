@@ -1578,6 +1578,8 @@ namespace {
     constexpr uint32_t mailbox_mark = 0x42334D50;  // "B3MP"
     constexpr uint32_t mailbox_version = 25;
     constexpr uint32_t mailbox_people = mailbox + 0x5170; // struct MpPeople
+    constexpr uint32_t mailbox_players = mailbox + 0xD8;  // the remote slots, struct MpPlayerSlot each
+    constexpr uint32_t mailbox_slot_size = 0x80;
     constexpr uint32_t people_local_name = 0x14;
     constexpr uint32_t people_names = 0x28;
     constexpr uint32_t name_bytes = 20;
@@ -1605,6 +1607,12 @@ namespace {
         return read_u8(slot + slot_active) != 0 ? slot : 0;
     }
 
+    // That player's health as their bridge told it: 0 for not told, else one more than their power meter's wedges.
+    // Read from the mailbox, as the game copies a slot into its puppet only up to the fields it uses, before this one.
+    uint8_t told_health(lua_Integer index) {
+        return read_u8(mailbox_players + static_cast<uint32_t>(index - 1) * mailbox_slot_size + slot_health);
+    }
+
     // Whether that player is in this game's level and area, where the game draws them.
     bool player_is_here(lua_Integer index) {
         if (index == 0) {
@@ -1615,7 +1623,19 @@ namespace {
                read_u8(slot + slot_area) == static_cast<uint8_t>(read_u16(curr_area_index));
     }
 
+    // Who is in the session as the bridge gives it while this game draws the players itself (lua_net.h's Players), when
+    // it writes no names of the others into the mailbox.
+    std::optional<net::Players> session_players;
+
     std::string player_name(lua_Integer index) {
+        if (session_players.has_value() && index >= 0 && index <= puppet_count) {
+            const uint8_t slot = index == 0 ? net::own_slot : static_cast<uint8_t>(index - 1);
+            const auto& rows = session_players->rows;
+            const auto row = std::find_if(rows.begin(), rows.end(), [slot](const net::Player& player) { return player.slot == slot; });
+            if (row != rows.end() && (index == 0 || player_slot(index) != 0)) {
+                return row->name;
+            }
+        }
         if (index == 0) {
             const std::string name = in_session() ? read_string(mailbox_people + people_local_name) : "";
             return name.empty() ? "Mario" : name;
@@ -1654,7 +1674,7 @@ namespace {
             }
             // One more than the wedges of their power meter, or nothing told (0, or what no bridge writes).
             constexpr uint8_t most_told = 9;
-            const uint8_t told = read_u8(slot + slot_health);
+            const uint8_t told = told_health(index);
             write_u16(mario + health, told == 0 || told > most_told ? full_health : static_cast<uint16_t>((told - 1) << 8));
             write_u32(mario + mario_obj, object);
         }
@@ -2339,26 +2359,35 @@ namespace {
 
     // djui_hud_world_pos_to_screen_pos(pos, out): where a place in the level is on the screen drawn on, by the
     // camera's place, where it looks and its field of view as the game has them. False for a place behind the camera.
-    int l_world_to_screen(lua_State* L) {
+    // The camera's field of view as the game has it, in degrees.
+    double camera_fov() {
+        constexpr double default_fov = 45;
+        const double fov = read_f32(fov_state + 4);
+        return fov > 0 ? fov : default_fov;
+    }
+
+    // Where a place in the level is on the screen drawn on, in the game's pixels, and how far ahead of the camera, by
+    // the camera's place, where it looks and its field of view as the game has them. A place behind the camera is
+    // given as if it were one unit ahead, with its depth as it is. None while the camera is nowhere yet, or looks
+    // straight up or down.
+    struct OnScreen {
+        double x, y, depth;
+    };
+    std::optional<OnScreen> to_screen(const std::array<double, 3>& place) {
         static const uint32_t camera_pos = lakitu_state + offset_of("LakituState", "pos");
         static const uint32_t camera_focus = lakitu_state + offset_of("LakituState", "focus");
-        static const char* const axes[] = { "x", "y", "z" };
-        constexpr double default_fov = 45;
         constexpr double aspect = 4.0 / 3.0;
         std::array<double, 3> forward{};
         std::array<double, 3> offset{};
         for (uint32_t axis = 0; axis < 3; axis++) {
             const double eye = read_f32(camera_pos + 4 * axis);
             forward.at(axis) = read_f32(camera_focus + 4 * axis) - eye;
-            lua_getfield(L, 1, axes[axis]);
-            offset.at(axis) = lua_tonumber(L, -1) - eye;
-            lua_pop(L, 1);
+            offset.at(axis) = place.at(axis) - eye;
         }
         const double length = std::hypot(forward[0], forward[1], forward[2]);
         const double flat = std::hypot(forward[0], forward[2]);
         if (length == 0 || flat == 0) {
-            lua_pushboolean(L, 0); // the camera is nowhere yet, or looks straight up or down
-            return 1;
+            return std::nullopt;
         }
         for (double& part : forward) {
             part /= length;
@@ -2369,17 +2398,33 @@ namespace {
                                         right[0] * forward[1] - right[1] * forward[0] };
         const auto along = [&](const std::array<double, 3>& way) { return offset[0] * way[0] + offset[1] * way[1] + offset[2] * way[2]; };
         const double depth = along(forward);
-        const double fov = read_f32(fov_state + 4) > 0 ? read_f32(fov_state + 4) : default_fov;
-        const double reach = 1 / std::tan(fov * 3.14159265358979323846 / 360);
-        const double unit = hud_unit();
+        const double reach = 1 / std::tan(camera_fov() * 3.14159265358979323846 / 360);
         const double ahead = depth > 0 ? depth : 1;
-        lua_pushnumber(L, (0.5 + 0.5 * along(right) / ahead * reach / aspect) * draw::screen_width / unit);
+        return OnScreen{ (0.5 + 0.5 * along(right) / ahead * reach / aspect) * draw::screen_width,
+                         (0.5 - 0.5 * along(up) / ahead * reach) * draw::screen_height, depth };
+    }
+
+    int l_world_to_screen(lua_State* L) {
+        static const char* const axes[] = { "x", "y", "z" };
+        std::array<double, 3> place{};
+        for (size_t axis = 0; axis < 3; axis++) {
+            lua_getfield(L, 1, axes[axis]);
+            place.at(axis) = lua_tonumber(L, -1);
+            lua_pop(L, 1);
+        }
+        const std::optional<OnScreen> seen = to_screen(place);
+        if (!seen.has_value()) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        const double unit = hud_unit();
+        lua_pushnumber(L, seen->x / unit);
         lua_setfield(L, 2, "x");
-        lua_pushnumber(L, (0.5 - 0.5 * along(up) / ahead * reach) * draw::screen_height / unit);
+        lua_pushnumber(L, seen->y / unit);
         lua_setfield(L, 2, "y");
-        lua_pushnumber(L, -depth);
+        lua_pushnumber(L, -seen->depth);
         lua_setfield(L, 2, "z");
-        lua_pushboolean(L, depth > 0);
+        lua_pushboolean(L, seen->depth > 0);
         return 1;
     }
 
@@ -4310,13 +4355,13 @@ end
     // When the game before stopped, as the chat and the list say it: " while <mod> ran <what>", or what the mark
     // says by being there.
     std::string when_it_stopped(const Stopped& stopped) {
-        return stopped.mod_name.empty() ? " within a minute of starting with Lua mods"
+        return stopped.mod_name.empty() ? " within a minute of starting with mods"
                                         : " while " + stopped.mod_name + " ran " + stopped.what;
     }
 
     void leave_mark() {
         std::ofstream file{ mark_path, std::ios::trunc };
-        file << "B3313 Recompiled is running with Lua mods. If the game stops before it takes this file away, the next "
+        file << "B3313 Recompiled is running with mods. If the game stops before it takes this file away, the next "
                 "start runs without them.\n";
         mark_there = file.good();
         mods_began = Clock::now();
@@ -4691,7 +4736,12 @@ end
         void notice(const net::Notice& notice) override {
             overlay::notice(notice);
         }
+        void players(const net::Players& players) override {
+            session_players = players;
+            overlay::players(players);
+        }
         void chat_ended() override {
+            session_players.reset();
             overlay::chat_ended();
         }
     };
@@ -4825,16 +4875,16 @@ end
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
         net::start(session_listener);
-        constexpr const char* opens = "F2, or L while the game is paused, opens their list";
+        constexpr const char* opens = "F2, or L while paused, opens the mods menu";
         if (stopped.before) {
             const std::string when = when_it_stopped(stopped);
             say("The game stopped last time" + when + ", so no mod runs this time");
-            overlay::message("The game stopped last time" + when + ", so no Lua mod runs this time. " + opens +
+            overlay::message("The game stopped last time" + when + ", so no mod runs this time. " + opens +
                              ": those switched on run at the next start.");
             return;
         }
         const size_t count = loaded.size() - 1;
-        overlay::message(std::to_string(count) + (count == 1 ? " Lua mod is" : " Lua mods are") + " loaded. " + opens + ".");
+        overlay::message(std::to_string(count) + (count == 1 ? " mod is" : " mods are") + " loaded. " + opens + ".");
     }
 
     // --- Events ---
@@ -4999,6 +5049,68 @@ end
         own_sound = false;
     }
 
+    // The game as the list of players and the names over the others are drawn from it (lua_overlay.h's Scene): each
+    // other player's state as the game keeps it beside the object that draws them, and the place over that object on
+    // the screen where sm64coopdx puts a name: 100 over the head, which is about 130 over the feet, at his scale.
+    overlay::Scene read_scene() {
+        constexpr double name_over_feet = 230;
+        constexpr double usual_fov = 45;
+        constexpr lua_Integer mario_head = 52; // in main_hud_lut, after the times sign and the coin
+        constexpr uint16_t render_active = 0x0001; // GRAPH_RENDER_ACTIVE, of a graph node's flags
+        static const uint32_t gfx = offset_of("Object", "header") + offset_of("ObjectNode", "gfx");
+        static const uint32_t active = offset_of("Object", "activeFlags");
+        static const uint32_t node_flags = gfx + offset_of("GraphNodeObject", "node") + offset_of("GraphNode", "flags");
+        static const uint32_t drawn_at = gfx + offset_of("GraphNodeObject", "pos");
+        static const uint32_t scale = gfx + offset_of("GraphNodeObject", "scale");
+        overlay::Scene scene;
+        scene.level = static_cast<int16_t>(read_u16(curr_level));
+        scene.area = static_cast<int16_t>(read_u16(curr_area_index));
+        const auto half_tan = [](double degrees) { return std::tan(degrees * 3.14159265358979323846 / 360); };
+        scene.fov_scale = static_cast<float>(half_tan(usual_fov) / half_tan(camera_fov()));
+        scene.mario_head = hud_picture(0, mario_head);
+        for (int index = 1; index <= puppet_count; index++) {
+            overlay::Seen& seen = scene.others.at(static_cast<size_t>(index - 1));
+            const uint32_t slot = player_slot(index);
+            if (slot == 0) {
+                continue;
+            }
+            seen.in_game = true;
+            seen.level = static_cast<int16_t>(read_u16(slot + slot_level));
+            seen.area = read_u8(slot + slot_area);
+            seen.health = told_health(index);
+            const uint32_t object = player_is_here(index) ? read_u32(slot - 4) : 0;
+            if (object == 0 || read_u16(object + active) == 0 || (read_u16(object + node_flags) & render_active) == 0) {
+                continue;
+            }
+            const uint32_t at = object + drawn_at;
+            const double over = name_over_feet * read_f32(object + scale + 4);
+            const std::optional<OnScreen> place = to_screen({ read_f32(at), read_f32(at + 4) + over, read_f32(at + 8) });
+            // A place from the network may be anything: only a number, and on the screen, is drawn at.
+            if (place.has_value() && place->depth > 0 && place->x >= 0 && place->x <= draw::screen_width &&
+                place->y >= 0 && place->y <= draw::screen_height) {
+                seen.on_screen = true;
+                seen.x = static_cast<float>(place->x);
+                seen.y = static_cast<float>(place->y);
+                seen.depth = static_cast<float>(place->depth);
+            }
+        }
+        return scene;
+    }
+
+    // The game's first controller as read this frame: the list of players is held up by its buttons, and while this
+    // game draws the session's players, the game's own code is shown D-pad down as never held, so that its own list
+    // never comes up. Neither the game nor B3313 uses that button in play.
+    void take_list_button() {
+        constexpr uint32_t buttons_down = 0x10;
+        constexpr uint32_t buttons_pressed = 0x12;
+        constexpr uint16_t d_down = 0x0400;
+        overlay::list_input(read_u16(controllers + buttons_down));
+        if (overlay::draws_players()) {
+            write_u16(controllers + buttons_down, read_u16(controllers + buttons_down) & ~d_down);
+            write_u16(controllers + buttons_pressed, read_u16(controllers + buttons_pressed) & ~d_down);
+        }
+    }
+
     const overlay::Handlers& list_handlers() {
         static const overlay::Handlers handlers{
             menu_element_changed,
@@ -5010,6 +5122,7 @@ end
                 const lua_Integer index = hud_index(c);
                 return index >= 0 ? hud_picture(0, index) : 0;
             },
+            read_scene,
         };
         return handlers;
     }
@@ -5105,7 +5218,7 @@ end
             constexpr int every = 300;
             if (wanted && ++frames == every) {
                 std::array<char, 96> line{};
-                std::snprintf(line.data(), line.size(), "%.3f ms a frame in Lua mods, %d hooks a frame",
+                std::snprintf(line.data(), line.size(), "%.3f ms a frame in mods, %d hooks a frame",
                               std::chrono::duration<double, std::milli>(spent).count() / every, calls / every);
                 say(line.data());
                 frames = 0;
@@ -5158,9 +5271,10 @@ void a2ae_lua::clear_skip() {
 }
 
 std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
-    // With no mod to run the game is given no hook of this layer's, and is the game it is without it, but for the two
-    // the session's chat is drawn by when a bridge links the game to a session: where the link opens, and where the
-    // frame's drawing ends. A hook is known by its place in the list, so the others stay in it, named nothing.
+    // With no mod to run the game is given no hook of this layer's, and is the game it is without it, but for the three
+    // the session's chat and players are drawn by when a bridge links the game to a session: where the link opens,
+    // where the controllers have been read (the list's button), and where the frame's drawing ends. A hook is known by
+    // its place in the list, so the others stay in it, named nothing.
     static const std::vector<GameHook> hooks = [] {
         std::vector<GameHook> all = hook_list();
         if (!modlist::find().empty()) {
@@ -5170,7 +5284,7 @@ std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
             return std::vector<GameHook>{};
         }
         for (size_t hook = 0; hook < all.size(); hook++) {
-            if (hook != GameLoopBegin && hook != FrameListEndBegin) {
+            if (hook != GameLoopBegin && hook != FrameListEndBegin && hook != ControllersEnd) {
                 all[hook].func = "";
             }
         }
@@ -5221,6 +5335,8 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         if (chat_alone && hook == FrameListEndBegin) {
             overlay::draw(list_handlers());
             call_drawn_list();
+        } else if (chat_alone && hook == ControllersEnd) {
+            take_list_button();
         }
         game_ctx = outer;
         return;
@@ -5298,10 +5414,11 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         break;
     case ControllersEnd:
         // The game has read its controllers. The list over the game takes them first, and while it is open the
-        // game reads them as untouched.
+        // game reads them as untouched; the list of players is held up by them.
         if (overlay::input(read_pad(), list_handlers())) {
             still_controllers();
         }
+        take_list_button();
         break;
     case GravityBegin:
         // apply_gravity(m): an action's gravity function is run in its place, unless it answers -1.

@@ -105,13 +105,17 @@ namespace {
     // bridge/src/mod_link.rs. The link's version (LINK_VERSION there) goes up by one, here and there together, whenever
     // its frames or the mod messages it carries change. A hello's kind, version and secret, and the refusal, keep their
     // places in every version, so the two programs always tell each other apart.
-    constexpr uint8_t link_version = 2;
+    constexpr uint8_t link_version = 3;
     constexpr uint8_t kind_hello = 1;
     constexpr uint8_t kind_session = 2;
     constexpr uint8_t kind_refused = 3;
     constexpr uint8_t kind_chat_line = 4;
     constexpr uint8_t kind_chat_view = 5;
     constexpr uint8_t kind_notice = 6;
+    constexpr uint8_t kind_players = 7;
+    // The remote slots there are (REMOTE_SLOTS there), and the most a row's role says (the host).
+    constexpr uint8_t remote_slots = 15;
+    constexpr uint8_t role_most = 2;
     constexpr size_t secret_size = 16;
     constexpr size_t lane_bytes_most = 16 * 1024;
     // server/src/mods/shared.rs: the most a mod's tables hold there (TABLE_BYTES_MOST), by entry_size's measure. A write
@@ -1214,6 +1218,27 @@ namespace {
                 return false;
             }
             listener->notice(notice);
+            return true;
+        }
+        case kind_players: {
+            Players players;
+            players.health_shown = (in.byte() & 1) != 0;
+            while (in.good && in.at < in.size) {
+                Player player;
+                player.slot = in.byte();
+                player.role = in.byte();
+                player.color = color();
+                player.name = in.text(in.byte());
+                player.after = in.text(in.byte());
+                if (!in.good || player.role > role_most || (player.slot >= remote_slots && player.slot != own_slot)) {
+                    return false;
+                }
+                players.rows.push_back(std::move(player));
+            }
+            if (!in.good) {
+                return false;
+            }
+            listener->players(players);
             return true;
         }
         case kind_mods_shared: return hear_shares(in);
