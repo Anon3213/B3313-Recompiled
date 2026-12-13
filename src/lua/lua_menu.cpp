@@ -698,7 +698,7 @@ namespace {
         view.rows.clear();
         view.lines.clear();
         if (view.contents.mods.empty()) {
-            text(context, view.list, "No Lua mods are in the mods folder.", body_size, look->dim)->set_padding_left(row_left);
+            text(context, view.list, "No mods are in the mods folder.", body_size, look->dim)->set_padding_left(row_left);
             return;
         }
         for (size_t at = 0; at < view.contents.mods.size(); at++) {

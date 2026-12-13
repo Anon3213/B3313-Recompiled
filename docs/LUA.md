@@ -16,11 +16,11 @@ that makes it and opens it) and put mods in it, laid out as sm64coopdx lays them
 `.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
 this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 
-**The menu.** With the game paused, **L** opens the Lua mods' menu over it (sm64coopdx has R for its own, which
+**The menu.** With the game paused, **L** opens the mods menu over it (sm64coopdx has R for its own, which
 B3313's pause screen uses); **F2** opens it wherever the game is. It is drawn by the program's own menus, in the look of
 the game's pause screen, its titles in the game's own HUD letters and its switches marked with the game's star (both
-read from the game as the menu opens). The pause screen says how to open it, "L LUA MODS" in the same letters. The
-settings' Graphics tab has two other looks for it, under **Lua Mods Menu**: **Recompiled**, in the navy and blue of the
+read from the game as the menu opens). The pause screen says how to open it, "L MODS" in the same letters. The
+settings' Graphics tab has two other looks for it, under **Mods Menu**: **Recompiled**, in the navy and blue of the
 program's own menus, and **B3313**, its colours drained and the HUD's letters in greys. It has three tabs:
 
 - **Mods**: the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the

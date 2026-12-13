@@ -73,9 +73,9 @@ through the panel or the command-line bridge.
 You can skip the launcher with `B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"`, which checks the ROM
 and starts its version at once. `--window 1280x960` sets the size of the window it opens.
 
-## Lua mods
+## Mods
 
-Since release 0.3.0 the program runs mods written in Lua for
+Since release 0.3.0 the program runs mods, written in Lua for
 [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx), from a folder named `lua-mods` beside it. In the panel, the
 **Mods…** button beside the recompiled game opens that folder. A mod changes your own game alone: in a session the
 other players see nothing it adds, and they can play in the emulator or without mods as before. Mods that need
@@ -98,6 +98,8 @@ changes are kept.
 | C buttons | Right stick | Arrow keys |
 | D-pad | D-pad | I J K L |
 | Open the menu | Back (View) | Esc |
+| Show the players (hold) | D-pad down | Tab |
+| Open the mods menu | L while paused | F2 |
 
 On a controller, Xbox A, X, the right trigger and the stick clicks are left free in the game.
 

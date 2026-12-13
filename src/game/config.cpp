@@ -123,8 +123,8 @@ void sm64::init_config() {
 #ifdef A2AE_LIVE
     graphics.add_enum_option(
         lua_menu_option,
-        "Lua Mods Menu",
-        "The look of the Lua mods' menu (F2, or L while paused)."
+        "Mods Menu",
+        "The look of the mods menu (F2, or L while paused)."
         "<br/>"
         "<b>Pause:</b> the game's pause screen, its titles in the game's own HUD letters. "
         "<b>Recompiled:</b> this program's own menus. "

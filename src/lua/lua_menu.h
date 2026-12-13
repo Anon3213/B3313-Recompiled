@@ -23,7 +23,7 @@
 #include "lua_overlay.h"
 
 namespace a2ae_lua::menu {
-    // The menu's looks, which the player picks in the settings (Graphics, "Lua Mods Menu"): the game's pause screen,
+    // The menu's looks, which the player picks in the settings (Graphics, "Mods Menu"): the game's pause screen,
     // the program's own menus, and B3313's drained colours.
     enum class Look : uint32_t { Pause, Recompiled, B3313 };
     constexpr size_t skin_count = 3;
