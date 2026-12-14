@@ -192,7 +192,7 @@
             seen.level = static_cast<int16_t>(read_u16(slot + link::player_slot_level_num_offset));
             seen.area = read_u8(slot + link::player_slot_area_index_offset);
             seen.health = told_health(index);
-            const uint32_t object = player_is_here(index) ? read_u32(slot - 4) : 0;
+            const uint32_t object = player_is_here(index) ? puppet_object(slot) : 0;
             if (object == 0 || read_u16(object + active) == 0 || (read_u16(object + node_flags) & render_active) == 0) {
                 continue;
             }

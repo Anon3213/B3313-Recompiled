@@ -31,6 +31,11 @@
         return read_u8(slot + link::player_slot_active_offset) != 0 ? slot : 0;
     }
 
+    // The object a puppet is drawn with, first in its PuppetRuntime, before the slot player_slot gives.
+    uint32_t puppet_object(uint32_t slot) {
+        return read_u32(slot - link::puppet_runtime_slot);
+    }
+
     // That player's health as their bridge told it: 0 for not told, else one more than their power meter's wedges.
     // Read from the mailbox, as the game copies a slot into its puppet only up to the fields it uses, before this one.
     uint8_t told_health(lua_Integer index) {
@@ -87,7 +92,7 @@
         for (int index = 1; index <= puppet_count; index++) {
             const uint32_t mario = spare_begin + static_cast<uint32_t>(index) * size;
             const uint32_t slot = player_slot(index);
-            const uint32_t object = slot != 0 && player_is_here(index) ? read_u32(slot - 4) : 0;
+            const uint32_t object = slot != 0 && player_is_here(index) ? puppet_object(slot) : 0;
             if (object == 0 || read_u16(object + object_offsets.active) == 0) {
                 write_u32(mario + mario_obj, 0);
                 continue;
