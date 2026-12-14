@@ -9,23 +9,24 @@
 #include "rt64_extended_gbi.h"
 
 #include "sm64.h"
+#include "sm64_variables.h"
 
 extern "C" void yield_self_1ms(uint8_t* rdram);
 
-// The game's variables these read, by their addresses, which are the same in all three versions (syms/a2ae.datasyms.toml
-// gives their names).
+// The game's variables these read (sm64_variables.h), as the runtime's MEM_* macros take an address.
 namespace {
     using sm64::game_address;
+    namespace variables = sm64::variables;
 
-    constexpr int32_t audio_frame_count = game_address(0x80226B80); // s32, counted up by the sound thread
-    constexpr int32_t display_list_head = game_address(0x8033B06C); // Gfx*, where the game writes its next command
-    constexpr int32_t menu_mode = game_address(0x803314F8);         // s16: which menu is open (the pause menu...)
-    constexpr int32_t dialog_id = game_address(0x80331484);         // s16: which dialog is open
-    constexpr int32_t menu_state = game_address(0x80331470);        // s8: the open dialog's or menu's state
-    constexpr int32_t menu_line = game_address(0x80331490);         // s8: the line the menu's cursor is on
-    constexpr int32_t dialog_page = game_address(0x8033148C);       // s16: where the dialog's page starts in its text
-    constexpr int32_t dialog_scroll = game_address(0x8033147C);     // s16: how far the dialog's text has scrolled
-    constexpr int32_t gfx_sp_task = game_address(0x8033B068);       // the frame's graphics task, an OSTask first
+    constexpr int32_t audio_frame_count = game_address(variables::audio_frame_count);
+    constexpr int32_t display_list_head = game_address(variables::display_list_head);
+    constexpr int32_t menu_mode = game_address(variables::menu_mode);
+    constexpr int32_t dialog_id = game_address(variables::dialog_id);
+    constexpr int32_t menu_state = game_address(variables::menu_state);
+    constexpr int32_t menu_line = game_address(variables::menu_line);
+    constexpr int32_t dialog_page = game_address(variables::dialog_page);
+    constexpr int32_t dialog_scroll = game_address(variables::dialog_scroll);
+    constexpr int32_t gfx_sp_task = game_address(variables::gfx_sp_task);
 } // namespace
 
 // wait_for_audio_frames (0x80317914) takes a number of audio frames, zeroes the count of audio frames the sound

@@ -37,6 +37,7 @@
 #include "librecomp/game.hpp"
 #include "librecomp/overlays.hpp"
 #include "sm64.h"
+#include "sm64_variables.h"
 
 extern "C" recomp_func_t* get_function(int32_t addr);
 
@@ -220,24 +221,24 @@ namespace {
         return hooks;
     }
 
-    // The game's variables, by their addresses, the same in all three versions (syms/sm64.us.datasyms.toml).
-    constexpr uint32_t mario_states = 0x8033B170;    // gMarioStates[2]
-    constexpr uint32_t controllers = 0x8033AF90;     // gControllers[3]
-    constexpr uint32_t lakitu_state = 0x8033C698;    // gLakituState
-    constexpr uint32_t hud_display = 0x8033B260;     // gHudDisplay
-    constexpr uint32_t global_timer = 0x8032D5D4;    // gGlobalTimer, u32
-    constexpr uint32_t curr_level = 0x8032DDF8;      // gCurrLevelNum, s16
-    constexpr uint32_t curr_area_index = 0x8033BACA; // gCurrAreaIndex, s16
-    constexpr uint32_t curr_save_file = 0x8032DDF4;  // gCurrSaveFileNum, s16
-    constexpr uint32_t play_mode = 0x8033B238;       // sCurrPlayMode, s16
-    constexpr uint32_t warp_dest = 0x8033B248;       // sWarpDest: type, levelNum, areaIdx, nodeId (u8 each), arg (u32)
-    constexpr uint32_t mario_object = 0x80361158;    // gMarioObject
-    constexpr uint32_t current_object = 0x80361160;  // gCurrentObject
-    constexpr uint32_t display_list_head = 0x8033B06C; // gDisplayListHead
-    constexpr uint32_t gfx_pool_end = 0x8033B070;    // gGfxPoolEnd
-    constexpr uint32_t fov_state = 0x8033C5A0;       // sFOVState: the camera's field of view is the float at 4
-    constexpr uint32_t dialog_id = 0x80331484;       // gDialogID, s16
-    constexpr uint32_t global_sound_source = 0x803331F0; // gGlobalSoundSource: where a sound with no place is
+    // The game's variables (sm64_variables.h).
+    using sm64::variables::mario_states;
+    using sm64::variables::controllers;
+    using sm64::variables::lakitu_state;
+    using sm64::variables::hud_display;
+    using sm64::variables::global_timer;
+    using sm64::variables::curr_level;
+    using sm64::variables::curr_area_index;
+    using sm64::variables::curr_save_file;
+    using sm64::variables::play_mode;
+    using sm64::variables::warp_dest;
+    using sm64::variables::mario_object;
+    using sm64::variables::current_object;
+    using sm64::variables::display_list_head;
+    using sm64::variables::gfx_pool_end;
+    using sm64::variables::fov_state;
+    using sm64::variables::dialog_id;
+    using sm64::variables::global_sound_source;
     constexpr int16_t play_mode_paused = 2;
     constexpr uint32_t warp_op_death = 0x12;
     constexpr uint32_t warp_op_warp_floor = 0x13;

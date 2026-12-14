@@ -4,9 +4,9 @@
     // --- Behaviors and objects ---
 
     // The game's object lists and the fields of an object this program reads itself, by the generated tables' offsets.
-    constexpr uint32_t object_lists = 0x803610E8;   // gObjectLists: the lists' array, an ObjectNode each
-    constexpr uint32_t segment_table = 0x8033B400;  // sSegmentTable
-    constexpr uint32_t loaded_models = 0x8032DDC4;  // gLoadedGraphNodes: the level's models, by number
+    using sm64::variables::loaded_models;
+    using sm64::variables::object_lists;
+    using sm64::variables::segment_table;
     constexpr uint32_t node_next = 0x60;            // ObjectNode.next
     constexpr uint32_t node_size = 0x68;
     constexpr int object_list_count = 13;

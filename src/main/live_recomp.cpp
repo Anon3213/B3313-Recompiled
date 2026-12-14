@@ -55,6 +55,7 @@
 
 #include "live_recomp.hpp"
 #include "sm64.h"
+#include "sm64_variables.h"
 
 // When the frame began (main.cpp), for the frame-time hooks.
 extern "C" long a2ae_frame_start;
@@ -351,14 +352,17 @@ namespace {
     std::atomic<size_t> trace_next{ 0 };
     std::vector<std::string> traced_names;
 
-    // The game's variables read and written here, by the decomp's names.
+    // The game's variables read and written here (sm64_variables.h), as the runtime's MEM_* macros take an address.
     using sm64::game_address;
-    constexpr int32_t global_timer = game_address(0x8032D5D4);   // gGlobalTimer, s32: the game's frame count
-    constexpr int32_t current_level = game_address(0x8032DDF8);  // gCurrLevelNum, s16: 1 at the menus
-    constexpr int32_t current_area = game_address(0x8033BACA);   // gCurrAreaIndex, s16
-    constexpr int32_t warp_type = game_address(0x8033B248);      // sWarpDest.type, u8
-    constexpr int32_t level_to_start = game_address(0x8033B250); // D_80339EE0, s16: the level a new file starts in
-    constexpr int32_t play_mode = game_address(0x8033B238);      // sCurrPlayMode, s16
+    namespace variables = sm64::variables;
+    constexpr int32_t global_timer = game_address(variables::global_timer);
+    constexpr int32_t current_level = game_address(variables::curr_level);
+    constexpr int32_t current_area = game_address(variables::curr_area_index);
+    constexpr int32_t warp_type = game_address(variables::warp_dest); // sWarpDest.type, its first byte
+    constexpr int32_t level_to_start = game_address(variables::level_to_start);
+    constexpr int32_t play_mode = game_address(variables::play_mode);
+    constexpr int32_t current_object = game_address(variables::current_object);
+    constexpr int32_t mario_object = game_address(variables::mario_object);
     constexpr int16_t play_mode_change_level = 4;
 
     // Prints the trace's last functions entered on each thread, the game having stopped at `frame`.
@@ -398,9 +402,9 @@ namespace {
             return;
         }
         const uint8_t* rdram = traced_rdram;
-        const int32_t object = MEM_W(0, game_address(0x80361160)); // gCurrentObject
+        const int32_t object = MEM_W(0, current_object);
         printf("load-time recompiler: the program is ending; gMarioObject %08X, gCurrentObject %08X",
-               static_cast<uint32_t>(MEM_W(0, game_address(0x80361158))), static_cast<uint32_t>(object));
+               static_cast<uint32_t>(MEM_W(0, mario_object)), static_cast<uint32_t>(object));
         if (object < 0 && object >= static_cast<int32_t>(0x80000000) && object < static_cast<int32_t>(0x80800000)) {
             printf(" (behavior %08X, script at %08X)", static_cast<uint32_t>(MEM_W(0x20C, object)),
                    static_cast<uint32_t>(MEM_W(0x1CC, object)));
