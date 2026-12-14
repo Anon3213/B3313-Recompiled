@@ -1,7 +1,7 @@
 // The mods' sync tables and the link to the session (lua_net.h). The bridge at the other end of the link does all the
 // network needs: it says this game's list of mods to the server until answered, sends each item of a mod's lane again
 // until the server has taken it, and keeps within the server's limits. This game sends each message once, in order,
-// keeps no more of a lane untaken than LANE_BYTES_MOST there, and says how far it applied a mod after each of the
+// keeps no more of a lane untaken than lane_bytes_most (b3313_link.h), and says how far it applied a mod after each of the
 // server's changes to it.
 
 #include "lua_net.h"
@@ -64,65 +64,10 @@ namespace a2ae_lua::net {
 namespace {
     using namespace a2ae_lua::net;
 
-    // In place of a player's number: the global table, or nobody.
-    constexpr uint8_t nobody = 0xFF;
-    constexpr int max_players = 16;
+    // Every number the link and the mod messages agree on is B3313 Extended Multiplayer's, from b3313_link.h
+    // (through lua_net.h): a frame past frame_most is not the bridge's, and a write past table_bytes_most is refused
+    // here, where the mod hears why, as the server would pass it over in silence.
 
-    // protocol/src/mods.rs
-    constexpr size_t mod_name_most = 64;
-    constexpr size_t mods_most = 32;
-    constexpr size_t mods_per_message = 8;
-    constexpr size_t items_bytes_most = 1024;
-    constexpr size_t items_most = 255;
-    constexpr size_t payload_most = 1024;
-    constexpr uint8_t kind_mods_run = 39;
-    constexpr uint8_t kind_mods_shared = 40;
-    constexpr uint8_t kind_mod_out = 41;
-    constexpr uint8_t kind_mod_taken = 42;
-    constexpr uint8_t kind_mod_in = 43;
-    constexpr uint8_t kind_mod_applied = 44;
-    constexpr uint8_t kind_mod_cast = 45;
-    constexpr uint8_t kind_mario_out = 46;
-    constexpr uint8_t kind_marios = 47;
-    constexpr size_t marios_most = 15;
-    constexpr uint8_t value_nil = 0;
-    constexpr uint8_t value_false = 1;
-    constexpr uint8_t value_true = 2;
-    constexpr uint8_t value_integer = 3;
-    constexpr uint8_t value_float = 4;
-    constexpr uint8_t value_text = 5;
-    constexpr uint8_t value_table = 6;
-    constexpr uint8_t out_writes = 0;
-    constexpr uint8_t out_seed = 1;
-    constexpr uint8_t out_message = 2;
-    constexpr uint8_t in_field = 0;
-    constexpr uint8_t in_joined = 1;
-    constexpr uint8_t in_left = 2;
-    constexpr uint8_t in_authority = 3;
-    constexpr uint8_t in_seed = 4;
-    constexpr uint8_t in_message = 5;
-
-    // bridge/src/mod_link.rs. The link's version (LINK_VERSION there) goes up by one, here and there together, whenever
-    // its frames or the mod messages it carries change. A hello's kind, version and secret, and the refusal, keep their
-    // places in every version, so the two programs always tell each other apart.
-    constexpr uint8_t link_version = 3;
-    constexpr uint8_t kind_hello = 1;
-    constexpr uint8_t kind_session = 2;
-    constexpr uint8_t kind_refused = 3;
-    constexpr uint8_t kind_chat_line = 4;
-    constexpr uint8_t kind_chat_view = 5;
-    constexpr uint8_t kind_notice = 6;
-    constexpr uint8_t kind_players = 7;
-    // The remote slots there are (REMOTE_SLOTS there), and the most a row's role says (the host).
-    constexpr uint8_t remote_slots = 15;
-    constexpr uint8_t role_most = 2;
-    constexpr size_t secret_size = 16;
-    constexpr size_t lane_bytes_most = 16 * 1024;
-    // server/src/mods/shared.rs: the most a mod's tables hold there (TABLE_BYTES_MOST), by entry_size's measure. A write
-    // past it is refused here, where the mod hears why, as the server would pass it over in silence.
-    constexpr size_t table_bytes_most = 128 * 1024;
-    // Longer than any message there is (MAX_BUNDLE_SIZE there): a frame past it is not the bridge's.
-    constexpr size_t frame_most = 1200;
     // The most read from the link in one frame, so that much sent at once cannot hold the game up.
     constexpr size_t read_per_turn = 256 * 1024;
 
@@ -239,11 +184,11 @@ namespace {
         out.push_back(static_cast<uint8_t>(path.size()));
         for (const Key& key : path) {
             if (key.is_text) {
-                out.push_back(1);
+                out.push_back(table_key_text);
                 out.push_back(static_cast<uint8_t>(key.text.size()));
                 out.insert(out.end(), key.text.begin(), key.text.end());
             } else {
-                out.push_back(0);
+                out.push_back(table_key_integer);
                 put_u64(out, static_cast<uint64_t>(key.integer));
             }
         }
@@ -355,8 +300,8 @@ namespace {
         for (size_t i = 0; i < keys && in.good; i++) {
             Key key;
             switch (in.byte()) {
-            case 0: key.integer = static_cast<int64_t>(in.number(8)); break;
-            case 1:
+            case table_key_integer: key.integer = static_cast<int64_t>(in.number(8)); break;
+            case table_key_text:
                 key.is_text = true;
                 key.text = in.text(in.byte());
                 if (key.text.size() > key_most) {
@@ -1230,7 +1175,7 @@ namespace {
                 player.color = color();
                 player.name = in.text(in.byte());
                 player.after = in.text(in.byte());
-                if (!in.good || player.role > role_most || (player.slot >= remote_slots && player.slot != own_slot)) {
+                if (!in.good || player.role > role_most || (player.slot >= remote_slots && player.slot != own_row)) {
                     return false;
                 }
                 players.rows.push_back(std::move(player));
@@ -1282,8 +1227,8 @@ namespace a2ae_lua::net {
 
     void start(Listener& told) {
         listener = &told;
-        const char* address = std::getenv("B3313_MOD_LINK");
-        const char* secret = std::getenv("B3313_MOD_LINK_SECRET");
+        const char* address = std::getenv(address_variable);
+        const char* secret = std::getenv(secret_variable);
         if (address == nullptr || secret == nullptr) {
             return;
         }

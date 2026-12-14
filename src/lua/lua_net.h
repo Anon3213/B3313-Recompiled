@@ -2,7 +2,8 @@
 // started this game with a link to it (B3313_MOD_LINK and B3313_MOD_LINK_SECRET in the environment). The session's
 // server keeps each shared mod's tables and puts every change in one order, which every game applies, so all hold the
 // same tables; a game's own writes show at once and give way to the server's values once the server has them. The
-// messages and the link are those of that project's protocol/src/mods.rs and bridge/src/mod_link.rs, byte for byte.
+// messages and the link are those of that project's protocol/src/mods.rs and bridge/src/mod_link.rs, byte for byte:
+// every number of them is that project's, from b3313_link.h, which its bridge writes from its Rust code.
 //
 // A mod's tables are reached by `which` (the global table, or a player's by sm64coopdx's local index, 0 being this
 // game's player) and a path of keys. Alone (no session, or the mod not shared in it) they are this game's own, as in
@@ -22,7 +23,11 @@
 #include <utility>
 #include <vector>
 
+#include "b3313_link.h"
+
 namespace a2ae_lua::net {
+    using namespace b3313_link;
+
     enum class ValueKind : uint8_t { Nil, False, True, Integer, Float, Text, Table };
 
     // A field's value as Lua holds it: a number keeps whether it is an integer.
@@ -49,14 +54,8 @@ namespace a2ae_lua::net {
     // `which` of the global table; a player's table is their local index, 0 to 15.
     constexpr int global_table = -1;
 
-    // The most keys from a table to a field, the field's own last; of a key that is text; of a value that is text.
-    constexpr size_t path_most = 8;
-    constexpr size_t key_most = 64;
-    constexpr size_t text_most = 256;
-
-    // What a game tells the others of its Mario beyond what the session shows of every player (MARIO_BYTES of the
-    // protocol's mods): read and written only by the games, the server passing it on as it came.
-    constexpr size_t mario_bytes = 48;
+    // What a game tells the others of its Mario beyond what the session shows of every player (`mario_bytes`): read
+    // and written only by the games, the server passing it on as it came.
     using Mario = std::array<uint8_t, mario_bytes>;
 
     // A colour of the bridge's: a player's cap.
@@ -92,11 +91,10 @@ namespace a2ae_lua::net {
     };
 
     // A player of the session as its list and the names over the others' Marios show them: the remote slot their state
-    // is in (`own_slot` for this game's own player, first in the list), their role (0 a player, 1 a moderator, 2 the
+    // is in (`own_row` for this game's own player, first in the list), their role (0 a player, 1 a moderator, 2 the
     // host), the colour of their cap, their name, and what follows it (their stars, and this game's own the timer).
-    constexpr uint8_t own_slot = 255;
     struct Player {
-        uint8_t slot = own_slot;
+        uint8_t slot = own_row;
         uint8_t role = 0;
         Rgb color{};
         std::string name;

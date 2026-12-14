@@ -64,7 +64,7 @@
 
     std::string player_name(lua_Integer index) {
         if (session_players.has_value() && index >= 0 && index <= puppet_count) {
-            const uint8_t slot = index == 0 ? net::own_slot : static_cast<uint8_t>(index - 1);
+            const uint8_t slot = index == 0 ? net::own_row : static_cast<uint8_t>(index - 1);
             const auto& rows = session_players->rows;
             const auto row = std::find_if(rows.begin(), rows.end(), [slot](const net::Player& player) { return player.slot == slot; });
             if (row != rows.end() && (index == 0 || player_slot(index) != 0)) {

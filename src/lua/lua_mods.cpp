@@ -338,7 +338,7 @@ std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
         if (!modlist::find().empty()) {
             return all;
         }
-        if (getenv("B3313_MOD_LINK") == nullptr) {
+        if (getenv(net::address_variable) == nullptr) {
             return std::vector<GameHook>{};
         }
         for (size_t hook = 0; hook < all.size(); hook++) {

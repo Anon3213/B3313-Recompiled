@@ -63,11 +63,12 @@ namespace {
     // The header: the comment lines the main file begins with. A field is a line that begins with its name (`-- name:`),
     // the first of each name counting, as sm64coopdx reads them.
     void read_header(std::istream& file, Mod& mod) {
-        // sm64coopdx's sizes for the fields, less the end of its strings.
-        constexpr size_t name_most = 63;
+        // sm64coopdx's sizes for the fields, less the end of its strings: the name's and the description's as B3313
+        // Extended Multiplayer's server takes them (b3313_link.h).
+        using b3313_link::description_most;
+        using b3313_link::name_most;
         constexpr size_t incompatible_most = 255;
         constexpr size_t category_most = 63;
-        constexpr size_t description_most = 799;
         bool have_name = false;
         bool have_incompatible = false;
         bool have_category = false;
@@ -173,9 +174,9 @@ namespace {
 
     // --- The session's mods ---
 
-    // The most a server offers: a bundle's bytes, and its mods (the protocol's BUNDLE_MOST and OFFERS_MOST).
-    constexpr uintmax_t bundle_most = 1024 * 1024;
-    constexpr size_t session_most = 32;
+    // The most a server offers: a bundle's bytes, and its mods.
+    using b3313_link::bundle_most;
+    using b3313_link::offers_most;
 
     struct Session {
         std::vector<Mod> mods;
@@ -372,8 +373,8 @@ namespace {
     // The server's mods the bridge named, each checked against its hash.
     Session read_session() {
         Session session;
-        const std::optional<std::filesystem::path> folder = environment("B3313_SESSION_MODS");
-        const std::optional<std::filesystem::path> list = environment("B3313_SESSION_MOD_LIST");
+        const std::optional<std::filesystem::path> folder = environment(b3313_link::folder_variable);
+        const std::optional<std::filesystem::path> list = environment(b3313_link::list_variable);
         if (!folder || !list) {
             return session;
         }
@@ -388,7 +389,7 @@ namespace {
                 continue;
             }
             // Counted as named, taken or not, so a list however long reads no more bundles than a server offers.
-            if (++entries > session_most) {
+            if (++entries > offers_most) {
                 session.troubles.push_back("Some of the server's mods are not run: the bridge named more than a server offers.");
                 break;
             }
@@ -453,7 +454,7 @@ std::filesystem::path a2ae_lua::modlist::folder() {
         return named;
     }
     std::error_code error;
-    return std::filesystem::current_path(error) / "lua-mods";
+    return std::filesystem::current_path(error) / b3313_link::mods_folder;
 }
 
 std::vector<Mod> a2ae_lua::modlist::find() {
