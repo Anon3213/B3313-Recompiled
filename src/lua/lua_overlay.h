@@ -114,7 +114,7 @@ namespace a2ae_lua::overlay {
     };
 
     // What of the game the list of players and the names over the others are drawn from, read once a frame.
-    constexpr size_t remote_slots = 15;
+    using b3313_link::remote_slots;
     struct Scene {
         int level = 0; // this game's own
         int area = 0;

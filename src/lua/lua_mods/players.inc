@@ -4,33 +4,21 @@
     // --- The other players of an Extended Multiplayer session ---
 
     // Extended Multiplayer's game code keeps a copy of each other player's state, as its bridge last wrote it whole,
-    // beside the object it draws them with (struct PuppetRuntime at MP_PRIVATE_ADDR, in that project's
-    // Multiplayer/mailbox.h and puppet.c). A mod is shown them as sm64coopdx shows its other players: gMarioStates[1]
-    // to [15] and gNetworkPlayers of the same numbers. They are to read: nothing a mod writes to them reaches the
-    // other player's game. The places are those of the mailbox's version below; with another, or with no bridge
-    // there, a mod sees nobody.
-    constexpr uint32_t mailbox = 0x807C0200;       // MP_MAILBOX_ADDR: its mark, its version, the bridge's lease
-    constexpr uint32_t mailbox_mark = 0x42334D50;  // "B3MP"
-    constexpr uint32_t mailbox_version = 25;
-    constexpr uint32_t mailbox_people = mailbox + 0x5170; // struct MpPeople
-    constexpr uint32_t mailbox_players = mailbox + 0xD8;  // the remote slots, struct MpPlayerSlot each
-    constexpr uint32_t mailbox_slot_size = 0x80;
-    constexpr uint32_t people_local_name = 0x14;
-    constexpr uint32_t people_names = 0x28;
-    constexpr uint32_t name_bytes = 20;
-    constexpr uint32_t puppets = 0x807D0100; // MP_PRIVATE_ADDR: for each, its object's address and its slot
-    constexpr uint32_t puppet_size = 0x84;
-    constexpr int puppet_count = 15;
-    // struct MpPlayerSlot
-    constexpr uint32_t slot_active = 0x00;
-    constexpr uint32_t slot_area = 0x01;
-    constexpr uint32_t slot_level = 0x02;
-    constexpr uint32_t slot_pos = 0x04;
-    constexpr uint32_t slot_angle = 0x10;
-    constexpr uint32_t slot_health = 0x22; // 0 for not told, else one more than the power meter's wedges
+    // beside the object it draws them with (struct PuppetRuntime at private_addr, in that project's puppet.c). A mod is
+    // shown them as sm64coopdx shows its other players: gMarioStates[1] to [15] and gNetworkPlayers of the same
+    // numbers. They are to read: nothing a mod writes to them reaches the other player's game. The places are those of
+    // the mailbox's version in b3313_link.h, written from that project's Multiplayer/mailbox.h; with another, or with
+    // no bridge there, a mod sees nobody.
+    namespace link = b3313_link;
+    constexpr uint32_t mailbox = link::mailbox_addr;
+    constexpr uint32_t mailbox_people = mailbox + link::mailbox_people_offset;
+    constexpr uint32_t mailbox_players = mailbox + link::mailbox_players_offset;
+    constexpr int puppet_count = static_cast<int>(link::puppets);
 
     bool in_session() {
-        return read_u32(mailbox) == mailbox_mark && read_u32(mailbox + 4) == mailbox_version && read_u32(mailbox + 8) != 0;
+        return read_u32(mailbox + link::mailbox_magic_offset) == link::mailbox_magic &&
+               read_u32(mailbox + link::mailbox_version_offset) == link::mailbox_version &&
+               read_u32(mailbox + link::mailbox_bridge_lease_offset) != 0;
     }
 
     // The slot of sm64coopdx's player of that number (1 to 15), or 0 if nobody is in it.
@@ -38,14 +26,15 @@
         if (index < 1 || index > puppet_count || !in_session()) {
             return 0;
         }
-        const uint32_t slot = puppets + static_cast<uint32_t>(index - 1) * puppet_size + 4;
-        return read_u8(slot + slot_active) != 0 ? slot : 0;
+        const uint32_t slot =
+            link::private_addr + static_cast<uint32_t>(index - 1) * link::puppet_runtime_size + link::puppet_runtime_slot;
+        return read_u8(slot + link::player_slot_active_offset) != 0 ? slot : 0;
     }
 
     // That player's health as their bridge told it: 0 for not told, else one more than their power meter's wedges.
     // Read from the mailbox, as the game copies a slot into its puppet only up to the fields it uses, before this one.
     uint8_t told_health(lua_Integer index) {
-        return read_u8(mailbox_players + static_cast<uint32_t>(index - 1) * mailbox_slot_size + slot_health);
+        return read_u8(mailbox_players + static_cast<uint32_t>(index - 1) * link::player_slot_size + link::player_slot_health_offset);
     }
 
     // Whether that player is in this game's level and area, where the game draws them.
@@ -54,8 +43,8 @@
             return true;
         }
         const uint32_t slot = player_slot(index);
-        return slot != 0 && read_u16(slot + slot_level) == read_u16(curr_level) &&
-               read_u8(slot + slot_area) == static_cast<uint8_t>(read_u16(curr_area_index));
+        return slot != 0 && read_u16(slot + link::player_slot_level_num_offset) == read_u16(curr_level) &&
+               read_u8(slot + link::player_slot_area_index_offset) == static_cast<uint8_t>(read_u16(curr_area_index));
     }
 
     // Who is in the session as the bridge gives it while this game draws the players itself (lua_net.h's Players), when
@@ -72,11 +61,11 @@
             }
         }
         if (index == 0) {
-            const std::string name = in_session() ? read_string(mailbox_people + people_local_name) : "";
+            const std::string name = in_session() ? read_string(mailbox_people + link::people_local_name_offset) : "";
             return name.empty() ? "Mario" : name;
         }
         return player_slot(index) != 0
-                   ? read_string(mailbox_people + people_names + static_cast<uint32_t>(index - 1) * name_bytes)
+                   ? read_string(mailbox_people + link::people_names_offset + static_cast<uint32_t>(index - 1) * link::name_bytes)
                    : "";
     }
 
@@ -104,8 +93,8 @@
                 continue;
             }
             for (uint32_t axis = 0; axis < 3; axis++) {
-                write_u32(mario + pos + 4 * axis, read_u32(slot + slot_pos + 4 * axis));
-                write_u16(mario + face_angle + 2 * axis, read_u16(slot + slot_angle + 2 * axis));
+                write_u32(mario + pos + 4 * axis, read_u32(slot + link::player_slot_pos_offset + 4 * axis));
+                write_u16(mario + face_angle + 2 * axis, read_u16(slot + link::player_slot_angle_offset + 2 * axis));
             }
             // One more than the wedges of their power meter, or nothing told (0, or what no bridge writes).
             constexpr uint8_t most_told = 9;

@@ -248,7 +248,7 @@ namespace {
     constexpr uint32_t ram_end = 0x80800000;
     constexpr uint32_t spare_begin = 0x80A00000;
     constexpr uint32_t spare_end = 0x80A10000;
-    constexpr int max_players = 16;
+    using net::max_players;
 
     lua_State* state = nullptr;
     uint8_t* game_rdram = nullptr;

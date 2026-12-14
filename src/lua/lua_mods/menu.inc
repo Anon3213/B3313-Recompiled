@@ -220,10 +220,10 @@
             }
         } else if (std::strcmp(key, "currLevelNum") == 0) {
             const uint32_t slot = player_slot(index);
-            lua_pushinteger(L, static_cast<int16_t>(index == 0 ? read_u16(curr_level) : slot != 0 ? read_u16(slot + slot_level) : 0));
+            lua_pushinteger(L, static_cast<int16_t>(index == 0 ? read_u16(curr_level) : slot != 0 ? read_u16(slot + link::player_slot_level_num_offset) : 0));
         } else if (std::strcmp(key, "currAreaIndex") == 0) {
             const uint32_t slot = player_slot(index);
-            lua_pushinteger(L, index == 0 ? static_cast<int16_t>(read_u16(curr_area_index)) : slot != 0 ? read_u8(slot + slot_area) : 0);
+            lua_pushinteger(L, index == 0 ? static_cast<int16_t>(read_u16(curr_area_index)) : slot != 0 ? read_u8(slot + link::player_slot_area_index_offset) : 0);
         } else if (std::strcmp(key, "currAreaSyncValid") == 0 || std::strcmp(key, "currLevelSyncValid") == 0) {
             lua_pushboolean(L, player_is_here(index));
         } else if (std::strcmp(key, "name") == 0) {
