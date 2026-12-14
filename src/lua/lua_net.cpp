@@ -1,8 +1,8 @@
 // The mods' sync tables and the link to the session (lua_net.h). The bridge at the other end of the link does all the
 // network needs: it says this game's list of mods to the server until answered, sends each item of a mod's lane again
 // until the server has taken it, and keeps within the server's limits. This game sends each message once, in order,
-// keeps no more of a lane untaken than lane_bytes_most (b3313_link.h), and says how far it applied a mod after each of the
-// server's changes to it.
+// keeps no more of a lane untaken than lane_bytes_most (b3313_link.h), and says how far it applied a mod after each
+// of the server's changes to it.
 
 #include "lua_net.h"
 
