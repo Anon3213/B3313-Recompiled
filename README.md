@@ -59,9 +59,9 @@ You can also run it without the panel, but then it plays by itself, with no mult
 through the panel or the command-line bridge.
 
 1. Download the newest `B3313Recompiled-<version>-windows-x64.zip` from the
-   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Releases 0.2.0 and 0.3.0 play all
-   three versions, each only as the ROM Extended Multiplayer 0.6.1 builds. Release 0.1.0 plays A2AE alone, and only the ROM
-   Extended Multiplayer 0.5.2 builds.
+   [releases page](https://github.com/Anon3213/B3313-Recompiled/releases) and unzip it. Releases 0.2.0 to 0.4.0 play
+   all three versions, each only as the ROM Extended Multiplayer 0.6.1 and 0.7.0 build. Release 0.1.0 plays A2AE alone,
+   and only the ROM Extended Multiplayer 0.5.2 builds.
 2. Run `B3313LiveRecompiled.exe` from its folder.
 3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
    `%APPDATA%\B3313 Extended Multiplayer\game\`, as `B3313 Extended Multiplayer.z64` for A2AE and under the version's
@@ -77,10 +77,11 @@ and starts its version at once. `--window 1280x960` sets the size of the window 
 
 Since release 0.3.0 the program runs mods, written in Lua for
 [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx), from a folder named `lua-mods` beside it. In the panel, the
-**Mods…** button beside the recompiled game opens that folder. A mod changes your own game alone: in a session the
-other players see nothing it adds, and they can play in the emulator or without mods as before. Mods that need
-sm64coopdx's own networking, models or levels do not work. [docs/LUA.md](docs/LUA.md) says how to use them and how
-much of sm64coopdx's API is here.
+**Mods…** button beside the recompiled game opens that folder. Since release 0.4.0, with Extended Multiplayer 0.7.0 or
+newer, a mod's sync tables and messages are shared with the other players' games that run the same mod, and a server can
+offer its mods to those who join. Nothing else a mod does is sent to the others, who can play in the emulator or without
+mods as before. Mods that need sm64coopdx's own models or levels do not work. [docs/LUA.md](docs/LUA.md) says how to use
+them and how much of sm64coopdx's API is here.
 
 ## Controls
 

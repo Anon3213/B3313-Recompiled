@@ -4,7 +4,7 @@ B3313 Recompiled can run mods written in Lua for [sm64coopdx](https://github.com
 [Lua API](https://github.com/coop-deluxe/sm64coopdx/blob/main/docs/lua/lua.md). This page says how, and how much of the
 API is here. Mods run on your own game: in an Extended Multiplayer session a mod sees the other players, and its sync
 tables and its messages (`network_send`) are shared with the other players' games that run the same mod, as long as
-Extended Multiplayer started this game (its next release, 0.7.0, and later); nothing else a mod does is sent to them.
+Extended Multiplayer started this game (0.7.0 and later); nothing else a mod does is sent to them.
 
 Releases since 0.3.0 have it. Whoever you play with needs nothing for it: they may play in the emulator, in this
 program without mods, or with mods of their own.
