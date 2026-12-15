@@ -363,7 +363,10 @@ void a2ae_lua::draw::measure_from(Edge edge) {
 
 uint32_t a2ae_lua::draw::colorless(uint32_t image) {
     constexpr uint32_t texels = 16 * 16;
-    if (!has_room(0, texels * 2)) {
+    constexpr uint32_t game_memory_end = 0x80800000U;
+    // The game's table of pictures may not be loaded, and an address from it is then anything.
+    const bool in_memory = image >= 0x80000000U && image <= game_memory_end - texels * 2;
+    if (!in_memory || !has_room(0, texels * 2)) {
         return 0;
     }
     pictures -= texels * 2;

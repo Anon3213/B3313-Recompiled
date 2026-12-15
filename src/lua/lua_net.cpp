@@ -1096,15 +1096,38 @@ namespace {
     }
 
     // The mods' chat commands, as the bridge is told them: all of them again whenever one is added.
-    std::vector<uint8_t> commands_frame{ kind_chat_commands };
-    size_t commands_held = 0;
+    struct ChatCommand {
+        std::string name;
+        std::string description;
+    };
+    std::vector<ChatCommand> chat_commands;
+    size_t chat_command_names = 1; // the bytes of the frame they go in without what is said of them
     bool commands_owed = false;
 
     void say_commands() {
-        if (commands_owed && told_number) {
-            commands_owed = false;
-            queue_frame(commands_frame);
+        if (!commands_owed || !told_number) {
+            return;
         }
+        commands_owed = false;
+        std::vector<uint8_t> frame{ kind_chat_commands };
+        // All of them go in one frame: the descriptions share what the names leave of it, each
+        // what those before it did not use.
+        size_t room = frame_most - chat_command_names;
+        size_t left = chat_commands.size();
+        for (const auto& [name, description] : chat_commands) {
+            constexpr size_t length_most = 255; // told in a byte
+            size_t length = std::min({ description.size(), room / left, length_most });
+            while (length > 0 && length < description.size() && (static_cast<uint8_t>(description[length]) & 0xC0) == 0x80) {
+                length--; // not cut within a letter
+            }
+            frame.push_back(static_cast<uint8_t>(name.size()));
+            frame.insert(frame.end(), name.begin(), name.end());
+            frame.push_back(static_cast<uint8_t>(length));
+            frame.insert(frame.end(), description.begin(), description.begin() + static_cast<std::ptrdiff_t>(length));
+            room -= length;
+            left--;
+        }
+        queue_frame(frame);
     }
 
     // One frame of the bridge's; false for one no bridge sends, which closes the link.
@@ -1243,24 +1266,14 @@ namespace a2ae_lua::net {
     void add_chat_command(std::string_view name, std::string_view description) {
         const bool can_be_typed = !name.empty() && name.size() <= chat_command_name_most &&
                                   std::all_of(name.begin(), name.end(), [](char c) { return c > ' ' && c <= '~' && c != '/'; });
-        if (!can_be_typed || commands_held == chat_commands_most) {
+        if (!can_be_typed || chat_commands.size() == chat_commands_most) {
             return;
         }
-        // All of them go in one frame: what is said of a command gives way to the names.
-        constexpr size_t description_share = 100;
-        const size_t with_name = commands_frame.size() + 2 + name.size();
-        if (with_name > frame_most) {
+        if (chat_command_names + 2 + name.size() > frame_most) {
             return;
         }
-        size_t length = std::min({ description.size(), description_share, frame_most - with_name }); // not cut within a letter
-        while (length > 0 && length < description.size() && (static_cast<uint8_t>(description[length]) & 0xC0) == 0x80) {
-            length--;
-        }
-        commands_frame.push_back(static_cast<uint8_t>(name.size()));
-        commands_frame.insert(commands_frame.end(), name.begin(), name.end());
-        commands_frame.push_back(static_cast<uint8_t>(length));
-        commands_frame.insert(commands_frame.end(), description.begin(), description.begin() + static_cast<std::ptrdiff_t>(length));
-        commands_held++;
+        chat_command_names += 2 + name.size();
+        chat_commands.push_back({ std::string{ name }, std::string{ description } });
         commands_owed = true;
     }
 
