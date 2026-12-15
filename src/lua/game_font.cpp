@@ -24,6 +24,10 @@ namespace a2ae_lua::game_font {
         constexpr int last_char = 126;
 
         std::array<Glyph, last_char - first_char + 1> glyphs;
+        // The file select's hand, open and closed, which the ROM holds unpacked.
+        constexpr std::array<size_t, 2> hands_rom{ 0x258D80, 0x259588 };
+        constexpr size_t hand_bytes = size_t(hand_side) * hand_side * 2;
+        std::array<std::vector<uint16_t>, 2> hands;
         bool is_loaded = false;
 
         // Reads of a damaged file must never run past its end, so every read is through these.
@@ -596,12 +600,24 @@ namespace a2ae_lua::game_font {
             draw_by_hand(made[hand.c - first_char], hand);
         }
         glyphs = made;
+        for (size_t which = 0; which < hands.size(); which++) {
+            hands[which].clear();
+            if (fits(rom, hands_rom[which], hand_bytes)) {
+                for (size_t at = hands_rom[which]; at < hands_rom[which] + hand_bytes; at += 2) {
+                    hands[which].push_back(uint16_t(rom[at] << 8 | rom[at + 1]));
+                }
+            }
+        }
         is_loaded = true;
         return true;
     }
 
     bool loaded() {
         return is_loaded;
+    }
+
+    const std::vector<uint16_t>& hand(bool closed) {
+        return hands[closed ? 1 : 0];
     }
 
     const Glyph& glyph(char c) {

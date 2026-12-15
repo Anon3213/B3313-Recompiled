@@ -1095,6 +1095,18 @@ namespace {
         return true;
     }
 
+    // The mods' chat commands, as the bridge is told them: all of them again whenever one is added.
+    std::vector<uint8_t> commands_frame{ kind_chat_commands };
+    size_t commands_held = 0;
+    bool commands_owed = false;
+
+    void say_commands() {
+        if (commands_owed && told_number) {
+            commands_owed = false;
+            queue_frame(commands_frame);
+        }
+    }
+
     // One frame of the bridge's; false for one no bridge sends, which closes the link.
     bool hear(const std::vector<uint8_t>& frame) {
         if (frame.empty()) {
@@ -1142,8 +1154,10 @@ namespace {
             view.lines_most = in.byte();
             view.seconds = in.byte();
             view.pages_back = static_cast<uint16_t>(in.number(2));
+            view.cursor = in.byte();
+            view.anchor = in.byte();
             std::string draft = rest();
-            if (!in.good) {
+            if (!in.good || view.cursor > draft.size() || view.anchor > draft.size()) {
                 return false;
             }
             if ((flags & 1) != 0) {
@@ -1167,7 +1181,7 @@ namespace {
         }
         case kind_players: {
             Players players;
-            players.health_shown = (in.byte() & 1) != 0;
+            in.byte(); // once whether the others' health was shown over their names
             while (in.good && in.at < in.size) {
                 Player player;
                 player.slot = in.byte();
@@ -1186,6 +1200,7 @@ namespace {
             listener->players(players);
             return true;
         }
+        case kind_chat_command: listener->chat_command(rest()); return true;
         case kind_mods_shared: return hear_shares(in);
         case kind_mod_taken: return hear_taken(in);
         case kind_mod_in: return hear_in(in);
@@ -1223,6 +1238,30 @@ namespace a2ae_lua::net {
             length--;
         }
         mods[mod] = Mod{ name.substr(0, length), hash, {}, 0, std::nullopt };
+    }
+
+    void add_chat_command(std::string_view name, std::string_view description) {
+        const bool can_be_typed = !name.empty() && name.size() <= chat_command_name_most &&
+                                  std::all_of(name.begin(), name.end(), [](char c) { return c > ' ' && c <= '~' && c != '/'; });
+        if (!can_be_typed || commands_held == chat_commands_most) {
+            return;
+        }
+        // All of them go in one frame: what is said of a command gives way to the names.
+        constexpr size_t description_share = 100;
+        const size_t with_name = commands_frame.size() + 2 + name.size();
+        if (with_name > frame_most) {
+            return;
+        }
+        size_t length = std::min({ description.size(), description_share, frame_most - with_name }); // not cut within a letter
+        while (length > 0 && length < description.size() && (static_cast<uint8_t>(description[length]) & 0xC0) == 0x80) {
+            length--;
+        }
+        commands_frame.push_back(static_cast<uint8_t>(name.size()));
+        commands_frame.insert(commands_frame.end(), name.begin(), name.end());
+        commands_frame.push_back(static_cast<uint8_t>(length));
+        commands_frame.insert(commands_frame.end(), description.begin(), description.begin() + static_cast<std::ptrdiff_t>(length));
+        commands_held++;
+        commands_owed = true;
     }
 
     void start(Listener& told) {
@@ -1290,6 +1329,7 @@ namespace a2ae_lua::net {
                 send_lane(*mod.share);
             }
         }
+        say_commands();
         write_link();
     }
 

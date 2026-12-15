@@ -1,73 +1,62 @@
-// The menu's look: its skins, colours, sizes and timings.
+// The menu's sizes and timings, and its theme's colours as recompui takes them.
 // Part of lua_menu.cpp's anonymous namespace: lua_menu.cpp includes each file of this folder there, in order.
 
-    // A skin: the menu's colours and corners, and how it shows the game's art. The marks of what a mod's state is keep
-    // their colours (below) in every skin, as they mean something.
-    struct Skin {
-        Color shade;          // over the game, behind the panel
-        Color panel;
-        Color hairline;       // the panel's border and the rules within it
-        Color text;
-        Color dim;            // descriptions
-        Color faint;          // what is least read: categories, costs, the tabs not chosen
-        Color title;          // a title's letters the game has no picture of
-        Color accent;         // a slider taken and a text box with the focus
-        Color focus;          // the ground of the row with the focus
-        Color hover;          // of the row the pointer is over, and of the chosen mod's
-        Color switch_on;      // an On switch's ground
-        Color switch_on_text;
-        Color star_on;        // the switch's star when the game's is not loaded
-        Color switch_off;
-        float radius;         // the panel's corners
-        float row_radius;
-        bool hud_title;       // titles in the game's HUD letters
-        bool drained;         // the game's art in greys
-    };
+    // Sizes in recompui's units, a 1080th of the window's height, which are sm64coopdx's own (src/pc/djui).
+    constexpr float panel_width = 532;
+    constexpr float panel_edge = 8;
+    constexpr float panel_padding = 16;
+    constexpr float inner_width = panel_width - 2 * (panel_edge + panel_padding);
+    constexpr float centered_wider = 1.3F; // a panel in the middle is this much wider, and this share of the height
+    constexpr float centered_height = 92.1F;
+    constexpr float gap = 16;
+    constexpr float title_height = 64;
+    constexpr float title_letter = 64;
+    constexpr float button_height = 64;
+    constexpr float centered_button_height = 50;
+    constexpr float row_height = 32;
+    constexpr float box_share = 45;  // a row's box, in hundredths of its width
+    constexpr float pair_share = 48.5F;
+    constexpr float border = 2;
+    constexpr float mark_side = 16;
+    constexpr float page_button_width = 128;
+    constexpr float text_size = 32;  // an em of the game's dialog font, whose capitals are 20 high
+    constexpr float text_line = 26;
+    constexpr float plain_size = 24; // the same for the program's own font, where the game's could not be read
+    constexpr float side_width = 442; // the panel of words at the right
+    constexpr float hand_size = 64;
+    constexpr float hand_tip = 13;   // the fingertip's place in the hand's picture
+    constexpr size_t rows_on_a_page = 8;
+    constexpr size_t buttons_on_a_page = 6;
+    constexpr float back_dim = 0.6F; // a Back button's colours, and a disabled control's, are this much of the usual
+    constexpr float slider_dim = 0.45F;
 
-    // "Pause", the first: Super Mario 64's pause screen shades the game black at alpha 110 and its dialog boxes are
-    // black at 150, with white text. The panel is darker than a dialog box, as it holds more and smaller text over a
-    // moving game. "Recompiled": the program's own settings menu's navy, blue and corners, so the two look one family.
-    // "B3313": the colours drained, as B3313's own menus and liminal places are, the HUD's letters in greys.
-    constexpr std::array<Skin, a2ae_lua::menu::skin_count> skins{ {
-        { { 0, 0, 0, 110 }, { 0, 0, 0, 185 }, { 255, 255, 255, 33 }, { 242, 242, 242, 255 }, { 242, 242, 242, 185 },
-          { 242, 242, 242, 120 }, { 255, 217, 59, 255 }, { 255, 217, 59, 255 }, { 255, 255, 255, 30 }, { 255, 255, 255, 14 },
-          { 242, 242, 242, 255 }, { 21, 23, 28, 255 }, { 214, 160, 0, 255 }, { 150, 150, 150, 255 }, 8, 6, true, false },
-        { { 2, 7, 18, 150 }, { 7, 15, 34, 240 }, { 242, 242, 242, 51 }, { 242, 242, 242, 255 }, { 204, 204, 204, 255 },
-          { 242, 242, 242, 128 }, { 242, 242, 242, 255 }, { 29, 93, 226, 255 }, { 29, 93, 226, 77 }, { 182, 194, 221, 26 },
-          { 29, 93, 226, 255 }, { 245, 245, 245, 255 }, { 255, 215, 148, 255 }, { 242, 242, 242, 77 }, 16, 8, false, false },
-        { { 0, 0, 0, 150 }, { 10, 10, 10, 220 }, { 255, 255, 255, 24 }, { 214, 214, 214, 255 }, { 214, 214, 214, 170 },
-          { 214, 214, 214, 105 }, { 200, 200, 200, 255 }, { 200, 200, 200, 255 }, { 255, 255, 255, 22 }, { 255, 255, 255, 10 },
-          { 200, 200, 200, 255 }, { 16, 16, 16, 255 }, { 120, 120, 120, 255 }, { 120, 120, 120, 255 }, 2, 2, true, true },
-    } };
-    const Skin* look = &skins[0];
-    std::atomic<uint32_t> look_wanted{ 0 }; // set_look's, taken as the menu opens
-
-    constexpr Color amber{ 246, 196, 83, 255 };
-    constexpr Color red{ 255, 125, 125, 255 };
-    constexpr Color gray{ 190, 190, 190, 255 };
-    constexpr Color orange{ 246, 160, 83, 255 };
-    constexpr Color transparent{ 0, 0, 0, 0 };
-
-    // Sizes in recompui's units, a 1080th of the window's height: text at least 2 % of it.
-    constexpr float page_margin = 64;
-    constexpr float panel_most_width = 1560;
-    constexpr float panel_padding = 28;
-    constexpr float title_size = 44;
-    constexpr float title_glyph = 48; // a letter of the HUD font, whose pictures have a texel of room around the letter
-    constexpr float tab_size = 28;
-    constexpr float row_size = 27;
-    constexpr float body_size = 24;
-    constexpr float small_size = 20;
-    constexpr float chip_size = 18;
-    constexpr float row_left = 40; // room for the triangle
-
-    // A mod whose functions take this much of a frame on average is marked slow: 6 % of the game's 33 ms.
+    // A mod whose functions take this much of a frame on average is called slow: 6 % of the game's 33 ms.
     constexpr double slow_ms = 2.0;
 
-    // The panel zooms in as a dialog box does, from 110 % over 150 ms; the triangle steps every 266 ms (8 of the game's
-    // frames), as the dialog's next-page triangle blinks.
+    // A panel slides in over five of the game's frames, the one before it going down out of sight.
     using Clock = std::chrono::steady_clock;
-    constexpr auto open_time = std::chrono::milliseconds{ 150 };
-    constexpr auto step_time = std::chrono::milliseconds{ 266 };
-    constexpr float open_scale = 1.1F;
-    constexpr float step_distance = 5;
+    constexpr auto slide_time = std::chrono::milliseconds{ 167 };
+
+    constexpr Color transparent{ 0, 0, 0, 0 };
+    constexpr Color words_color{ 220, 220, 220, 255 }; // on a panel, whatever its theme, as sm64coopdx's are
+    constexpr Color pointed_color{ 229, 241, 251, 255 };
+    constexpr Color faint_color{ 160, 160, 160, 255 };
+    constexpr Color fault_color{ 255, 125, 125, 255 };
+    constexpr Color disabled_color{ 93, 93, 93, 255 };
+    constexpr Color console_fill{ 0, 0, 0, 200 };
+
+    Color of(const a2ae_lua::theme::Color& color) {
+        return { color.r, color.g, color.b, color.a };
+    }
+
+    Color dimmed(Color color, float by) {
+        const auto part = [by](uint8_t channel) { return static_cast<uint8_t>(static_cast<float>(channel) * by); };
+        return { part(color.r), part(color.g), part(color.b), color.a };
+    }
+
+    const a2ae_lua::theme::Theme& theme() {
+        return a2ae_lua::theme::current();
+    }
+
+    // Whether the game's dialog font was handed to recompui, which only the renderer's thread may do (`frame`).
+    bool has_game_font = false;

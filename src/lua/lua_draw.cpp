@@ -62,7 +62,24 @@ namespace {
     // for a list's ending.
     constexpr uint32_t most_for_a_rectangle = 12;
     constexpr uint32_t most_for_a_texture = 20;
-    constexpr uint32_t ending_size = 4 * command_size;
+    constexpr uint32_t ending_size = 10 * command_size;
+
+    // The renderer's own commands (lib/rt64/include/rt64_extended_gbi.h): one that does nothing on the console turns
+    // them on under an opcode the game's microcode has no other use for, and off again; those used set the edges
+    // rectangles are measured from, and how far they are moved from there, and what of the window may be drawn on: the
+    // game keeps that to its 320 pixels.
+    constexpr uint32_t renderer_hook = 0x00525464;
+    constexpr uint32_t renderer_opcode = 0x64;
+    constexpr uint32_t renderer_on = 0x10000000 | renderer_opcode;
+    constexpr uint32_t renderer_off = 0x20000000;
+    constexpr uint32_t set_rectangle_edges = renderer_opcode << 24 | 6;
+    constexpr uint32_t set_scissor = renderer_opcode << 24 | 5;
+    constexpr uint32_t keep_scissor = renderer_opcode << 24 | 0x17;
+    constexpr uint32_t restore_scissor = renderer_opcode << 24 | 0x18;
+    constexpr uint32_t origin_left = 0;
+    constexpr uint32_t origin_right = 0x400;
+    constexpr uint32_t origin_none = 0x800; // as the game has them
+    constexpr uint32_t commands_for_an_edge = 7;
 
     // What the list being drawn has the rasterizer set to.
     enum class Mode : uint8_t { None, Fill, Picture };
@@ -75,6 +92,7 @@ namespace {
     Mode list_mode = Mode::None;
     draw::Color list_color{};
     bool list_has_color = false;
+    draw::Edge list_edge = draw::Edge::Middle;
     // How many texels of a picture of text there are to a pixel of the game's, each way: as many as the window has
     // pixels to one, or one more.
     int detail = 2;
@@ -103,6 +121,30 @@ namespace {
     const FontGlyph& glyph_of(char c) {
         const int at = static_cast<unsigned char>(c) - font_first;
         return font_glyphs[at >= 0 && at < static_cast<int>(std::size(font_glyphs)) ? at : '?' - font_first];
+    }
+
+    void set_edge(draw::Edge edge) {
+        // What both of a rectangle's sides are measured from, and the quarters of a pixel they are moved by.
+        uint32_t origin = origin_none;
+        uint32_t moved = 0;
+        if (edge == draw::Edge::Left) {
+            origin = origin_left;
+        } else if (edge == draw::Edge::Right) {
+            origin = origin_right;
+            moved = static_cast<uint32_t>(-static_cast<int32_t>(draw::screen_width) * 4) << 16;
+        }
+        command(renderer_hook, renderer_on);
+        if (list_edge == draw::Edge::Middle) {
+            command(keep_scissor, 0);
+            command(set_scissor, origin_right << 14 | origin_left << 2);
+            command(0, static_cast<uint32_t>(draw::screen_height) * 4);
+        } else if (edge == draw::Edge::Middle) {
+            command(restore_scissor, 0);
+        }
+        command(set_rectangle_edges, origin << 12 | origin);
+        command(moved, moved);
+        command(renderer_hook, renderer_off);
+        list_edge = edge;
     }
 
     // Puts back what the game has textures at, after pictures of text.
@@ -310,6 +352,30 @@ void a2ae_lua::draw::begin_frame(uint8_t* rdram, int window_height) {
     list_begin = next;
     list_mode = Mode::None;
     list_has_color = false;
+    list_edge = Edge::Middle;
+}
+
+void a2ae_lua::draw::measure_from(Edge edge) {
+    if (edge != list_edge && has_room(commands_for_an_edge)) {
+        set_edge(edge);
+    }
+}
+
+uint32_t a2ae_lua::draw::colorless(uint32_t image) {
+    constexpr uint32_t texels = 16 * 16;
+    if (!has_room(0, texels * 2)) {
+        return 0;
+    }
+    pictures -= texels * 2;
+    for (uint32_t at = 0; at < texels * 2; at += 2) {
+        uint16_t texel = 0;
+        std::memcpy(&texel, memory + (image - 0x80000000U) + at, sizeof texel);
+        // The lightest of its channels stands for its colour, so that gold is as light as white.
+        const int light = std::max({ texel >> 11 & 31, texel >> 6 & 31, texel >> 1 & 31 });
+        texel = static_cast<uint16_t>(light << 11 | light << 6 | light << 1 | (texel & 1));
+        std::memcpy(memory + (pictures - 0x80000000U) + at, &texel, sizeof texel);
+    }
+    return pictures;
 }
 
 void a2ae_lua::draw::rect(float x, float y, float width, float height, Color color) {
@@ -473,6 +539,9 @@ uint32_t a2ae_lua::draw::finish_list() {
         return 0;
     }
     leave_mode();
+    if (list_edge != Edge::Middle) {
+        set_edge(Edge::Middle);
+    }
     command(pipe_sync, 0);
     command(end_list, 0);
     const uint32_t list = list_begin;

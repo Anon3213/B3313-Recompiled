@@ -24,6 +24,7 @@
         lua_pushvalue(L, 3);
         chat_commands[name] = { description, luaL_ref(L, LUA_REGISTRYINDEX) };
         overlay::add_command(name, description);
+        net::add_chat_command(name, draw::unmarked(description));
         return 0;
     }
 

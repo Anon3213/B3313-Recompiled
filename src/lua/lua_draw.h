@@ -56,6 +56,12 @@ namespace a2ae_lua::draw {
     // the pictures of text are to be.
     void begin_frame(uint8_t* rdram, int window_height);
 
+    // Which of the window's edges what is drawn from here on is measured from: the screen's 320 pixels lie in a wide
+    // window's middle, unless their left is put at its left edge or their right at its right one. Each list ends and
+    // the next begins in the middle.
+    enum class Edge : uint8_t { Middle, Left, Right };
+    void measure_from(Edge edge);
+
     // A filled rectangle, cut to the screen.
     void rect(float x, float y, float width, float height, Color color);
 
@@ -79,6 +85,10 @@ namespace a2ae_lua::draw {
     // display lists name it by, drawn over the rectangle given and tinted by the colour. Nothing is drawn of one that
     // would not be whole on the screen.
     void texture(uint32_t image, int side, float x, float y, float width, float height, Color color);
+
+    // A copy of one of the game's pictures 16 pixels a side, at its address in the console's memory, with its light and
+    // dark but no colour of its own, so that a tint shows as it is. Good for this frame; 0 if the memory is full.
+    uint32_t colorless(uint32_t image);
 
     // Ends what was drawn since the last call as a display list and gives its address, 0 if nothing was drawn or
     // the frame's memory is full.

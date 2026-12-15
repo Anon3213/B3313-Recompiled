@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace a2ae_lua::game_font {
     // A glyph's cell, in the font's own pixels: 8 across, 16 down, capitals on rows 3 to 12 (the baseline is under row
@@ -31,6 +32,11 @@ namespace a2ae_lua::game_font {
     // The glyph of a printable ASCII character (32 to 126); any other character gives '?'s. Only after `load`
     // succeeded.
     const Glyph& glyph(char c);
+
+    // The hand the game's file select points with, open or closed: 32 by 32 texels of RGBA 5551, or none where the ROM
+    // was not read.
+    constexpr int hand_side = 32;
+    const std::vector<uint16_t>& hand(bool closed);
 } // namespace a2ae_lua::game_font
 
 #endif

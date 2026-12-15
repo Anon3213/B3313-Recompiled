@@ -73,9 +73,12 @@ namespace a2ae_lua::net {
 
     // What the chat shows besides its lines: the line being typed, if it is open; whether the mouse rests on it, which
     // shows it as an open chat does; large text; the most lines shown while it is closed and the seconds each shows;
-    // how many pages the player went back through it.
+    // how many pages the player went back through it; and where in the line, as bytes, the cursor is and the other end
+    // of what is selected, the same place with nothing selected.
     struct ChatView {
         std::optional<std::string> draft;
+        size_t cursor = 0;
+        size_t anchor = 0;
         bool hovering = false;
         bool large = false;
         uint8_t lines_most = 0;
@@ -100,9 +103,8 @@ namespace a2ae_lua::net {
         std::string name;
         std::string after;
     };
-    // Everyone in the session, with whether the player wants the others' health shown over their names.
+    // Everyone in the session.
     struct Players {
-        bool health_shown = false;
         std::vector<Player> rows;
     };
 
@@ -127,6 +129,8 @@ namespace a2ae_lua::net {
         virtual void chat_line(const ChatLine& line) = 0;
         virtual void chat_view(const ChatView& view) = 0;
         virtual void notice(const Notice& notice) = 0;
+        // The player typed one of the mods' commands in the chat (add_chat_command): the line without its slash.
+        virtual void chat_command(const std::string& line) = 0;
         // Who is in the session, whenever that changes: this game draws the list and the names over the others too.
         virtual void players(const Players& players) = 0;
         // The link closed: the bridge draws the chat, the list and the names in the game's picture again, from now on.
@@ -136,6 +140,11 @@ namespace a2ae_lua::net {
     // A mod the game runs, by the number the Lua layer knows it by, before `start`: its name and the SHA-256 of its
     // files. A mod with no name (an empty one) is never shared.
     void add_mod(size_t mod, const std::string& name, const std::array<uint8_t, 32>& hash);
+
+    // A chat command a mod gave and what the mod says of it, at any time: the bridge sends those typed in the chat to
+    // `Listener::chat_command`, completes their names with Tab and lists them in /help. One whose name cannot be typed
+    // there, or that the list has no room for (b3313_link.h's limits), is left out, and a long description is cut.
+    void add_chat_command(std::string_view name, std::string_view description);
 
     // Opens the link if the environment names one.
     void start(Listener& listener);

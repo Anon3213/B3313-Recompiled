@@ -294,7 +294,9 @@ if (A2AE_LIVE)
         ${CMAKE_SOURCE_DIR}/src/lua/lua_modlist.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_menu.cpp
-        ${CMAKE_SOURCE_DIR}/src/lua/lua_net.cpp)
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_net.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/lua_theme.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/menu_font.cpp)
     target_include_directories(SuperMario64Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/src/lua)
     target_link_libraries(SuperMario64Recompiled PRIVATE lua)
     target_compile_definitions(SuperMario64Recompiled PRIVATE A2AE_LIVE)

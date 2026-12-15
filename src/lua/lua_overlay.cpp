@@ -4,6 +4,7 @@
 #include "lua_overlay.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <optional>
@@ -18,6 +19,7 @@
 
 #include "lua_draw.h"
 #include "lua_menu.h"
+#include "lua_theme.h"
 
 extern SDL_Window* window; // src/main/main.cpp
 
@@ -45,9 +47,8 @@ namespace {
     // The notice of a failed script stays five seconds, in the game's thirty frames a second.
     constexpr int notice_frames = 150;
     constexpr float notice_top = 22;
-    // The pause screen's hint, at its foot in the middle: B3313's pause screen leaves that free, between the chat's
-    // corner and the minimap, and its top middle is where mods draw their own words.
-    constexpr float hint_top = 240 - 6 - 12;
+    // The pause screen's hint, in the units below: at the screen's top in the middle, as sm64coopdx has its own.
+    constexpr float hint_top = 16;
 
     // The chat and the popups are sm64coopdx's (src/pc/djui/djui_chat_box.c, djui_chat_message.c, djui_popup.c,
     // djui_inputbox.c and djui_theme.c's dark theme), measured in its units, which are a pixel of a window 1080 high at
@@ -76,6 +77,8 @@ namespace {
     constexpr float wrap_width = 576;
     constexpr size_t rows_most = 10;
     constexpr float page_share = 0.75F;
+    // The mouse's wheel moves them 24 a notch, half of that with Ctrl held and three times it with Shift.
+    constexpr float wheel_units = 24;
     // A line is shown 10 seconds, fading over its last as the fourth power of what is left, and gone below a tenth.
     // Shown, it is black at 180 behind white; while the chat is open every line is, at 120 across the whole width, on
     // the list's black at 128.
@@ -88,6 +91,7 @@ namespace {
     constexpr draw::Color field_fill{ 22, 22, 22, 255 };
     constexpr draw::Color field_frame{ 75, 75, 75, 255 };
     constexpr draw::Color field_text{ 220, 220, 220, 255 };
+    constexpr draw::Color field_selected{ 0, 120, 215, 255 };
     constexpr float field_frame_width = 2;
     constexpr int blink_frames = 25;
     // Lines' colors: a player's name lighter than their cap (127 and half of each channel), then what they said in
@@ -95,12 +99,13 @@ namespace {
     constexpr draw::Color said_gray{ 220, 220, 220, 255 };
     constexpr draw::Color command_yellow{ 0xFF, 0xF9, 0x82, 255 };
 
-    // Popups: 400 wide and 32 high and 32 more for each row, kept 4 from the upper right, 4 between them, in a frame
+    // Popups: 400 wide and 32 high and 32 more for each of the lines it is said to have, kept 4 from the upper right, 4 between them, in a frame
     // 4 wide; black at 220 in a frame at 180, the text light gray in their middle with a shadow at 64 a unit down
     // and to the right. Each shows 6 seconds, fading as the square of what is left of its last. A new one slides
     // down from above as the whole list eases to its place, a quarter of the way again each frame.
     constexpr float popup_width = 400;
-    constexpr float popup_row = 32;
+    constexpr float popup_line = 32;
+    constexpr int popup_lines_most = 10;
     constexpr float popup_edge = 4;
     constexpr float popup_frame = 4;
     constexpr uint8_t popup_alpha = 220;
@@ -109,8 +114,8 @@ namespace {
     constexpr int popup_frames = 180;
     constexpr int frames_a_second = 30;
 
-    // The list of players is sm64coopdx's (src/pc/djui/djui_panel_playerlist.c, djui_panel_menu.c and the dark theme):
-    // a panel 710 wide in the screen's middle, black at 230 in a frame 8 wide at 200 and 16 inside it; its title 64
+    // The list of players is sm64coopdx's (src/pc/djui/djui_panel_playerlist.c, djui_panel_menu.c), in the menu's
+    // theme (lua_theme.h): a panel 710 wide in the screen's middle, in a frame 8 wide and 16 inside it; its title 64
     // high, in letters of four colours by turns; under it a row for each of 16 players, 32 high and 4 apart, black at
     // 128, every other one darker; in each, 8 apart from its left, the player's head 32 square, their name 180 wide in
     // the colour of their cap, a word for them 100 wide in its middle, then where they are 200 wide and the act 100
@@ -132,12 +137,12 @@ namespace {
     constexpr float name_width = 265;
     constexpr float level_width = 200;
     constexpr float area_width = 100;
-    constexpr draw::Color list_fill{ 0, 0, 0, 230 };
-    constexpr draw::Color list_edge{ 0, 0, 0, 200 };
     constexpr uint8_t row_alpha = 128;
     constexpr uint8_t row_light = 32;
     constexpr uint8_t row_dark = 16;
-    constexpr draw::Color title_colors[] = { { 0xFF, 0x30, 0x30, 255 }, { 0x40, 0xE7, 0x40, 255 }, { 0x40, 0xB0, 0xFF, 255 }, { 0xFF, 0xEF, 0x40, 255 } };
+    // Beside it, while mods run, a panel of their names (djui_panel_modlist.c), its rows as the players'.
+    constexpr float mod_list_width = 280;
+    constexpr float mod_list_gap = 8;
     // The marks the game's own list and the panel put before a role's name, a crown for the host and a shield for a
     // moderator, as B3313 Extended Multiplayer's font draws them (TrollEngine/Multiplayer/font.txt), in its colours:
     // gold, as a crown is, and a light blue.
@@ -155,17 +160,11 @@ namespace {
     // being 300 over how far ahead of the camera the place is, larger as the field of view narrows; centred on a place
     // 100 over the head (Seen's); in the colour of the player's name, outlined a quarter as
     // bright one of the font's pixels away on four sides; the nearer over the farther; faded out as the scale nears 4.
-    // With their health shown sm64coopdx draws the game's power meter 90 wide over the name, its top 72 above the
-    // name's; here eight wedges in a bar in the meter's colours stand for it, as the meter's pictures are not found in
-    // every version's memory.
     constexpr float tag_reach = 300;
     constexpr float tag_font = 2; // the font's pixels, in the screen's, at a scale of 1
     constexpr float tag_mods_font = 2.5F;
     constexpr float tag_fade_scale = 4;
     constexpr float tag_outline = 0.25F;
-    constexpr float health_width = 64;
-    constexpr float health_height = 8;
-    constexpr float health_gap = 4;
 
     constexpr size_t log_kept = 400;
 
@@ -191,6 +190,7 @@ namespace {
     // A popup, and the frames since it came.
     struct PopupEntry {
         Runs text;
+        float height = 0; // in units
         int age = 0;
         bool session = false;
     };
@@ -212,6 +212,8 @@ namespace {
     // Who is in the session, while this game draws them, and whether the list is held up.
     std::optional<a2ae_lua::net::Players> session_players;
     bool list_held = false;
+    std::atomic<float> wheel = 0; // notches of the mouse's wheel not yet taken, from the thread that pumps SDL's events
+    float wheel_back = 0;         // how far up the wheel moved the chat's lines, in units
     int blink = 0;               // frames since the line typed last changed
     // A sound for a line or popup that came between drawings, played at the next on the game's thread.
     std::optional<a2ae_lua::overlay::Sound> owed_sound;
@@ -239,17 +241,16 @@ namespace {
         return std::any_of(keys, keys + count, [](Uint8 key) { return key != 0; });
     }
 
-    void close(const Handlers& handlers) {
+    void close() {
         open = false;
         settling = true;
         menu::hide();
-        handlers.sound(Sound::Close);
     }
 
     // What the player did in the menu, done on the game's thread, where the mods' functions may be called.
     void take(const menu::Action& action, const Handlers& handlers) {
         switch (action.what) {
-        case menu::Action::What::Close: close(handlers); break;
+        case menu::Action::What::Close: close(); break;
         case menu::Action::What::Switch: {
             const auto mod = std::find_if(mods.begin(), mods.end(), [&action](const ModRow& row) { return row.id == action.id; });
             if (mod == mods.end()) {
@@ -278,7 +279,7 @@ namespace {
             }
             break;
         case menu::Action::What::Command:
-            close(handlers); // so that what the command says in the chat is seen
+            close(); // so that what the command says in the chat is seen
             handlers.command(action.line);
             break;
         case menu::Action::What::Sound: handlers.sound(action.sound); break;
@@ -415,25 +416,54 @@ namespace {
         return shows > 0.1F ? shows : 0;
     }
 
-    // The field the line is typed in, with the cursor at its end, blinking, and as much of the line's end as fits.
-    void draw_field(const std::string& draft, float left, float top, float width, float u, const Lettering& letters) {
+    // The field the line is typed in: what is selected on a blue ground, the cursor blinking, and of a line longer than
+    // the field the part up to the cursor, and after it what still fits.
+    void draw_field(float left, float top, float width, float u, const Lettering& letters) {
+        const std::string_view draft = *view.draft;
         const float frame = field_frame_width * u;
         const float height = field_height * u;
         draw::rect(left, top, width, height, field_frame);
         draw::rect(left + frame, top + frame, width - 2 * frame, height - 2 * frame, field_fill);
         const float text_left = left + 2 * frame;
         const float room = width - 4 * frame - 2 * u;
-        std::string_view shown = draft;
-        while (!shown.empty() && draw::text_width(shown, letters.pixel.x, letters.face) > room) {
-            shown.remove_prefix(1);
+        const auto wide = [&](size_t from, size_t to) { return draw::text_width(draft.substr(from, to - from), letters.pixel.x, letters.face); };
+        size_t first = 0;
+        while (first < view.cursor && wide(first, view.cursor) > room) {
+            first++;
         }
-        const float row_top = top + (field_height - line_units) / 2 * u;
-        letters.draw({ { std::string(shown), field_text } }, text_left, row_top, 1);
+        size_t end = draft.size();
+        while (end > view.cursor && wide(first, end) > room) {
+            end--;
+        }
+        const size_t selected = std::clamp(std::min(view.cursor, view.anchor), first, end);
+        const size_t selected_end = std::clamp(std::max(view.cursor, view.anchor), first, end);
+        constexpr float mark_height = 0.8F * 32;
+        const float mark_top = top + (field_height - mark_height) / 2 * u;
+        if (selected < selected_end) {
+            draw::rect(text_left + wide(first, selected), mark_top, wide(selected, selected_end), mark_height * u, field_selected);
+        }
+        letters.draw({ { std::string(draft.substr(first, end - first)), field_text } }, text_left, top + (field_height - line_units) / 2 * u, 1);
         if (blink / blink_frames % 2 == 0) {
-            const float cursor_x = text_left + draw::text_width(shown, letters.pixel.x, letters.face);
-            constexpr float cursor_height = 0.8F * 32;
-            draw::rect(cursor_x, top + (field_height - cursor_height) / 2 * u, 2 * u, cursor_height * u, field_text);
+            draw::rect(text_left + wide(first, view.cursor), mark_top, 2 * u, mark_height * u, field_text);
         }
+    }
+
+    int SDLCALL watch_wheel(void*, SDL_Event* event) {
+        if (event->type == SDL_MOUSEWHEEL) {
+            float notches = event->wheel.preciseY * (event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0F : 1.0F);
+            const SDL_Keymod held = SDL_GetModState();
+            notches *= ((held & KMOD_CTRL) != 0 ? 0.5F : 1.0F) * ((held & KMOD_SHIFT) != 0 ? 3.0F : 1.0F);
+            wheel.fetch_add(notches);
+        }
+        return 1;
+    }
+
+    // How far up the chat's lines are, `most` at most: what the player paged back, and what the wheel moved them since.
+    float lines_back(float page, float most) {
+        const float paged = static_cast<float>(view.pages_back) * page;
+        const float back = std::clamp(paged + (wheel_back + wheel.exchange(0) * wheel_units) * unit, 0.0F, most);
+        wheel_back = (back - paged) / unit;
+        return back;
     }
 
     // The chat at the lower left: closed, the newest lines each in a box as wide as it, fading; open (or under the
@@ -461,8 +491,10 @@ namespace {
             for (const ChatEntry& entry : chat) {
                 all += rows_height(cut(entry.line, wrap_width * u, letters, rows_most).size()) + line_gap * u;
             }
-            const float page = page_share * list_height;
-            back = std::min(static_cast<float>(view.pages_back) * page, std::max(0.0F, all - list_height));
+            back = lines_back(page_share * list_height, std::max(0.0F, all - list_height));
+        } else {
+            wheel = 0;
+            wheel_back = 0;
         }
         float bottom = field_top - list_pad * u + back;
         size_t shown = 0;
@@ -495,8 +527,21 @@ namespace {
             bottom = top - line_gap * u;
         }
         if (is_open) {
-            draw_field(*view.draft, left, field_top, inner, u, letters);
+            draw_field(left, field_top, inner, u, letters);
         }
+    }
+
+    struct Box {
+        float left, top, width, height;
+    };
+
+    // A box in a frame, whose colour is not laid under the box's.
+    void draw_box(const Box& box, float frame, draw::Color fill, draw::Color edge) {
+        draw::rect(box.left, box.top, box.width, frame, edge);
+        draw::rect(box.left, box.top + box.height - frame, box.width, frame, edge);
+        draw::rect(box.left, box.top + frame, frame, box.height - 2 * frame, edge);
+        draw::rect(box.left + box.width - frame, box.top + frame, frame, box.height - 2 * frame, edge);
+        draw::rect(box.left + frame, box.top + frame, box.width - 2 * frame, box.height - 2 * frame, fill);
     }
 
     // The popups at the upper right, the newest on top, each its rows in the middle of a box in a frame, with a shadow.
@@ -509,57 +554,26 @@ namespace {
         float top = popups_y * u;
         for (auto popup = popups.rbegin(); popup != popups.rend(); ++popup) {
             const std::vector<Runs> rows = cut(popup->text, width - 4 * frame, letters, rows_most);
-            const float height = (static_cast<float>(rows.size()) + 1) * popup_row * u;
+            const float height = popup->height * u;
             const float left_of_it = std::min(1.0F, static_cast<float>(popup_frames - popup->age) / frames_a_second);
             const float shows = left_of_it * left_of_it;
             const draw::Color edge{ 0, 0, 0, static_cast<uint8_t>(popup_frame_alpha * shows) };
-            draw::rect(left, top, width, frame, edge);
-            draw::rect(left, top + height - frame, width, frame, edge);
-            draw::rect(left, top + frame, frame, height - 2 * frame, edge);
-            draw::rect(left + width - frame, top + frame, frame, height - 2 * frame, edge);
-            draw::rect(left + frame, top + frame, width - 2 * frame, height - 2 * frame, { 0, 0, 0, static_cast<uint8_t>(popup_alpha * shows) });
-            float row_top = top + (height - static_cast<float>(rows.size()) * popup_row * u) / 2;
+            draw_box({ left, top, width, height }, frame, { 0, 0, 0, static_cast<uint8_t>(popup_alpha * shows) }, edge);
+            float row_top = top + (height - static_cast<float>(rows.size()) * line_units * u) / 2;
             for (const Runs& row : rows) {
                 const float x = left + (width - letters.width(row)) / 2;
-                // Centred in a row of 32 units, as the font's rows are 26 apart.
-                const float y = row_top + (popup_row - line_units) / 2 * u;
                 Runs shadow = row;
                 for (Run& run : shadow) {
                     run.color = { 0, 0, 0, popup_shadow_alpha };
                 }
-                letters.draw(shadow, x + u, y + u, shows);
-                letters.draw(row, x, y, shows);
-                row_top += popup_row * u;
+                letters.draw(shadow, x + u, row_top + u, shows);
+                letters.draw(row, x, row_top, shows);
+                row_top += line_units * u;
             }
             top += height + popup_edge * u;
         }
         // The list eases to its place a quarter of the way at a time: 4 is where y = y * 0.75 + 1 rests.
         popups_y = popups_y * 0.75F + 1;
-    }
-
-    // A player's health over their name, its top at y: as many of eight wedges as they have, in the colour the game's
-    // power meter takes at that health, the rest dark.
-    void draw_health(uint8_t told, float x, float y, float scale, float opacity) {
-        constexpr int wedges = 8;
-        if (told == 0 || told > wedges + 1) {
-            return;
-        }
-        const int health = told - 1;
-        // The meter's own: blue when full or nearly, green, yellow, then red.
-        const draw::Color color = health >= 7 ? draw::Color{ 80, 170, 255, 255 }
-                                  : health >= 5 ? draw::Color{ 64, 220, 64, 255 }
-                                  : health >= 3 ? draw::Color{ 255, 224, 0, 255 }
-                                                : draw::Color{ 255, 48, 48, 255 };
-        const float width = health_width * scale;
-        const float height = health_height * scale;
-        const float edge = std::max(scale, 0.5F);
-        const float left = x - width / 2;
-        draw::rect(left - edge, y - edge, width + 2 * edge, height + 2 * edge, faded({ 0, 0, 0, 255 }, opacity));
-        const float cell = width / wedges;
-        for (int wedge = 0; wedge < wedges; wedge++) {
-            const draw::Color fill = wedge < health ? color : draw::Color{ 40, 40, 40, 255 };
-            draw::rect(left + static_cast<float>(wedge) * cell + edge / 2, y, cell - edge, height, faded(fill, opacity));
-        }
     }
 
     // The names over the others' Marios that are on the screen, the farthest first.
@@ -602,9 +616,6 @@ namespace {
             draw::text(name, left, top - off, pixel, outline, face);
             draw::text(name, left, top + off, pixel, outline, face);
             draw::text(name, left, top, pixel, faded(color, opacity), face);
-            if (session_players->health_shown) {
-                draw_health(tag.seen->health, tag.seen->x, top - (health_gap + health_height) * tag.scale, tag.scale, opacity);
-            }
         }
     }
 
@@ -636,58 +647,93 @@ namespace {
         return runs();
     }
 
-    // The list of players in the screen's middle: the title, then a row for each player, this game's own first.
-    void draw_player_list(const a2ae_lua::overlay::Scene& scene, const Handlers& handlers) {
+    // Where a list's rows go: the first one's top left, and how wide they are.
+    struct ListPanel {
+        float left, top, width;
+    };
+
+    // A panel for a list of `rows` rows with its title, `aside` units right of the screen's middle.
+    ListPanel draw_list_panel(std::string_view title, float wide, float aside, size_t rows, const Handlers& handlers) {
         const float u = unit;
-        const Lettering letters(1);
-        // As tall as the players listed need, not sm64coopdx's sixteen rows always, which a few players leave mostly empty.
-        const size_t rows = std::clamp<size_t>(session_players->rows.size(), 1, list_rows);
+        const a2ae_lua::theme::Theme& theme = a2ae_lua::theme::current();
         const float body = static_cast<float>(rows) * list_row + static_cast<float>(rows - 1) * list_row_gap;
-        const float width = list_width * u;
+        const float width = wide * u;
         const float height = (2 * (list_frame + list_padding) + list_title + body) * u;
-        const float left = std::round((draw::screen_width - width) / 2);
+        const float left = std::round((draw::screen_width - width) / 2 + aside * u);
         const float top = std::round((draw::screen_height - height) / 2);
-        const float frame = list_frame * u;
-        draw::rect(left, top, width, frame, list_edge);
-        draw::rect(left, top + height - frame, width, frame, list_edge);
-        draw::rect(left, top + frame, frame, height - 2 * frame, list_edge);
-        draw::rect(left + width - frame, top + frame, frame, height - 2 * frame, list_edge);
-        draw::rect(left + frame, top + frame, width - 2 * frame, height - 2 * frame, list_fill);
+        draw_box({ left, top, width, height }, list_frame * u, theme.panel, theme.panel_edge);
 
         // The title, in the game's HUD letters where it has them all, else in its dialog font, its foot at the title's.
-        constexpr std::string_view title = "PLAYERS";
-        const float inside = left + (list_frame + list_padding) * u;
-        const float inner_width = width - 2 * (list_frame + list_padding) * u;
-        const float title_foot = top + (list_frame + list_padding + list_title) * u;
+        const ListPanel inside{ left + (list_frame + list_padding) * u, top + (list_frame + list_padding + list_title) * u,
+                                width - 2 * (list_frame + list_padding) * u };
         const float letter = list_title_letter * u;
         const float advance = letter * 12 / 16;
         std::vector<uint32_t> pictures;
         for (const char c : title) {
-            pictures.push_back(handlers.hud_picture(c));
+            const uint32_t picture = handlers.hud_picture(c);
+            pictures.push_back(picture == 0 || theme.hud_titles_as_drawn ? picture : draw::colorless(picture));
         }
         if (std::all_of(pictures.begin(), pictures.end(), [](uint32_t picture) { return picture != 0; })) {
-            float x = std::round(inside + (inner_width - advance * static_cast<float>(title.size())) / 2);
+            float x = std::round(inside.left + (inside.width - advance * static_cast<float>(title.size())) / 2);
             for (size_t i = 0; i < pictures.size(); i++) {
-                draw::texture(pictures[i], 16, x, title_foot - letter, letter, letter, title_colors[i % std::size(title_colors)]);
+                const draw::Color color = theme.hud_titles_as_drawn ? white : theme.title.at(i % theme.title.size());
+                draw::texture(pictures[i], 16, x, inside.top - letter, letter, letter, color);
                 x += advance;
             }
         } else {
             Runs runs;
             for (size_t i = 0; i < title.size(); i++) {
-                runs.push_back({ std::string(1, title[i]), title_colors[i % std::size(title_colors)] });
+                runs.push_back({ std::string(1, title[i]), theme.title.at(i % theme.title.size()) });
             }
             const Lettering large(2);
-            large.draw(runs, inside + (inner_width - large.width(runs)) / 2, title_foot - line_units * 2 * u, 1);
+            large.draw(runs, inside.left + (inside.width - large.width(runs)) / 2, inside.top - line_units * 2 * u, 1);
         }
+        return inside;
+    }
 
-        float row_top = title_foot;
+    // The ground of a list's row, every other one darker.
+    void draw_list_row(const ListPanel& panel, size_t index) {
+        const uint8_t shade = index % 2 == 0 ? row_light : row_dark;
+        draw::rect(panel.left, panel.top + static_cast<float>(index) * (list_row + list_row_gap) * unit, panel.width, list_row * unit,
+                   { shade, shade, shade, row_alpha });
+    }
+
+    // The mods that run, as many as the list beside the players' has room for.
+    std::vector<std::string> running_mods() {
+        std::vector<std::string> names;
+        for (const ModRow& mod : mods) {
+            if (mod.measured && mod.status != "stopped" && names.size() < list_rows) {
+                names.push_back(draw::unmarked(mod.name));
+            }
+        }
+        return names;
+    }
+
+    // Their names beside the list of players, in a panel of as many `rows`.
+    void draw_mod_list(const std::vector<std::string>& names, size_t rows, const Handlers& handlers) {
+        const Lettering letters(1);
+        const ListPanel panel = draw_list_panel("MODS", mod_list_width, (list_width + mod_list_width) / 2 + mod_list_gap, rows, handlers);
+        for (size_t index = 0; index < names.size(); index++) {
+            draw_list_row(panel, index);
+            const float top = panel.top + (static_cast<float>(index) * (list_row + list_row_gap) + (list_row - line_units) / 2) * unit;
+            letters.draw(fitted({}, said_gray, names[index], panel.width, letters), panel.left, top, 1);
+        }
+    }
+
+    // The list of players in the screen's middle: the title, then a row for each player, this game's own first.
+    // The panel has `rows`.
+    void draw_player_list(const a2ae_lua::overlay::Scene& scene, size_t rows, const Handlers& handlers) {
+        const float u = unit;
+        const Lettering letters(1);
+        const ListPanel panel = draw_list_panel("PLAYERS", list_width, 0, rows, handlers);
+        const float inside = panel.left;
+        float row_top = panel.top;
         size_t index = 0;
         for (const a2ae_lua::net::Player& player : session_players->rows) {
             if (index == list_rows) {
                 break;
             }
-            const uint8_t shade = index % 2 == 0 ? row_light : row_dark;
-            draw::rect(inside, row_top, inner_width, list_row * u, { shade, shade, shade, row_alpha });
+            draw_list_row(panel, index);
             const float text_top = row_top + (list_row - line_units) / 2 * u;
             float x = inside + list_cell_gap * u;
             if (scene.mario_head != 0) {
@@ -712,27 +758,6 @@ namespace {
             row_top += (list_row + list_row_gap) * u;
             index++;
         }
-    }
-
-    // Words in the game's HUD letters across the screen's middle, each letter `side` pixels square and set 12 of its 16
-    // texels apart as the game sets them. False, with nothing drawn, if the game has no picture of one of the letters.
-    bool draw_hud_words(std::string_view words, float y, float side, const Handlers& handlers) {
-        const float advance = side * 12 / 16;
-        std::vector<uint32_t> pictures;
-        for (const char c : words) {
-            pictures.push_back(c == ' ' ? 0 : handlers.hud_picture(c));
-            if (c != ' ' && pictures.back() == 0) {
-                return false;
-            }
-        }
-        float x = std::round((draw::screen_width - advance * static_cast<float>(words.size())) / 2);
-        for (const uint32_t picture : pictures) {
-            if (picture != 0) {
-                draw::texture(picture, 16, x, y, side, side, white);
-            }
-            x += advance;
-        }
-        return true;
     }
 
     // A line of its own in the screen's middle, across, in a dialog box.
@@ -769,11 +794,13 @@ namespace {
         }
     }
 
-    void add_popup(Runs text, bool session) {
-        const Lettering letters(1);
-        const size_t rows = cut(text, (popup_width - 4 * popup_frame) * unit, letters, rows_most).size();
-        popups_y -= (static_cast<float>(rows) + 1) * popup_row + popup_edge;
-        popups.push_back({ std::move(text), 0, session });
+    void add_popup(Runs text, int lines, bool session) {
+        if (a2ae_lua::theme::popups_off()) {
+            return;
+        }
+        const float height = static_cast<float>(std::clamp(lines, 1, popup_lines_most) + 1) * popup_line;
+        popups_y -= height + popup_edge;
+        popups.push_back({ std::move(text), height, 0, session });
         while (popups.size() > popups_kept) {
             popups.pop_front();
         }
@@ -836,20 +863,25 @@ void a2ae_lua::overlay::message(const std::string& line) {
     add_line(runs_of(line, white), false, true, false);
 }
 
-void a2ae_lua::overlay::popup(const std::string& text) {
-    add_popup(runs_of(text, said_gray), false);
+void a2ae_lua::overlay::popup(const std::string& text, int lines) {
+    add_popup(runs_of(text, said_gray), lines, false);
 }
 
 void a2ae_lua::overlay::chat_line(const net::ChatLine& line) {
     using net::Speaker;
     Runs runs;
+    const auto add_text = [&runs](const std::string& text, draw::Color base) {
+        const Runs said = runs_of(text, base);
+        runs.insert(runs.end(), said.begin(), said.end());
+    };
     switch (line.speaker) {
     case Speaker::Player:
     case Speaker::Me:
         runs.push_back({ line.name, name_color(line.color) });
-        runs.push_back({ ": " + line.text, said_gray });
+        runs.push_back({ ": ", said_gray });
+        add_text(line.text, said_gray);
         break;
-    case Speaker::Server: runs.push_back({ line.text, white }); break;
+    case Speaker::Server: add_text(line.text, white); break;
     case Speaker::Bridge:
     case Speaker::Status: runs.push_back({ line.text, command_yellow }); break;
     }
@@ -862,7 +894,7 @@ void a2ae_lua::overlay::chat_line(const net::ChatLine& line) {
 }
 
 void a2ae_lua::overlay::chat_view(const net::ChatView& now) {
-    if (now.draft != view.draft) {
+    if (now.draft != view.draft || now.cursor != view.cursor) {
         blink = 0;
     }
     view = now;
@@ -870,7 +902,7 @@ void a2ae_lua::overlay::chat_view(const net::ChatView& now) {
 }
 
 void a2ae_lua::overlay::notice(const net::Notice& notice) {
-    add_popup({ { notice.name, name_color(notice.color) }, { " " + notice.words, said_gray } }, true);
+    add_popup({ { notice.name, name_color(notice.color) }, { " " + notice.words, said_gray } }, 1, true);
 }
 
 void a2ae_lua::overlay::players(const net::Players& now) {
@@ -930,6 +962,8 @@ int a2ae_lua::overlay::window_height() {
 }
 
 bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
+    static const bool watches = (SDL_AddEventWatch(watch_wheel, nullptr), true);
+    (void)watches;
     int count = 0;
     const Uint8* keys = SDL_GetKeyboardState(&count);
     const bool f2_down = SDL_SCANCODE_F2 < count && keys[SDL_SCANCODE_F2] != 0;
@@ -946,10 +980,9 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
         if (menu::show(contents())) {
             open = true;
             changed = false;
-            handlers.sound(Sound::Open);
         }
     } else if (open && f2) {
-        close(handlers);
+        close();
     }
     for (const menu::Action& action : menu::take_actions()) {
         if (open) {
@@ -965,26 +998,36 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
 }
 
 void a2ae_lua::overlay::draw(const Handlers& handlers) {
-    constexpr float hint_letter = 12;
     if (!open) {
         // The names under the chat, as sm64coopdx draws them with the game's HUD, and the list over it all.
         const std::optional<Scene> scene = session_players.has_value() ? std::optional(handlers.scene()) : std::nullopt;
         if (scene.has_value()) {
             draw_name_tags(*scene);
         }
+        // At the window's own edges, as sm64coopdx has them, however wide it is.
+        draw::measure_from(draw::Edge::Left);
         draw_chat();
+        draw::measure_from(draw::Edge::Right);
         draw_popups();
+        draw::measure_from(draw::Edge::Middle);
         if (scene.has_value() && list_held) {
-            draw_player_list(*scene, handlers);
+            // Both as tall as the longer needs, not sm64coopdx's sixteen rows always, which a few players leave mostly
+            // empty.
+            const std::vector<std::string> running = running_mods();
+            const size_t rows = std::clamp<size_t>(std::max(session_players->rows.size(), running.size()), 1, list_rows);
+            draw_player_list(*scene, rows, handlers);
+            if (!running.empty()) {
+                draw_mod_list(running, rows, handlers);
+            }
         }
         if (owed_sound.has_value()) {
             handlers.sound(*owed_sound);
             owed_sound.reset();
         }
-        // On the pause screen, how the menu opens, in the letters of the pause screen's own title where the game has
-        // them all.
-        if (paused && !draw_hud_words("L MODS", hint_top, hint_letter, handlers)) {
-            draw_centered("L Mods", hint_top, white);
+        if (paused) {
+            const Lettering letters(1);
+            const Runs hint{ { "[L] Button - Options", white } };
+            letters.draw(hint, (draw::screen_width - letters.width(hint)) / 2, (hint_top + (list_row - line_units) / 2) * unit, 1);
         }
     }
     if (notice_left > 0) {

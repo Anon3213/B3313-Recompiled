@@ -308,6 +308,8 @@
         }
     }
 
+    void run_chat_command(const std::string& line); // events.inc
+
     class SessionListener final : public net::Listener {
     public:
         void changed(size_t mod, int which, const net::Path& path, const net::Value& old, const net::Value& now) override {
@@ -367,6 +369,9 @@
         }
         void notice(const net::Notice& notice) override {
             overlay::notice(notice);
+        }
+        void chat_command(const std::string& line) override {
+            run_chat_command(line);
         }
         void players(const net::Players& players) override {
             session_players = players;
@@ -507,7 +512,7 @@
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
         net::start(session_listener);
-        constexpr const char* opens = "F2, or L while paused, opens the mods menu";
+        constexpr const char* opens = "F2, or L while paused, opens the menu";
         if (stopped.before) {
             const std::string when = when_it_stopped(stopped);
             say("The game stopped last time" + when + ", so no mod runs this time");

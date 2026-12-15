@@ -98,15 +98,15 @@ changes are kept.
 | Start | Start | Enter |
 | C buttons | Right stick | Arrow keys |
 | D-pad | D-pad | I J K L |
-| Open the menu | Back (View) | Esc |
+| Open the settings | Back (View) | Esc |
 | Show the players (hold) | D-pad down | Tab |
-| Open the mods menu | L while paused | F2 |
+| Open the pause menu | L while paused | F2 |
 
 On a controller, Xbox A, X, the right trigger and the stick clicks are left free in the game.
 
 ## Settings
 
-Press Esc, or Back on a controller, to open the menu. Most settings are on the **Graphics** tab:
+Press Esc, or Back on a controller, to open the settings. Most settings are on the **Graphics** tab:
 
 - **Framerate** starts at **Original**: the game's own 30 frames a second. **Display** and **Manual** draw extra frames
   in between for smoother motion. Only the text boxes, menus and screen transitions are marked up for that, so some

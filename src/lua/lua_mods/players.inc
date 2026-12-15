@@ -336,10 +336,10 @@
         return 0;
     }
 
-    // djui_popup_create(message, lines): the lines only size sm64coopdx's box.
+    // djui_popup_create(message, lines): the lines size the box.
     int l_popup(lua_State* L) {
         say(std::string{ "popup: " } + luaL_checkstring(L, 1));
-        overlay::popup(lua_tostring(L, 1));
+        overlay::popup(lua_tostring(L, 1), static_cast<int>(luaL_optinteger(L, 2, 1)));
         return 0;
     }
 

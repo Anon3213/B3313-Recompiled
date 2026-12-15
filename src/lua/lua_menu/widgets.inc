@@ -76,42 +76,46 @@
                " in its slowest. It holds " + memory(mod.cost.bytes) + ".";
     }
 
-    std::string number(double value) {
-        std::array<char, 32> text{};
-        std::snprintf(text.data(), text.size(), "%.0f", value);
+    std::string number(double value, int decimals = 0, bool percent = false) {
+        std::array<char, 64> text{};
+        std::snprintf(text.data(), text.size(), "%.*f%s", decimals, value, percent ? "%" : "");
         return text.data();
     }
 
-    Label* text(ContextId context, Element* parent, const std::string& words, float size, Color color, uint32_t weight = 400) {
+    Label* text(ContextId context, Element* parent, const std::string& words, Color color = words_color, float scale = 1) {
         Label* label = context.create_element<Label>(parent, words, recompui::LabelStyle::Normal);
-        label->set_font_size(size);
-        label->set_line_height(size * 1.3F);
+        if (has_game_font) {
+            label->set_font_family(a2ae_lua::menu_font::family);
+        }
+        label->set_font_size((has_game_font ? text_size : plain_size) * scale);
+        label->set_line_height(text_line * scale);
         label->set_letter_spacing(0);
-        label->set_font_weight(weight);
+        label->set_font_weight(400);
         label->set_color(color);
         label->set_flex_shrink(0); // in a column that overflows, a label would be squeezed to fewer lines than it has
+        label->set_pointer_events(recompui::PointerEvents::None);
         return label;
     }
 
-    // A word on a rounded ground: a mark of a mod's state, or a switch's On or Off.
-    Label* chip(ContextId context, Element* parent, const std::string& word, Color color) {
-        Label* label = text(context, parent, word, chip_size, color, 700);
-        label->set_padding_left(10);
-        label->set_padding_right(10);
-        label->set_padding_top(2);
-        label->set_padding_bottom(2);
-        label->set_border_width(1.5F);
-        label->set_border_color(color);
-        label->set_border_radius(999);
+    // Words of a control on one line, cut off where the control ends.
+    Label* line_of(ContextId context, Element* parent, const std::string& words, Color color) {
+        Label* label = text(context, parent, words, color);
         label->set_white_space(recompui::WhiteSpace::Nowrap);
+        label->set_overflow(recompui::Overflow::Hidden);
+        label->set_flex_shrink(1);
         return label;
     }
 
-    // One of the game's HUD pictures (16 by 16 texels of RGBA 5551) as recompui is to draw it, given by its name there.
-    // The menu draws it many times its size with a linear filter, so it is first made four times as fine with xBRZ, as
-    // Hi-res Font makes the HUD's letters (src/game/hires_font.cpp). The name is the picture's own, so that a version or
-    // an area with other art gets its own, and each is made once.
-    std::string hud_image(const std::vector<uint16_t>& texels) {
+    uint8_t of_five_bits(uint32_t five) {
+        return static_cast<uint8_t>((five * 255 + 15) / 31);
+    }
+
+    // One of the game's HUD letters (16 by 16 texels of RGBA 5551) as recompui is to draw it, given by its name there;
+    // in greys as light as they go, to be coloured, unless `as_drawn`. The menu draws it many times its size with a
+    // linear filter, so it is first made four times as fine with xBRZ, as Hi-res Font makes the HUD's letters
+    // (src/game/hires_font.cpp). The name is the picture's own, so that a version or an area with other art gets its
+    // own, and each is made once.
+    std::string hud_image(const std::vector<uint16_t>& texels, bool as_drawn) {
         constexpr int side = 16;
         constexpr int scale = 4;
         constexpr int pad = 1; // the edge texels repeated around it, so that xBRZ sees no edge of its own there
@@ -119,36 +123,36 @@
         if (texels.size() != static_cast<size_t>(side) * side) {
             return {};
         }
-        uint64_t hash = 1469598103934665603ULL; // FNV-1a, of the texels and of whether they are drained
+        uint64_t hash = 1469598103934665603ULL; // FNV-1a, of the texels and of whether they keep their colours
         for (const uint16_t texel : texels) {
             hash = (hash ^ texel) * 1099511628211ULL;
         }
-        hash = (hash ^ (look->drained ? 1U : 0U)) * 1099511628211ULL;
+        hash = (hash ^ (as_drawn ? 1U : 0U)) * 1099511628211ULL;
         std::array<char, 40> name{};
         std::snprintf(name.data(), name.size(), "?/lua-hud/%016llx", static_cast<unsigned long long>(hash));
         static std::unordered_set<std::string> made;
         if (!made.insert(name.data()).second) {
             return name.data();
         }
-        const auto channel = [](uint32_t five) { return (five * 255 + 15) / 31; };
         std::vector<uint32_t> argb(static_cast<size_t>(padded) * padded);
         for (int y = 0; y < padded; y++) {
             for (int x = 0; x < padded; x++) {
                 const uint16_t texel = texels[static_cast<size_t>(std::clamp(y - pad, 0, side - 1)) * side + std::clamp(x - pad, 0, side - 1)];
-                argb[static_cast<size_t>(y) * padded + x] = ((texel & 1) != 0 ? 0xFF000000U : 0) | channel((texel >> 11) & 31) << 16 |
-                                                            channel((texel >> 6) & 31) << 8 | channel((texel >> 1) & 31);
+                argb[static_cast<size_t>(y) * padded + x] = ((texel & 1) != 0 ? 0xFF000000U : 0) | static_cast<uint32_t>(of_five_bits((texel >> 11) & 31)) << 16 |
+                                                            static_cast<uint32_t>(of_five_bits((texel >> 6) & 31)) << 8 | of_five_bits((texel >> 1) & 31);
             }
         }
         std::vector<uint32_t> big(argb.size() * scale * scale);
         xbrz::scale(scale, argb.data(), big.data(), padded, padded, xbrz::ColorFormat::argbUnbuffered);
+        // The lightest of its channels stands for a colour, so that the HUD's gold is as light as its white.
+        const auto light = [](uint32_t c) { return std::max({ (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF }); };
         constexpr int out = side * scale;
         std::vector<char> rgba(static_cast<size_t>(out) * out * 4);
         for (int y = 0; y < out; y++) {
             for (int x = 0; x < out; x++) {
                 uint32_t c = big[static_cast<size_t>(y + pad * scale) * padded * scale + x + pad * scale];
-                if (look->drained) { // its lightness alone (Rec. 601's weights)
-                    const uint32_t grey = (299 * ((c >> 16) & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * (c & 0xFF)) / 1000;
-                    c = (c & 0xFF000000U) | grey << 16 | grey << 8 | grey;
+                if (!as_drawn) {
+                    c = (c & 0xFF000000U) | light(c) * 0x010101U;
                 }
                 char* o = &rgba[(static_cast<size_t>(y) * out + x) * 4];
                 o[0] = static_cast<char>(c >> 16);
@@ -161,150 +165,89 @@
         return name.data();
     }
 
-    // A switch: a star, lit or grey, and On or Off in words. The star is the game's own where it has one loaded, else
-    // the program's drawing of one.
-    struct Pill {
-        Element* box = nullptr;
-        Element* star = nullptr;
-        bool star_is_game_art = false;
-        Label* word = nullptr;
-    };
-
-    Pill pill(ContextId context, Element* parent, const std::string& star_image) {
-        Pill made;
-        made.box = context.create_element<Element>(parent);
-        made.box->set_display(recompui::Display::Flex);
-        made.box->set_align_items(recompui::AlignItems::Center);
-        made.box->set_gap(6);
-        made.box->set_padding_left(10);
-        made.box->set_padding_right(12);
-        made.box->set_padding_top(3);
-        made.box->set_padding_bottom(3);
-        made.box->set_border_radius(999);
-        made.box->set_border_width(1.5F);
-        made.box->set_flex_shrink(0);
-        made.star_is_game_art = !star_image.empty();
-        if (made.star_is_game_art) {
-            made.star = context.create_element<recompui::Image>(made.box, star_image);
-            made.star->set_width(22);
-            made.star->set_height(22);
-            made.star->set_margin_left(-3); // the picture's room around the star
-        } else {
-            made.star = context.create_element<recompui::Svg>(made.box, "icons/Star.svg");
-            made.star->set_width(18);
-            made.star->set_height(18);
+    // The game's own hand as recompui is to draw it; nothing where the ROM was not read.
+    std::string hand_image(bool closed) {
+        static std::array<bool, 2> made{};
+        const std::string name = closed ? "?/lua-hand-closed" : "?/lua-hand";
+        const std::vector<uint16_t>& texels = a2ae_lua::game_font::hand(closed);
+        if (texels.empty()) {
+            return {};
         }
-        made.word = text(context, made.box, "", chip_size, look->text, 700);
-        return made;
+        if (!std::exchange(made.at(closed ? 1 : 0), true)) {
+            std::vector<char> rgba;
+            rgba.reserve(texels.size() * 4);
+            for (const uint16_t texel : texels) {
+                rgba.push_back(static_cast<char>(of_five_bits((texel >> 11) & 31)));
+                rgba.push_back(static_cast<char>(of_five_bits((texel >> 6) & 31)));
+                rgba.push_back(static_cast<char>(of_five_bits((texel >> 1) & 31)));
+                rgba.push_back(static_cast<char>((texel & 1) != 0 ? 255 : 0));
+            }
+            recompui::queue_image_from_bytes_rgba32(name, rgba, a2ae_lua::game_font::hand_side, a2ae_lua::game_font::hand_side);
+        }
+        return name;
     }
 
-    void set_pill(const Pill& made, bool on, const std::string& on_word = "On", const std::string& off_word = "Off") {
-        made.box->set_background_color(on ? look->switch_on : transparent);
-        made.box->set_border_color(on ? look->switch_on : look->switch_off);
-        if (made.star_is_game_art) {
-            made.star->set_image_color(on ? Color{ 255, 255, 255, 255 } : Color{ 255, 255, 255, 80 }); // the game's colours, or faded
-        } else {
-            made.star->set_image_color(on ? look->star_on : look->switch_off);
-        }
-        made.word->set_color(on ? look->switch_on_text : gray);
-        made.word->set_text(on ? on_word : off_word);
-    }
+    struct Panel; // stack.inc
 
-    // A row the focus can rest on: a mod, an option of a mod's menu, a command, a line of the log, or a tab. It is
-    // told of the player's moves, clicks, hovering and focus, and lit while focused, with the game's white triangle
-    // beside it.
-    class Row : public Element {
+    // A control the cursor can rest on: a button, or a row with a box at its right. It is told of the player's moves,
+    // clicks, hovering and focus, and painted for how it stands. The mouse and the controller move one cursor, as in
+    // sm64coopdx, so a control the mouse comes over takes the focus.
+    class Item : public Element {
     public:
-        std::function<void()> clicked;
-        std::function<void(NavDirection)> moved;
-        std::function<void()> focused;
-        recompui::Svg* triangle = nullptr;
+        enum class State : uint8_t { Idle, Hover, Down };
 
-        Row(ResourceId rid, Element* parent, bool with_triangle = true)
-            : Element(rid, parent, recompui::Events(EventType::Click, EventType::Hover, EventType::Focus, EventType::Navigate)) {
-            ContextId context = recompui::get_current_context();
+        std::function<void(State)> paint;
+        std::function<void()> clicked;
+        std::function<void(int)> turned;          // left (-1) or right (1): a slider's or a selection's value
+        std::function<void(float, bool)> pressed; // the mouse's button went down at that x, or was dragged there
+        std::function<bool(NavDirection)> moved;  // true where it took the move itself
+        std::function<void()> refresh;            // its value again from where it is kept
+        std::function<void()> each_frame;         // at each of the renderer's frames with its panel on top
+        std::function<std::string()> about;       // what the panel of words says of it
+        Panel* panel = nullptr; // the panel it is of, and its place there
+        size_t row = 0;
+        size_t column = 0;
+        Element* pointed_at = this; // what of it the hand points at, or nothing
+        bool off = false;   // takes no clicks, and the cursor passes over it
+
+        Item(ResourceId rid, Element* parent)
+            : Element(rid, parent, recompui::Events(EventType::Click, EventType::Hover, EventType::Focus, EventType::Navigate, EventType::MouseButton, EventType::Drag)) {
             enable_focus();
             for (const NavDirection direction : { NavDirection::Up, NavDirection::Down, NavDirection::Left, NavDirection::Right }) {
                 set_nav_none(direction);
             }
             set_display(recompui::Display::Flex);
-            set_flex_direction(recompui::FlexDirection::Row);
             set_align_items(recompui::AlignItems::Center);
             set_position(recompui::Position::Relative);
-            set_gap(12);
-            set_padding_top(9);
-            set_padding_bottom(9);
-            set_padding_right(14);
-            set_padding_left(with_triangle ? row_left : 14);
-            set_border_radius(look->row_radius);
             set_cursor(recompui::Cursor::Pointer);
             set_flex_shrink(0);
-            // A style let go of puts back only what the element sets itself, so the row sets the ground the hover and
-            // focus styles change.
-            set_background_color(transparent);
-            hover_style.set_background_color(look->hover);
-            focus_style.set_background_color(look->focus);
-            add_style(&hover_style, recompui::hover_state);
-            add_style(&focus_style, recompui::focus_state);
-            if (with_triangle) {
-                triangle = context.create_element<recompui::Svg>(this, "icons/Triangle.svg");
-                triangle->set_position(recompui::Position::Absolute);
-                triangle->set_left(14);
-                triangle->set_top(50, recompui::Unit::Percent);
-                triangle->set_margin_top(-11);
-                triangle->set_width(11);
-                triangle->set_height(22);
-                triangle->set_display(recompui::Display::None);
+        }
+
+        void repaint() {
+            if (paint) {
+                paint(off ? State::Idle : down ? State::Down : here ? State::Hover : State::Idle);
             }
         }
+        // Where the mouse pressed it, for the click that follows; nothing for a click of A or Enter.
+        std::optional<float> take_press() { return std::exchange(press_x, std::nullopt); }
 
     protected:
-        void process_event(const Event& e) override {
-            switch (e.type) {
-            case EventType::Click:
-                if (clicked) {
-                    clicked();
-                }
-                break;
-            case EventType::Hover: set_style_enabled(recompui::hover_state, std::get<recompui::EventHover>(e.variant).active); break;
-            case EventType::Focus: {
-                const bool active = std::get<recompui::EventFocus>(e.variant).active;
-                set_style_enabled(recompui::focus_state, active);
-                if (triangle != nullptr) {
-                    triangle->set_display(active ? recompui::Display::Block : recompui::Display::None);
-                }
-                if (active) {
-                    scroll_into_view();
-                    if (focused) {
-                        focused();
-                    }
-                }
-                break;
-            }
-            case EventType::Navigate:
-                if (moved) {
-                    moved(std::get<recompui::EventNavigate>(e.variant).direction);
-                }
-                break;
-            default: break;
-            }
-        }
-
-        std::string_view get_type_name() override { return "LuaMenuRow"; }
+        void process_event(const Event& e) override;
+        std::string_view get_type_name() override { return "LuaMenuItem"; }
 
     private:
-        Style hover_style;
-        Style focus_style;
+        bool here = false; // the cursor is on it
+        bool down = false;
+        std::optional<float> press_x;
     };
 
-    // The panel: told of the menu's actions (accept, back, close, tabs) and of each of the renderer's frames, for its
-    // motion and its prompts.
-    class Panel : public Element {
+    // What every panel stands on: told of the menu's actions (back, close, pages) and of each of the renderer's frames.
+    class Stage : public Element {
     public:
         std::function<void(recompui::MenuAction)> action;
         std::function<void()> frame;
 
-        Panel(ResourceId rid, Element* parent) : Element(rid, parent, recompui::Events(EventType::MenuAction, EventType::Update)) {}
+        Stage(ResourceId rid, Element* parent) : Element(rid, parent, recompui::Events(EventType::MenuAction, EventType::Update)) {}
 
     protected:
         void process_event(const Event& e) override {
@@ -318,15 +261,16 @@
             }
         }
 
-        std::string_view get_type_name() override { return "LuaMenuPanel"; }
+        std::string_view get_type_name() override { return "LuaMenuStage"; }
     };
 
     // A line to type in. RmlUi's text box hears its keys before anything else does and keeps them from the elements
-    // around it, so the panel would never hear Escape, Enter or the arrows while one has the focus. This one asks to
+    // around it, so the stage would never hear Escape, Enter or the arrows while one has the focus. This one asks to
     // hear them itself, as an element is told of its own keys even after that, and says what the menu does with them.
     class TextBox : public Element {
     public:
         std::function<void(NavDirection)> moved;
+        std::function<void()> entered;
         std::function<void(recompui::MenuAction)> action;
 
         TextBox(ResourceId rid, Element* parent)
@@ -336,14 +280,19 @@
             for (const NavDirection direction : { NavDirection::Up, NavDirection::Down, NavDirection::Left, NavDirection::Right }) {
                 set_nav_none(direction);
             }
-            set_padding(8);
-            set_border_width(1.5F);
-            set_border_radius(6);
-            set_border_color(look->faint);
-            set_font_size(body_size);
-            set_color(look->text);
-            set_min_width(60);
-            focus_style.set_border_color(look->accent);
+            if (has_game_font) {
+                set_font_family(a2ae_lua::menu_font::family);
+            }
+            set_height(row_height);
+            set_padding_left(6);
+            set_padding_right(6);
+            set_border_width(border);
+            set_font_size(has_game_font ? text_size : plain_size);
+            set_line_height(row_height - 2 * border);
+            set_background_color(of(theme().idle.fill));
+            set_border_color(of(theme().idle.edge));
+            set_color(of(theme().idle.text));
+            focus_style.set_border_color(of(theme().row_hover));
             add_style(&focus_style, recompui::focus_state);
         }
 
@@ -365,11 +314,17 @@
                     moved(std::get<recompui::EventNavigate>(e.variant).direction);
                 }
                 break;
-            case EventType::MenuAction:
-                if (action) {
-                    action(std::get<recompui::EventMenuAction>(e.variant).action);
+            case EventType::MenuAction: {
+                const recompui::MenuAction which = std::get<recompui::EventMenuAction>(e.variant).action;
+                if (which == recompui::MenuAction::Accept) {
+                    if (entered) {
+                        entered();
+                    }
+                } else if (which != recompui::MenuAction::Apply && action) { // a keyboard's F is Apply, and a letter here
+                    action(which);
                 }
                 break;
+            }
             default: break;
             }
         }
@@ -391,3 +346,8 @@
             recompui::queue_event(key);
         }
     };
+
+    // A theme's colours for a button, or a selection's box, as it stands.
+    const a2ae_lua::theme::Control& colors_of(Item::State state) {
+        return state == Item::State::Hover ? theme().hover : state == Item::State::Down ? theme().down : theme().idle;
+    }

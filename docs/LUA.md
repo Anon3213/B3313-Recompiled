@@ -16,40 +16,33 @@ that makes it and opens it) and put mods in it, laid out as sm64coopdx lays them
 `.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
 this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
 
-**The menu.** With the game paused, **L** opens the mods menu over it (sm64coopdx has R for its own, which
-B3313's pause screen uses); **F2** opens it wherever the game is. It is drawn by the program's own menus, in the look of
-the game's pause screen, its titles in the game's own HUD letters and its switches marked with the game's star (both
-read from the game as the menu opens). The pause screen says how to open it, "L MODS" in the same letters. The
-settings' Graphics tab has two other looks for it, under **Mods Menu**: **Recompiled**, in the navy and blue of the
-program's own menus, and **B3313**, its colours drained and the HUD's letters in greys. It has three tabs:
+**The menu.** With the game paused, **L** opens the menu over it (sm64coopdx has R for its own, which B3313's pause
+screen uses), as the pause screen says at its top; **F2** opens it wherever the game is. It is laid out and works as
+sm64coopdx's pause menu does, with its text in the game's dialog font, its titles in the game's HUD letters and the
+game's hand for a pointer, all read from the player's own game. Its panels:
 
 - **Mods**: the mods there are, each with a switch, which is kept (`disabled.txt` in the mods folder) and applies the
-  next time the game starts, and marks of what became of it: "Not run" for one that shares an `incompatible` tag with
-  a mod before it (the two do not both run, as in sm64coopdx: switching it on switches the other off, and says so),
-  "Stopped" for one stopped for safety (below), "Partial" for one that uses what is not here (a function not written
-  yet, an event nothing here calls, DynOS folders, sound files or `.luac` files, from its files before it runs and from
-  what it calls as it does), and "Slow" for one whose functions take 2 ms of a frame or more. Beside the list are the
-  chosen mod's details: its category and description, why it was stopped or not run, the first few things it uses that
-  are not here (all of them are in the log), its own menu (what sm64coopdx shows in its pause panel's mod menu), and
-  what it cost over the last second (thirty frames): the time a frame spent in its functions on average, leaving out
-  the time of other mods' functions it called, its slowest frame, and Lua's memory it made and holds;
+  next time the game starts. The panel at the right says what there is to know of the one the cursor is on: its
+  category and description, why it was stopped or not run (one that shares an `incompatible` tag with a mod before it
+  does not run, as in sm64coopdx: switching it on switches the other off, and says so), the first few things it uses
+  that are not here (all of them are in the log), and what it cost over the last second (thirty frames): the time a
+  frame spent in its functions on average, leaving out the time of other mods' functions it called, its slowest frame,
+  and Lua's memory it made and holds;
 - **Commands**: a line to type a chat command in, and the commands mods have;
-- **Log**: what mods printed and where their scripts failed.
+- **Options**: the program's display and sound settings, its controls, and under **Misc** whether popups show, the
+  menu's own look (in the screen's middle or at its left, and six themes: B3313's and sm64coopdx's five), the
+  **Console**, which has what mods printed and where their scripts failed, and the program's version;
+- **Mod Menus**, or the mod's own name where only one has a menu: what its `hook_mod_menu_*` functions put there.
 
-The stick, the D-pad or the arrow keys move, and go on moving while held: up and down within a column, right into the
-chosen mod's details and left back to the list, up from the top to the tabs. The shoulder buttons change tabs too. A,
-Enter or Space chooses: it switches a mod, presses a mod's button, switches a checkbox, and takes a slider, which Left
-and Right then change until A or B lets it go. B goes back to the list from a mod's details, and closes the menu from
-the list. Escape, Start or F2 closes it. A command chosen with the controller is run as it is; chosen with the keyboard
-or the mouse, it is put in the line, where what follows its name is typed before Enter. With the mouse, a click does
-what A does, and a click on a slider's bar sets it there. The bottom of the menu shows the buttons or keys of
-whichever was used last. While the menu is open the game reads its controller as untouched, and Escape and the
-controller's Back close it instead of opening the settings. Typing takes text as the keyboard's own layout gives it.
-With Extended Multiplayer its own keys still work while the menu is open: T and / open its chat, so there a command's
-name is better chosen than typed.
+The stick, the D-pad or the arrow keys move the cursor, and Left and Right change a choice or a slider. A, Enter or
+Space chooses; B or Escape goes back a panel, and out of the menu from the first; Start or F2 closes it. The mouse
+points and clicks. A command chosen with the controller is run as it is; chosen with the keyboard or the mouse, it is
+put in the line, where what follows its name is typed before Enter. While the menu is open the game reads its
+controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer its own
+keys still work while the menu is open: T and / open its chat, so there a command's name is better chosen than typed.
 
-**What mods say.** A line a mod says in the chat is shown at the lower left for ten seconds, and a popup at the upper
-right for six, each on the black of the game's dialog boxes, a popup with the game's star before it. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
+**What mods say.** A line a mod says in the chat is shown at the window's lower left for ten seconds, and a popup at
+its upper right for six, both as sm64coopdx shows them. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in
 sm64coopdx, and the fault is in the menu's log as `<the mod> (<what it was running>): <the fault>`. The mod is the one
 whose code raised the fault, found on Lua's stack as it is raised (so a mod calling another's function that fails
 does not take the blame), or for a call that ran out of memory, the mod whose call it was. All of it is also in
@@ -165,7 +158,7 @@ console's own, recompiled, with its memory as the console had it. So:
   surface's.
 
 Where it differs in small ways: `HOOK_ON_HUD_RENDER` is also called at the game's menus; another player's name is as
-Extended Multiplayer's list has it, which may have their health or the session's timer after it; a chat command that
+Extended Multiplayer's list has it, which may have the session's timer after it; a chat command that
 does not return true is answered with what the mod says of the command, where sm64coopdx says it does not know it; an
 inputbox tells its mod when Enter is pressed, not at each letter; a game function given a `nil` pointer that is not to
 a struct (a bare `void *`) is still called; of two mods switched on that share an `incompatible` tag (in `disabled.txt`

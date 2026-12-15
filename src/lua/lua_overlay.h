@@ -89,10 +89,9 @@ namespace a2ae_lua::overlay {
         bool paused = false;
     };
 
-    // The menu's sounds, Super Mario 64's own: moving to another row, choosing one, opening and closing the menu,
-    // going into a mod's details and out of them, and something refused.
-    // The last three are sm64coopdx's for another's line of the chat, one's own, and a popup.
-    enum class Sound : uint8_t { Move, Choose, Open, Close, In, Out, Refuse, MessageIn, MessageOut, Popup };
+    // Sounds of Super Mario 64's own, where sm64coopdx plays them: a panel of the menu opened or left or a button
+    // pressed, another's line of the chat, one's own, and a popup.
+    enum class Sound : uint8_t { Choose, MessageIn, MessageOut, Popup };
 
     // Pictures of the game's own HUD, as its memory holds them when the menu opens: 16 by 16 texels of RGBA 5551 each,
     // its font's letters by character (those the game has) and its star, empty if the game has none loaded.
@@ -106,7 +105,6 @@ namespace a2ae_lua::overlay {
         bool in_game = false; // the game has their state: they are in a level, which `level` and `area` say
         int level = 0;
         int area = 0;
-        uint8_t health = 0;     // 0 for not told, else one more than the wedges of their power meter
         bool on_screen = false; // their Mario is drawn this frame and the place over his head is ahead of the camera
         float x = 0;            // that place on the screen, in the game's pixels
         float y = 0;
@@ -153,8 +151,8 @@ namespace a2ae_lua::overlay {
 
     // A line for the chat, shown ten seconds as sm64coopdx shows one. Its colour marks colour what follows them.
     void message(const std::string& line);
-    // A popup, at the upper right for six seconds.
-    void popup(const std::string& text);
+    // A popup, at the upper right for six seconds, as high as `lines` lines need.
+    void popup(const std::string& text, int lines);
     // The session's chat as the bridge gives it (lua_net.h): its lines among the mods' own, what is shown of it besides
     // them, and its popups.
     void chat_line(const net::ChatLine& line);

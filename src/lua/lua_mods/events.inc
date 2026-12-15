@@ -98,9 +98,16 @@
         const size_t space = line.find(' ');
         const std::string name = line.substr(0, space);
         const size_t rest = space == std::string::npos ? std::string::npos : line.find_first_not_of(' ', space);
-        const auto found = chat_commands.find(name);
+        auto found = chat_commands.find(name);
+        if (found == chat_commands.end()) { // in other letter case, as the bridge takes it too
+            found = std::find_if(chat_commands.begin(), chat_commands.end(), [&name](const auto& command) {
+                return std::equal(name.begin(), name.end(), command.first.begin(), command.first.end(), [](unsigned char a, unsigned char b) {
+                    return std::tolower(a) == std::tolower(b);
+                });
+            });
+        }
         if (found == chat_commands.end()) {
-            overlay::message("Unrecognized chat command: /" + name);
+            overlay::message("Unrecognized chat command. (/help)");
             return;
         }
         lua_State* L = state;
@@ -140,13 +147,7 @@
         // The menu's sounds, by include/sounds.h's numbers (US), with SOUND_STATUS_WAITING set as play_sound wants it.
         uint32_t id = 0;
         switch (sound) {
-        case overlay::Sound::Move: id = 0x7000F881; break;   // SOUND_MENU_CHANGE_SELECT
-        case overlay::Sound::Choose: id = 0x70110081; break; // SOUND_MENU_CLICK_FILE_SELECT
-        case overlay::Sound::Open: id = 0x7002FF81; break;   // SOUND_MENU_PAUSE
-        case overlay::Sound::Close: id = 0x7003FF81; break;  // SOUND_MENU_PAUSE_2
-        case overlay::Sound::In: id = 0x70060081; break;     // SOUND_MENU_CAMERA_ZOOM_IN
-        case overlay::Sound::Out: id = 0x70070081; break;    // SOUND_MENU_CAMERA_ZOOM_OUT
-        case overlay::Sound::Refuse: id = 0x700E0081; break; // SOUND_MENU_CAMERA_BUZZ
+        case overlay::Sound::Choose: id = 0x70110081; break;     // SOUND_MENU_CLICK_FILE_SELECT
         case overlay::Sound::MessageIn: id = 0x70040081; break;  // SOUND_MENU_MESSAGE_APPEAR
         case overlay::Sound::MessageOut: id = 0x70050081; break; // SOUND_MENU_MESSAGE_DISAPPEAR
         case overlay::Sound::Popup: id = 0x70080081; break;      // SOUND_MENU_PINCH_MARIO_FACE
@@ -191,7 +192,6 @@
             seen.in_game = true;
             seen.level = static_cast<int16_t>(read_u16(slot + link::player_slot_level_num_offset));
             seen.area = read_u8(slot + link::player_slot_area_index_offset);
-            seen.health = told_health(index);
             const uint32_t object = player_is_here(index) ? puppet_object(slot) : 0;
             if (object == 0 || read_u16(object + active) == 0 || (read_u16(object + node_flags) & render_active) == 0) {
                 continue;
@@ -234,7 +234,8 @@
             read_hud_art,
             [](char c) {
                 const lua_Integer index = hud_index(c);
-                return index >= 0 ? hud_picture(0, index) : 0;
+                const uint32_t picture = index >= 0 ? hud_picture(0, index) : 0;
+                return picture != 0 ? to_virtual(picture) : 0;
             },
             read_scene,
         };
@@ -253,7 +254,8 @@
     // The game's three controllers as read this frame, with nothing pressed: struct Controller up to its buttons.
     void still_controllers() {
         constexpr uint32_t read_part = 0x14;
-        const uint32_t size = data::types[type_controller].size;
+        // Found here, as type_controller is set only where mods run and the menu opens without any.
+        static const uint32_t size = data::types[type_index("Controller")].size;
         for (uint32_t controller = 0; controller < 3; controller++) {
             for (uint32_t at = 0; at < read_part; at += 4) {
                 write_u32(controllers + controller * size + at, 0);
@@ -349,3 +351,11 @@
         bool outermost;
         std::chrono::steady_clock::time_point begun;
     };
+
+    // The menu and the list of players take the controllers before the game sees them.
+    void take_menu_buttons() {
+        if (overlay::input(read_pad(), list_handlers())) {
+            still_controllers();
+        }
+        take_list_button();
+    }

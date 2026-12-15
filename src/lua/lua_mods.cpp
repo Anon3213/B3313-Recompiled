@@ -4,6 +4,7 @@
 #include "game_font.h"
 #include "lua_api.h"
 #include "lua_draw.h"
+#include "lua_menu.h"
 #include "lua_modlist.h"
 #include "lua_net.h"
 #include "lua_overlay.h"
@@ -298,6 +299,7 @@ namespace {
 
 void a2ae_lua::set_program_version(std::string_view version) {
     program_version = version;
+    menu::set_version(version);
 }
 
 void a2ae_lua::note_crash() {
@@ -391,11 +393,12 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
         start(rdram);
     }
     if (state == nullptr) {
+        // With no mods there are still the chat and the menu.
         if (chat_alone && hook == FrameListEndBegin) {
             overlay::draw(list_handlers());
             call_drawn_list();
         } else if (chat_alone && hook == ControllersEnd) {
-            take_list_button();
+            take_menu_buttons();
         }
         game_ctx = outer;
         return;
@@ -474,10 +477,7 @@ void a2ae_lua::run_game_hook(uint8_t* rdram, recomp_context* ctx, size_t hook) {
     case ControllersEnd:
         // The game has read its controllers. The list over the game takes them first, and while it is open the
         // game reads them as untouched; the list of players is held up by them.
-        if (overlay::input(read_pad(), list_handlers())) {
-            still_controllers();
-        }
-        take_list_button();
+        take_menu_buttons();
         break;
     case GravityBegin:
         // apply_gravity(m): an action's gravity function is run in its place, unless it answers -1.
