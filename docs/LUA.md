@@ -33,14 +33,18 @@ game's hand for a pointer, all read from the player's own game. Its panels:
 - **Options**: the program's controls, display and sound settings and texture packs, and under **Misc** whether popups show, the
   menu's own look (in the screen's middle or at its left, and six themes: B3313's and sm64coopdx's five), the
   **Console**, which has what mods printed and where their scripts failed, and the program's version;
+- **Player**, **Players** and **Session**, in a session of Extended Multiplayer newer than 0.7.0: the player's name and
+  colours, the others, the games, travel, the rules and the timer, each done by a command of the session's chat, so the
+  server judges it by the player's role;
 - **Mod Menus**, or the mod's own name where only one has a menu: what its `hook_mod_menu_*` functions put there.
 
 The stick, the D-pad or the arrow keys move the cursor, and Left and Right change a choice or a slider. A, Enter or
 Space chooses; B or Escape goes back a panel, and out of the menu from the first; Start, Back (View) or F2 closes it. The mouse
 points and clicks. A command chosen with the controller is run as it is; chosen with the keyboard or the mouse, it is
 put in the line, where what follows its name is typed before Enter. While the menu is open the game reads its
-controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer its own
-keys still work while the menu is open: T and / open its chat, so there a command's name is better chosen than typed.
+controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer 0.7.0
+its own keys still work while the menu is open: T and / open its chat, so there a command's name is better chosen than
+typed. A newer one leaves the keys to the menu.
 
 **What mods say.** A line a mod says in the chat is shown at the window's lower left for ten seconds, and a popup at
 its upper right for six, both as sm64coopdx shows them. When a mod's script fails, `'<the mod>' has script errors!` is shown at the top for five seconds, as in

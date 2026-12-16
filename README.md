@@ -108,7 +108,9 @@ On a controller, Xbox A, X, the right trigger and the stick clicks are left free
 Press Esc, or Back on a controller, to open the menu. Everything is in it, for the mouse, the keyboard and a controller
 alike, and the panel at the right says what each setting does. **Options** has the controls, the display, the sound, the
 texture packs (`.rtz` files) and the menu's own look. A setting that can make the game look or play wrong asks before you
-first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Display**:
+first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. In a session of Extended
+Multiplayer newer than 0.7.0 the menu also has your name and colours, the other players, the games, warps, the rules and
+the timer, and **Chat and Map** under **Options**. Under **Display**:
 
 - **Framerate** starts at **Original**: the game's own 30 frames a second. **Display** and **Manual** draw extra frames
   in between for smoother motion. Only the text boxes, menus and screen transitions are marked up for that, so some
