@@ -17,7 +17,9 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -388,6 +390,7 @@ void a2ae_lua::menu::hide() {
         return;
     }
     view.context.open();
+    stop_awaiting();
     for (const auto& panel : view.stack) { // a question left unanswered is answered no
         if (const std::function<void()> left = std::exchange(panel->left, {})) {
             left();
@@ -439,5 +442,5 @@ a2ae_lua::menu::Asked a2ae_lua::menu::take_asked() {
 }
 
 void a2ae_lua::menu::tell(std::string title, std::string words) {
-    ask_later({ std::move(title), std::move(words), {}, "OK", {}, {} });
+    ask_later({ std::move(title), std::move(words), {}, "OK", {}, {}, false });
 }

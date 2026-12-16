@@ -12,8 +12,7 @@
     constexpr float bind_glyph_size = 26;
     constexpr float bind_gap = 8;
 
-    bool keyboard_binds = false;    // which device's bindings the panels show
-    const Item* awaiting = nullptr; // the box whose key is waited for
+    bool keyboard_binds = false; // which device's bindings the panels show
 
     recompinput::InputDevice bind_device() {
         return keyboard_binds ? recompinput::InputDevice::Keyboard : recompinput::InputDevice::Controller;
@@ -125,7 +124,7 @@
         box->set_overflow(recompui::Overflow::Hidden);
         Label* label = text(view.context, box, "");
         box->paint = [box, label, input, which](Item::State state) {
-            const bool waits = awaiting == box;
+            const bool waits = view.awaiting == box;
             const auto& control = colors_of(waits ? Item::State::Down : state);
             box->set_background_color(of(control.fill));
             box->set_border_color(of(control.edge));
@@ -147,18 +146,18 @@
         };
         box->clicked = [box, input, which]() {
             sound(Sound::Choose);
-            awaiting = box;
+            view.awaiting = box;
             binding::start_scanning(0, input, static_cast<int>(which), bind_device());
             box->repaint();
         };
         box->each_frame = [box]() {
-            if (awaiting == box && !binding::is_binding()) {
-                awaiting = nullptr;
+            if (view.awaiting == box && !binding::is_binding()) {
+                view.awaiting = nullptr;
                 binds_changed();
             }
         };
         box->about = [box, about]() {
-            if (awaiting != box) {
+            if (view.awaiting != box) {
                 return about();
             }
             return std::string{ keyboard_binds ? "Press a key.\n\nEscape keeps the one there was."

@@ -25,6 +25,7 @@
         size_t page_row = 0; // the row of the buttons that turn the page, with more than one
         int turned = 0;      // the way its page was just turned, for the cursor to go to that button
         bool stale = false;  // to be built again
+        bool of_base = false; // it asks what RecompFrontend does, which may take it away (ask.inc)
     };
 
     struct Menu {
@@ -42,6 +43,7 @@
         bool mouse = false;  // the mouse moved it there
         bool placing = false; // it is yet to come to where its panel has it
         bool typing = false; // a text box has the keys
+        const Item* awaiting = nullptr; // the box a key or button is waited for, to bind it (controls.inc)
         std::array<Element*, 2> hands{}; // open and closed, where the game's were read
         int mouse_x = 0;                 // where the mouse last was
         int mouse_y = 0;
@@ -185,9 +187,21 @@
         }
     }
 
+    // No key or button is waited for any more: the next one pressed would be bound, in the game too.
+    void stop_awaiting() {
+        if (view.awaiting != nullptr) {
+            recompinput::binding::stop_scanning();
+            view.awaiting = nullptr;
+        }
+    }
+
     void remove_panel(Panel& panel) {
-        if (std::find(panel.items.begin(), panel.items.end(), view.at) != panel.items.end()) {
+        const auto has = [&panel](const Item* item) { return std::find(panel.items.begin(), panel.items.end(), item) != panel.items.end(); };
+        if (has(view.at)) {
             view.at = nullptr;
+        }
+        if (has(view.awaiting)) {
+            stop_awaiting();
         }
         for (Element* element : { panel.frame, panel.side }) {
             if (element != nullptr) {

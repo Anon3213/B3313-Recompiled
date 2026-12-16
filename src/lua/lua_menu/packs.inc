@@ -9,6 +9,7 @@
     std::vector<PackDetails> packs() {
         if (packs_changed.exchange(false) && !ultramodern::is_game_started()) {
             recomp::mods::scan_mods();
+            make_all_stale(); // a pack's panel above holds what the scan made anew
         }
         return recomp::mods::get_all_mod_details(recompui::get_game_mod_id());
     }
