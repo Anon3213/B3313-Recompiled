@@ -148,6 +148,11 @@
             };
         }
         page_buttons(panel);
+        button(panel, "Open Mods Folder", []() {
+            std::error_code error;
+            std::filesystem::create_directories(a2ae_lua::modlist::folder(), error);
+            open_folder(a2ae_lua::modlist::folder());
+        });
         back_button(panel);
     }
 
@@ -262,138 +267,6 @@
         };
     }
 
-    // ---- The program's settings ----
-
-    // A description as a settings tab gives it, in RmlUi's markup, as plain words.
-    std::string without_markup(const std::string& words) {
-        std::string plain;
-        for (size_t at = 0; at < words.size(); at++) {
-            if (words[at] != '<') {
-                plain += words[at];
-                continue;
-            }
-            const size_t end = words.find('>', at);
-            if (end == std::string::npos) {
-                break;
-            }
-            if (words.compare(at, 3, "<br") == 0) {
-                plain += '\n';
-            }
-            at = end;
-        }
-        return plain;
-    }
-
-    // Which of a tab's settings are shown and which can be used, as changing one may hide or disable another.
-    std::string seen_of(const recomp::config::Config& config) {
-        std::string seen;
-        for (size_t at = 0; at < config.get_config_schema().options.size(); at++) {
-            seen += config.is_config_option_hidden(at) ? 'h' : config.is_config_option_disabled(at) ? 'd' : 's';
-        }
-        return seen;
-    }
-
-    // A control for one of a tab's settings, which takes effect and is saved as it is changed.
-    void add_setting(Panel& panel, recomp::config::Config& config, size_t at) {
-        namespace settings = recomp::config;
-        const settings::ConfigOption& option = config.get_config_schema().options[at];
-        const std::string id = option.id;
-        settings::Config* const tab = &config;
-        Panel* const here = &panel;
-        const auto set = [tab, here, id](settings::ConfigValueVariant value) {
-            const std::string seen = seen_of(*tab);
-            tab->update_option_value(id, std::move(value));
-            tab->save_config();
-            here->stale = here->stale || seen_of(*tab) != seen;
-        };
-        Item* item = nullptr;
-        switch (option.type) {
-        case settings::ConfigOptionType::Enum: {
-            const auto among = std::get<settings::ConfigOptionEnum>(option.variant).options;
-            if (among.empty()) {
-                return;
-            }
-            Choices choices;
-            choices.count = among.size();
-            choices.value = [tab, id, among]() -> size_t {
-                const auto value = std::get<uint32_t>(tab->get_option_value(id));
-                const auto found = std::find_if(among.begin(), among.end(), [value](const auto& choice) { return choice.value == value; });
-                return found == among.end() ? 0 : static_cast<size_t>(found - among.begin());
-            };
-            choices.name = [among](size_t which) { return among[which].name; };
-            choices.allowed = [tab, at](size_t which) { return !tab->get_enum_option_disabled(at, static_cast<uint32_t>(which)); };
-            item = selection(panel, option.name, choices, [among, set](size_t which) { set(among[which].value); });
-            break;
-        }
-        case settings::ConfigOptionType::Number: {
-            const auto& range = std::get<settings::ConfigOptionNumber>(option.variant);
-            item = slider(panel, option.name, { range.min, range.max, range.step }, [tab, id]() { return std::get<double>(tab->get_option_value(id)); },
-                          [decimals = range.precision, percent = range.percent](double value) { return number(value, decimals, percent); },
-                          [set](double value) { set(value); });
-            break;
-        }
-        case settings::ConfigOptionType::Bool:
-            item = checkbox(panel, option.name, [tab, id]() { return std::get<bool>(tab->get_option_value(id)); }, [set](bool on) { set(on); });
-            break;
-        default: return;
-        }
-        item->off = config.is_config_option_disabled(at);
-        item->about = [tab, at]() {
-            const std::string details = tab->get_enum_option_details(at);
-            return without_markup(tab->get_option(at).description) + (details.empty() ? "" : "\n\n" + details);
-        };
-    }
-
-    void build_settings(Panel& panel, const std::string& title, recomp::config::Config& config) {
-        begin(panel, title);
-        begin_side(panel);
-        std::vector<size_t> visible;
-        for (size_t at = 0; at < config.get_config_schema().options.size(); at++) {
-            if (!config.is_config_option_hidden(at)) {
-                visible.push_back(at);
-            }
-        }
-        const Part part = page_of(panel, visible.size(), rows_on_a_page);
-        for (size_t place = part.first; place < part.end; place++) {
-            add_setting(panel, config, visible[place]);
-        }
-        page_buttons(panel);
-        back_button(panel);
-    }
-
-    void build_display(Panel& panel) {
-        build_settings(panel, "Display", recompui::config::get_graphics_config());
-    }
-
-    void build_sound(Panel& panel) {
-        build_settings(panel, "Sound", recompui::config::get_sound_config());
-    }
-
-    // One of the menu's own settings, kept in the General tab.
-    void add_general(Panel& panel, const char* id) {
-        recomp::config::Config& config = recompui::config::get_general_config();
-        const auto& places = config.get_config_schema().options_by_id;
-        if (const auto found = places.find(id); found != places.end()) {
-            add_setting(panel, config, found->second);
-        }
-    }
-
-    void build_look(Panel& panel) {
-        begin(panel, "Menu");
-        add_general(panel, a2ae_lua::theme::centered_option);
-        add_general(panel, a2ae_lua::theme::theme_option);
-        back_button(panel);
-    }
-
-    // The program's own settings menu on its tab for the controls, in this menu's place.
-    void open_controls() {
-        sound(Sound::Choose);
-        act({ Action::What::Close, {}, {}, {}, {} });
-        recompui::hide_context(view.context);
-        recompui::config::set_tab(recompui::config::controls::id);
-        recompui::config::open();
-    }
-
     // ---- The first panels ----
 
     void build_info(Panel& panel) {
@@ -410,27 +283,22 @@
         add_general(panel, a2ae_lua::theme::popups_off_option);
         button(panel, "Menu Options", []() { push(build_look); });
         button(panel, "Console", []() { push(build_console); });
+        button(panel, "Open User Folder", []() { open_folder(recomp::get_config_path()); });
         button(panel, "Information", []() { push(build_info); });
         back_button(panel);
     }
 
     void build_options(Panel& panel) {
         begin(panel, "Options");
-        button(panel, "Controls", open_controls);
+        button(panel, "Controls", []() {
+            keyboard_binds = !recompui::get_cont_active();
+            push(build_controls);
+        });
         button(panel, "Display", []() { push(build_display); });
         button(panel, "Sound", []() { push(build_sound); });
+        button(panel, "Texture Packs", []() { push(build_packs); });
         button(panel, "Misc", []() { push(build_misc); });
         back_button(panel);
-    }
-
-    void build_quit(Panel& panel) {
-        begin(panel, "Quit");
-        paragraph(panel, "Are you sure you want to quit?")->set_text_align(recompui::TextAlign::Center);
-        Element* pair = pair_in(panel);
-        Item* no = button_in(panel, pair, "No", Way::Back, false, pop);
-        Item* yes = button_in(panel, pair, "Yes", Way::On, true, []() { ultramodern::quit(); });
-        no->set_width(pair_share, recompui::Unit::Percent);
-        yes->set_width(pair_share, recompui::Unit::Percent);
     }
 
     // The program's mark, at the foot of the first panel.
@@ -465,6 +333,20 @@
             button(panel, "Mod Menus", []() { push(build_mod_menus); });
         }
         button(panel, "Resume", []() { act({ Action::What::Close, {}, {}, {}, {} }); });
-        button(panel, "Quit", []() { push(build_quit); }, Way::Back);
+        button(panel, "Quit", ask_to_quit, Way::Back);
+        add_brand(panel);
+    }
+
+    // The start screen's, in place of the pause panel: no game runs yet.
+    void build_start(Panel& panel) {
+        begin(panel, "B3313");
+        if (!view.contents.play.empty()) {
+            paragraph(panel, view.contents.play)->set_text_align(recompui::TextAlign::Center);
+            button(panel, "Play", []() { act({ Action::What::Play, {}, {}, {}, {} }); });
+        }
+        button(panel, "Load ROM", []() { act({ Action::What::LoadRom, {}, {}, {}, {} }); });
+        button(panel, "Mods", []() { push(build_mods); });
+        button(panel, "Options", []() { push(build_options); });
+        button(panel, "Quit", ask_to_quit, Way::Back);
         add_brand(panel);
     }

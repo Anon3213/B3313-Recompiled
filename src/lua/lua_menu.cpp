@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -30,9 +32,14 @@
 #include "SDL2/SDL.h"
 #endif
 
+#include "librecomp/game.hpp"
+#include "librecomp/mods.hpp"
+#include "recompinput/input_binding.h"
+#include "recompinput/profiles.h"
 #include "recompinput/recompinput.h"
 #include "recompui/config.h"
 #include "recompui/recompui.h"
+#include "recompui/renderer.h"
 #include "ultramodern/ultramodern.hpp"
 
 #include "core/ui_context.h"
@@ -46,8 +53,10 @@
 #include "../../lib/xbrz/xbrz.h"
 #include "game_font.h"
 #include "lua_draw.h"
+#include "lua_modlist.h"
 #include "lua_theme.h"
 #include "menu_font.h"
+#include "risky_settings.h"
 
 namespace {
     using a2ae_lua::menu::Action;
@@ -74,6 +83,14 @@ namespace {
 
 #include "lua_menu/stack.inc"
 
+#include "lua_menu/ask.inc"
+
+#include "lua_menu/settings.inc"
+
+#include "lua_menu/controls.inc"
+
+#include "lua_menu/packs.inc"
+
 #include "lua_menu/panels.inc"
 
     void menu_action(recompui::MenuAction action) {
@@ -92,12 +109,6 @@ namespace {
         case recompui::MenuAction::TabLeft: turn_page(top(), false); break;
         case recompui::MenuAction::TabRight: turn_page(top(), true); break;
         default: break;
-        }
-    }
-
-    void make_all_stale() {
-        for (const auto& panel : view.stack) {
-            panel->stale = true;
         }
     }
 
@@ -249,6 +260,7 @@ namespace {
         }
         take_game_font();
         watch_mouse();
+        show_prompt();
         if (view.built_theme != &theme() || view.built_centered != a2ae_lua::theme::centered()) {
             view.built_theme = &theme();
             view.built_centered = a2ae_lua::theme::centered();
@@ -271,6 +283,7 @@ namespace {
     std::string shape_of(const Contents& contents) {
         std::string shape;
         const auto add = [&shape](const std::string& part) { shape += part + '\n'; };
+        add(contents.play);
         for (const ModRow& mod : contents.mods) {
             add(mod.id);
             add(mod.name);
@@ -356,9 +369,13 @@ bool a2ae_lua::menu::show(const Contents& contents) {
     view.context.open();
     build_stage();
     apply(contents);
-    push(build_pause);
-    top().row = 1; // Options, where sm64coopdx's cursor begins
-    place_cursor(top());
+    if (contents.before_game) {
+        push(build_start);
+    } else if (!show_prompt()) {
+        push(build_pause);
+        top().row = 1; // Options, where sm64coopdx's cursor begins
+        place_cursor(top());
+    }
     view.context.close();
     if (!recompui::is_context_shown(view.context)) {
         recompui::show_context(view.context, "");
@@ -367,9 +384,21 @@ bool a2ae_lua::menu::show(const Contents& contents) {
 }
 
 void a2ae_lua::menu::hide() {
-    if (view.context != ContextId::null() && recompui::is_context_shown(view.context)) {
-        recompui::hide_context(view.context);
+    if (!shown()) {
+        return;
     }
+    view.context.open();
+    for (const auto& panel : view.stack) { // a question left unanswered is answered no
+        if (const std::function<void()> left = std::exchange(panel->left, {})) {
+            left();
+        }
+    }
+    view.context.close();
+    recompui::hide_context(view.context);
+}
+
+bool a2ae_lua::menu::shown() {
+    return view.context != ContextId::null() && recompui::is_context_shown(view.context);
 }
 
 void a2ae_lua::menu::update(const Contents& contents) {
@@ -388,4 +417,27 @@ std::vector<Action> a2ae_lua::menu::take_actions() {
 
 void a2ae_lua::menu::set_version(std::string_view version) {
     program_version = version;
+}
+
+void a2ae_lua::menu::take_over() {
+    recompui::set_own_menus({
+        .open_settings = []() { menu_asked.store(Clock::now().time_since_epoch().count()); },
+        .ask_quit = window_closed,
+        .open_prompt = [](recompui::Prompt prompt) { ask_of_base(std::move(prompt)); },
+        .close_prompt = withdraw_prompt,
+        .is_prompt_open = prompt_open,
+        .mods_changed = []() { packs_changed.store(true); },
+    });
+}
+
+a2ae_lua::menu::Asked a2ae_lua::menu::take_asked() {
+    const Clock::time_point asked{ Clock::duration{ menu_asked.exchange(0) } };
+    if (prompt_waits()) {
+        return Asked::Prompt;
+    }
+    return Clock::now() - asked < std::chrono::seconds{ 1 } ? Asked::Menu : Asked::Nothing;
+}
+
+void a2ae_lua::menu::tell(std::string title, std::string words) {
+    ask_later({ std::move(title), std::move(words), {}, "OK", {}, {} });
 }

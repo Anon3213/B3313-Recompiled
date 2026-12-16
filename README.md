@@ -66,11 +66,11 @@ through the panel or the command-line bridge.
 3. Press **Load ROM** and pick your multiplayer ROM. The panel keeps it in
    `%APPDATA%\B3313 Extended Multiplayer\game\`, as `B3313 Extended Multiplayer.z64` for A2AE and under the version's
    name for the others.
-4. Press **Play** with the version's short name: **Play A2AE**, **Play 1.0.2** or **Play 1.0.2 Unabandoned**. The
-   program remembers the ROMs you load and offers the one you loaded last, so next time you only need that button. To
-   play another version, load its ROM again.
+4. Press **Play**. The name over it says which version it starts: the program remembers the ROMs you load and offers
+   the one you loaded last, so next time you only need that button. To play another version, load its ROM again.
 
-You can skip the launcher with `B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"`, which checks the ROM
+The start screen is the same menu you have in the game, so you can set your controls, display, mods and texture packs
+before you play. You can skip it with `B3313LiveRecompiled.exe --rom "<path to the multiplayer ROM>"`, which checks the ROM
 and starts its version at once. `--window 1280x960` sets the size of the window it opens.
 
 ## Mods
@@ -85,8 +85,8 @@ them and how much of sm64coopdx's API is here.
 
 ## Controls
 
-A controller and the keyboard both work. These are the defaults; change them in the **Controls** menu, and your
-changes are kept.
+A controller and the keyboard both work. These are the defaults; change them in the menu under **Options**, **Controls**, and
+your changes are kept.
 
 | N64 | Controller (Xbox labels) | Keyboard |
 |---|---|---|
@@ -98,15 +98,17 @@ changes are kept.
 | Start | Start | Enter |
 | C buttons | Right stick | Arrow keys |
 | D-pad | D-pad | I J K L |
-| Open the settings | Back (View) | Esc |
+| Open the menu | Back (View), or L while paused | Esc, or E while paused |
 | Show the players (hold) | D-pad down | Tab |
-| Open the pause menu | L while paused | F2 |
 
 On a controller, Xbox A, X, the right trigger and the stick clicks are left free in the game.
 
 ## Settings
 
-Press Esc, or Back on a controller, to open the settings. Most settings are on the **Graphics** tab:
+Press Esc, or Back on a controller, to open the menu. Everything is in it, for the mouse, the keyboard and a controller
+alike, and the panel at the right says what each setting does. **Options** has the controls, the display, the sound, the
+texture packs (`.rtz` files) and the menu's own look. A setting that can make the game look or play wrong asks before you
+first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Display**:
 
 - **Framerate** starts at **Original**: the game's own 30 frames a second. **Display** and **Manual** draw extra frames
   in between for smoother motion. Only the text boxes, menus and screen transitions are marked up for that, so some

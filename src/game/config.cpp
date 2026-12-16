@@ -22,6 +22,7 @@
 #include "sm64.h"
 #ifdef A2AE_LIVE
 #include "../lua/lua_theme.h"
+#include "../lua/risky_settings.h"
 #endif
 
 namespace {
@@ -70,6 +71,9 @@ namespace {
         general.add_option_change_callback(theme::popups_off_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_popups_off(std::get<bool>(now));
         });
+        for (const a2ae_lua::risky::Setting& risk : a2ae_lua::risky::settings) {
+            general.add_bool_option(risk.warned, risk.warned, "Whether the player was warned of it.", false, true);
+        }
     }
 #endif
 }
@@ -144,7 +148,7 @@ void sm64::init_config() {
     recompui::config::create_sound_tab();
     recompui::config::create_mods_tab();
 
-    // Framerate starts at Original, the game's own 30 frames a second, where RecompFrontend's default is Display:
+    // Framerate starts at Original (its safe value in src/lua/risky_settings.h too), the game's own 30 frames a second, where RecompFrontend's default is Display:
     // drawing frames between the game's needs the scene tagged for RT64's interpolation, which the game's own code
     // does not do, so between frames Mario's parts, the sky's wrap and snow may jump. A
     // player may still choose Display or Manual. RecompFrontend's default can only be set where it adds the option,

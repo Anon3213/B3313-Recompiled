@@ -208,6 +208,7 @@
         size_t row = 0;
         size_t column = 0;
         Element* pointed_at = this; // what of it the hand points at, or nothing
+        Label* words = nullptr;     // of a row: its words at the left
         bool off = false;   // takes no clicks, and the cursor passes over it
 
         Item(ResourceId rid, Element* parent)

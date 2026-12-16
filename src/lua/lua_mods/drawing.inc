@@ -224,7 +224,7 @@
             return texels;
         };
         overlay::HudArt art;
-        for (char c = 'A'; c <= 'Z'; c++) {
+        for (const char c : std::string_view{ "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" }) {
             if (std::vector<uint16_t> texels = picture(c); !texels.empty()) {
                 art.letters.emplace(c, std::move(texels));
             }

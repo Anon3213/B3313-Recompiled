@@ -512,7 +512,7 @@
         lua_setfield(L, LUA_REGISTRYINDEX, "b3313.current_mod");
         call_event(ON_MODS_LOADED, 0);
         net::start(session_listener);
-        constexpr const char* opens = "F2, or L while paused, opens the menu";
+        constexpr const char* opens = "Escape, or L while paused, opens the menu";
         if (stopped.before) {
             const std::string when = when_it_stopped(stopped);
             say("The game stopped last time" + when + ", so no mod runs this time");

@@ -74,6 +74,181 @@ index 24d499f..2269078 100644
          if (!recompinput::game_input_disabled()) {
              auto check_buttons = [&](int profile_index) {
                  if (profile_index < 0) {
+diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
+index 30c463b..3551239 100644
+--- a/recompui/include/recompui/recompui.h
++++ b/recompui/include/recompui/recompui.h
+@@ -89,6 +89,31 @@ namespace recompui {
+     );
+     void close_prompt();
+     bool is_prompt_open();
++
++    // What open_choice_prompt, open_info_prompt and open_notification ask to be shown. No `confirm` is a prompt that only
++    // tells something, and no `cancel` either is one the player can't answer, which close_prompt takes away.
++    struct Prompt {
++        std::string title;
++        std::string words;
++        std::string confirm;
++        std::string cancel;
++        std::function<void()> confirmed;
++        std::function<void()> cancelled;
++    };
++
++    // The menus of a game that has its own in place of the settings window and the prompts: once set, whatever would
++    // open one of those here calls these instead, and neither is ever shown. They are called on whichever thread asks,
++    // some with a lock of recompui's held, so they only note what is asked.
++    struct OwnMenus {
++        std::function<void()> open_settings;        // Escape, or the controller's menu button, in the game
++        std::function<void()> ask_quit;             // the player closed the window
++        std::function<void(Prompt)> open_prompt;    // in place of the prompt open before, if one is
++        std::function<void()> close_prompt;
++        std::function<bool()> is_prompt_open;
++        std::function<void()> mods_changed;         // files were installed, so the mods are to be scanned again
++    };
++    void set_own_menus(OwnMenus menus);
++    const OwnMenus* own_menus(); // nothing unless set
+     void update_mod_list(bool scan_mods = true);
+     void process_game_started();
+ 
+diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
+index 9293399..b76f9c9 100644
+--- a/recompui/src/base/ui_state.cpp
++++ b/recompui/src/base/ui_state.cpp
+@@ -5,6 +5,7 @@
+ #include <SDL2/SDL_video.h>
+ #endif
+ #include <chrono>
++#include <optional>
+ 
+ #include "rt64_render_hooks.h"
+ 
+@@ -35,7 +36,21 @@
+ 
+ static std::atomic_bool cursor_enabled = true;
+ 
++static std::optional<recompui::OwnMenus> own_menus_set;
++
++void recompui::set_own_menus(OwnMenus menus) {
++    own_menus_set = std::move(menus);
++}
++
++const recompui::OwnMenus* recompui::own_menus() {
++    return own_menus_set.has_value() ? &*own_menus_set : nullptr;
++}
++
+ void recompui::open_quit_game_prompt() {
++    if (own_menus() != nullptr) {
++        own_menus()->ask_quit();
++        return;
++    }
+     recompui::open_choice_prompt(
+         "Are you sure you want to quit?",
+         "Any progress since your last save will be lost.",
+@@ -1035,9 +1050,11 @@ void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
+         return;
+     }
+ 
+-    recompui::config::set_tab(recompui::config::mods::id);
+-    recompui::hide_all_contexts();
+-    recompui::config::open();
++    if (recompui::own_menus() == nullptr) {
++        recompui::config::set_tab(recompui::config::mods::id);
++        recompui::hide_all_contexts();
++        recompui::config::open();
++    }
+ 
+     recompui::open_notification("Installing Mods", "Please Wait");
+     // TODO: Needs a progress callback and a prompt for every mod that needs to be confirmed to be overwritten.
+diff --git a/recompui/src/composites/ui_mod_menu.cpp b/recompui/src/composites/ui_mod_menu.cpp
+index 4683572..acd927f 100644
+--- a/recompui/src/composites/ui_mod_menu.cpp
++++ b/recompui/src/composites/ui_mod_menu.cpp
+@@ -755,6 +755,12 @@ ModMenu::~ModMenu() {
+ 
+ 
+ void update_mod_list(bool scan_mods) {
++    if (own_menus() != nullptr) {
++        if (scan_mods) {
++            own_menus()->mods_changed();
++        }
++        return;
++    }
+     if (mod_menu) {
+         recompui::ContextId ui_context = recompui::config::get_config_context_id();
+         bool opened = ui_context.open_if_not_already();
+diff --git a/recompui/src/composites/ui_prompt.cpp b/recompui/src/composites/ui_prompt.cpp
+index 56a0b70..5a95c0d 100644
+--- a/recompui/src/composites/ui_prompt.cpp
++++ b/recompui/src/composites/ui_prompt.cpp
+@@ -153,6 +153,10 @@ void recompui::open_choice_prompt(
+     ButtonStyle cancel_variant,
+     bool focus_on_cancel
+ ) {
++    if (own_menus() != nullptr) {
++        own_menus()->open_prompt({ header_text, content_text, confirm_label_text, cancel_label_text, confirm_action, cancel_action });
++        return;
++    }
+     std::lock_guard lock{ prompt_state.mutex };
+ 
+     std::function<void()> prev_cancel_action = std::move(prompt_state.cancel_action);
+@@ -189,6 +193,10 @@ void recompui::open_info_prompt(
+     std::function<void()> okay_action,
+     ButtonStyle okay_variant
+ ) {
++    if (own_menus() != nullptr) {
++        own_menus()->open_prompt({ header_text, content_text, {}, okay_label_text, {}, okay_action });
++        return;
++    }
+     std::lock_guard lock{ prompt_state.mutex };
+ 
+     std::function<void()> prev_cancel_action = std::move(prompt_state.cancel_action);
+@@ -221,6 +229,10 @@ void recompui::open_notification(
+     const std::string& header_text,
+     const std::string& content_text
+ ) {
++    if (own_menus() != nullptr) {
++        own_menus()->open_prompt({ header_text, content_text, {}, {}, {}, {} });
++        return;
++    }
+     std::lock_guard lock{ prompt_state.mutex };
+ 
+     std::function<void()> prev_cancel_action = std::move(prompt_state.cancel_action);
+@@ -247,6 +259,10 @@ void recompui::open_notification(
+ }
+ 
+ void recompui::close_prompt() {
++    if (own_menus() != nullptr) {
++        own_menus()->close_prompt();
++        return;
++    }
+     std::lock_guard lock{ prompt_state.mutex };
+ 
+     if (recompui::is_context_shown(prompt_state.ui_context)) {
+@@ -259,6 +275,9 @@ void recompui::close_prompt() {
+ }
+ 
+ bool recompui::is_prompt_open() {
++    if (own_menus() != nullptr) {
++        return own_menus()->is_prompt_open();
++    }
+     std::lock_guard lock{ prompt_state.mutex };
+ 
+ 	return recompui::is_context_shown(prompt_state.ui_context);
+diff --git a/recompui/src/config/ui_config.cpp b/recompui/src/config/ui_config.cpp
+index 1e857c3..a24afb9 100644
+--- a/recompui/src/config/ui_config.cpp
++++ b/recompui/src/config/ui_config.cpp
+@@ -189,6 +189,10 @@ namespace recompui {
+     }
+ 
+     void config::open() {
++        if (own_menus() != nullptr) {
++            own_menus()->open_settings();
++            return;
++        }
+         if (config_modal == nullptr) {
+             throw std::runtime_error("Config modal has not been initialized.");
+         }
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
 index 4fdf81f..abde970 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp

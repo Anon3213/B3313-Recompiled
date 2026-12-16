@@ -294,6 +294,7 @@ if (A2AE_LIVE)
         ${CMAKE_SOURCE_DIR}/src/lua/lua_modlist.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_overlay.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_menu.cpp
+        ${CMAKE_SOURCE_DIR}/src/lua/start_menu.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_net.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/lua_theme.cpp
         ${CMAKE_SOURCE_DIR}/src/lua/menu_font.cpp)

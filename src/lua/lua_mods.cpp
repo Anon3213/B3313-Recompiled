@@ -332,17 +332,14 @@ void a2ae_lua::clear_skip() {
 }
 
 std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
-    // With no mod to run the game is given no hook of this layer's, and is the game it is without it, but for the three
-    // the session's chat and players are drawn by when a bridge links the game to a session: where the link opens,
-    // where the controllers have been read (the list's button), and where the frame's drawing ends. A hook is known by
-    // its place in the list, so the others stay in it, named nothing.
+    // With no mod to run the game is given no hook of this layer's but the three that the menu and the session's chat
+    // and players need: where the link opens, where the controllers have been read (the menu's and the list's
+    // buttons), and where the frame's drawing ends. A hook is known by its place in the list, so the others stay in it,
+    // named nothing.
     static const std::vector<GameHook> hooks = [] {
         std::vector<GameHook> all = hook_list();
         if (!modlist::find().empty()) {
             return all;
-        }
-        if (getenv(net::address_variable) == nullptr) {
-            return std::vector<GameHook>{};
         }
         for (size_t hook = 0; hook < all.size(); hook++) {
             if (hook != GameLoopBegin && hook != FrameListEndBegin && hook != ControllersEnd) {

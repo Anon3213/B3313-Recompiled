@@ -12,12 +12,13 @@ program without mods, or with mods of their own.
 ## Using it
 
 Make a folder named `lua-mods` beside the program (Extended Multiplayer's panel has a **Mods…** button on its Play page
-that makes it and opens it) and put mods in it, laid out as sm64coopdx lays them out: a single
-`.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the program starts no Lua and puts none of
-this layer's hooks in the game. `B3313_LUA_MODS` names another folder.
+that makes it and opens it, and the program's menu has **Open Mods Folder** under **Mods**) and put mods in it, laid out
+as sm64coopdx lays them out: a single `.lua` file, or a folder with a `main.lua` in it. With no mod in that folder the
+program starts no Lua and puts only three of this layer's hooks in the game, which its menu and a session's chat need. `B3313_LUA_MODS` names another folder.
 
-**The menu.** With the game paused, **L** opens the menu over it (sm64coopdx has R for its own, which B3313's pause
-screen uses), as the pause screen says at its top; **F2** opens it wherever the game is. It is laid out and works as
+**The menu.** It is the program's one menu. **Escape**, the controller's Back (View) button or **F2** opens it wherever
+the game is, and with the game paused **L** does too (sm64coopdx has R for its own, which B3313's pause screen uses), as
+the pause screen says at its foot. It is laid out and works as
 sm64coopdx's pause menu does, with its text in the game's dialog font, its titles in the game's HUD letters and the
 game's hand for a pointer, all read from the player's own game. Its panels:
 
@@ -29,13 +30,13 @@ game's hand for a pointer, all read from the player's own game. Its panels:
   frame spent in its functions on average, leaving out the time of other mods' functions it called, its slowest frame,
   and Lua's memory it made and holds;
 - **Commands**: a line to type a chat command in, and the commands mods have;
-- **Options**: the program's display and sound settings, its controls, and under **Misc** whether popups show, the
+- **Options**: the program's controls, display and sound settings and texture packs, and under **Misc** whether popups show, the
   menu's own look (in the screen's middle or at its left, and six themes: B3313's and sm64coopdx's five), the
   **Console**, which has what mods printed and where their scripts failed, and the program's version;
 - **Mod Menus**, or the mod's own name where only one has a menu: what its `hook_mod_menu_*` functions put there.
 
 The stick, the D-pad or the arrow keys move the cursor, and Left and Right change a choice or a slider. A, Enter or
-Space chooses; B or Escape goes back a panel, and out of the menu from the first; Start or F2 closes it. The mouse
+Space chooses; B or Escape goes back a panel, and out of the menu from the first; Start, Back (View) or F2 closes it. The mouse
 points and clicks. A command chosen with the controller is run as it is; chosen with the keyboard or the mouse, it is
 put in the line, where what follows its name is typed before Enter. While the menu is open the game reads its
 controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer its own

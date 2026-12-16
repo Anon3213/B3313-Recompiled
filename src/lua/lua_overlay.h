@@ -3,7 +3,7 @@
 //
 // sm64coopdx has a pause panel, a chat box and a console of the PC port's own for these. This program has one menu
 // instead (lua_menu.h), opened much as sm64coopdx's panel is, with L while the game is paused (sm64coopdx has R,
-// which B3313's own pause screen uses), or with F2 at any time: the mods there are with a switch for each and each
+// which B3313's own pause screen uses), or with Escape, the controller's menu button or F2 at any time: the mods there are with a switch for each and each
 // one's own menu, the commands mods gave, and a log of what mods printed and where they failed. The chat lines,
 // popups and notices belong to the game's picture and are drawn into it here (lua_draw.h).
 
@@ -94,7 +94,7 @@ namespace a2ae_lua::overlay {
     enum class Sound : uint8_t { Choose, MessageIn, MessageOut, Popup };
 
     // Pictures of the game's own HUD, as its memory holds them when the menu opens: 16 by 16 texels of RGBA 5551 each,
-    // its font's letters by character (those the game has) and its star, empty if the game has none loaded.
+    // its font's letters and digits by character (those the game has) and its star, empty if the game has none loaded.
     struct HudArt {
         std::map<char, std::vector<uint16_t>> letters;
         std::vector<uint16_t> star;

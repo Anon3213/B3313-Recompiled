@@ -42,6 +42,7 @@
     constexpr Color pointed_color{ 229, 241, 251, 255 };
     constexpr Color faint_color{ 160, 160, 160, 255 };
     constexpr Color fault_color{ 255, 125, 125, 255 };
+    constexpr Color risk_color{ 255, 190, 70, 255 }; // a setting's words while it is away from its safe value
     constexpr Color disabled_color{ 93, 93, 93, 255 };
     constexpr Color console_fill{ 0, 0, 0, 200 };
 

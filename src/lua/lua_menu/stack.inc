@@ -5,7 +5,8 @@
 // changes is noted (a panel `stale`, one to be `removed`) and done at the renderer's next frame (`frame`).
 
     struct Panel {
-        void (*build)(Panel&) = nullptr;
+        std::function<void(Panel&)> build;
+        std::function<void()> left; // done as the player leaves it, unless what they did there took its place
         std::string of_mod; // the mod whose menu it is, by name, if it is one's
 
         Element* frame = nullptr;
@@ -220,15 +221,22 @@
         }
     }
 
+    void make_all_stale() {
+        for (const auto& panel : view.stack) {
+            panel->stale = true;
+        }
+    }
+
     void slide() {
         view.sliding = true;
         view.slide_began = Clock::now();
     }
 
     // A panel over the one shown, coming down upon it as that one goes down.
-    void push(void (*build)(Panel&), const std::string& of_mod = {}) {
+    void push(std::function<void(Panel&)> build, const std::string& of_mod = {}, std::function<void()> left = {}) {
         auto panel = std::make_unique<Panel>();
-        panel->build = build;
+        panel->build = std::move(build);
+        panel->left = std::move(left);
         panel->of_mod = of_mod;
         Panel& made = *panel;
         const bool first = view.stack.empty();
@@ -242,10 +250,19 @@
         }
     }
 
-    // Back to the panel before, or out of the menu from the first.
+    void ask_to_quit(); // ask.inc
+
+    // Back to the panel before, or out of the menu from the first, which on the start screen asks to quit.
     void pop() {
+        if (const std::function<void()> left = std::exchange(top().left, {})) {
+            left();
+        }
         if (view.stack.size() < 2) {
-            act({ Action::What::Close, {}, {}, {}, {} });
+            if (view.contents.before_game) {
+                ask_to_quit();
+            } else {
+                act({ Action::What::Close, {}, {}, {}, {} });
+            }
             return;
         }
         sound(Sound::Choose);
@@ -429,6 +446,7 @@
         made.item->set_justify_content(recompui::JustifyContent::SpaceBetween);
         made.words = line_of(view.context, made.item, words, words_color);
         made.words->set_flex(1, 1);
+        made.item->words = made.words;
         made.box = view.context.create_element<Element>(made.item);
         if (square) {
             made.box->set_width(row_height);

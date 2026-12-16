@@ -229,6 +229,7 @@ namespace {
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
     a2ae_lua::overlay::HudArt art; // the game's HUD art as the menu last opened
     bool f2_was_down = false;
+    int typed_lately = 0; // frames left in which Escape is still the chat's, which it closes
     uint16_t buttons_were_down = 0;
 
     menu::Contents contents() {
@@ -283,6 +284,8 @@ namespace {
             handlers.command(action.line);
             break;
         case menu::Action::What::Sound: handlers.sound(action.sound); break;
+        case menu::Action::What::Play:
+        case menu::Action::What::LoadRom: break; // the start screen's (start_menu.cpp)
         }
     }
 
@@ -972,10 +975,15 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     const auto pressed = static_cast<uint16_t>(pad.down & ~buttons_were_down);
     buttons_were_down = pad.down;
     paused = pad.paused;
+    // The bridge closes the chat with Escape, and tells so some frames after.
+    constexpr int escape_is_the_chats = 10;
+    typed_lately = view.draft.has_value() ? escape_is_the_chats : std::max(typed_lately - 1, 0);
+    const menu::Asked asked = open ? menu::Asked::Nothing : menu::take_asked();
+    const bool escape = asked == menu::Asked::Prompt || (asked == menu::Asked::Menu && typed_lately == 0);
     // As sm64coopdx's panel is opened, with a shoulder button while the game is paused: L here, as B3313's own pause
-    // screen has R. And with F2 wherever the game is. While the menu is open it takes the controller, and the game
-    // reads none.
-    if (!open && (f2 || (pad.paused && (pressed & button_l) != 0))) {
+    // screen has R. And wherever the game is, with Escape, the controller's menu button or F2. While the menu is open
+    // it takes the controller, and the game reads none.
+    if (!open && (escape || f2 || (pad.paused && (pressed & button_l) != 0))) {
         art = handlers.art(); // read again each time, as B3313 may change its HUD by area
         if (menu::show(contents())) {
             open = true;
