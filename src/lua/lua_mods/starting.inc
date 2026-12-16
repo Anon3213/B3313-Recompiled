@@ -377,6 +377,12 @@
             session_players = players;
             overlay::players(players);
         }
+        void menu_lists(const net::MenuLists& lists) override {
+            overlay::session_lists(lists);
+        }
+        void menu_state(const net::MenuState& state) override {
+            overlay::session_state(state);
+        }
         void chat_ended() override {
             session_players.reset();
             overlay::chat_ended();

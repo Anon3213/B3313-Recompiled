@@ -21,13 +21,22 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "lua_net.h"
 #include "lua_overlay.h"
 
 namespace a2ae_lua::menu {
+    // The session of B3313 Extended Multiplayer this game is in, as the bridge tells it.
+    struct Session {
+        net::MenuLists lists;
+        net::MenuState state;
+        net::Players players;
+    };
+
     // Everything the menu shows, as the game's thread has it.
     struct Contents {
         std::vector<overlay::ModRow> mods;
@@ -37,6 +46,7 @@ namespace a2ae_lua::menu {
         size_t log_count = 0; // how many lines were ever logged, the last of them `log`'s last
         std::string switched; // what the last switch of a mod did, said with what is said of a mod
         overlay::HudArt art;  // the game's HUD art, for the titles
+        std::optional<Session> session = std::nullopt; // nothing for a game that plays alone
         bool before_game = false; // it is the start screen's
         std::string play;         // there, the game its Play button starts; nothing while no ROM is stored
     };
@@ -48,6 +58,8 @@ namespace a2ae_lua::menu {
             Change,  // pressed `element`'s button or set its value, which `element` holds
             Command, // entered the command `line`, without its slash
             Sound,   // a sound of the menu's for the game to play
+            Say,     // a `line` for the session's chat, a command with its slash
+            Set,     // the player's `setting` in the session (b3313_link.h's set_minimap and the rest) to `value`
             Play,    // on the start screen: start the game
             LoadRom, // on the start screen: pick a ROM
         };
@@ -56,6 +68,9 @@ namespace a2ae_lua::menu {
         overlay::Element element;
         std::string line;
         overlay::Sound sound = overlay::Sound::Choose;
+        bool closes = false; // of a Say: the menu closes, so that the answer in the chat is seen
+        uint8_t setting = 0;
+        uint8_t value = 0;
     };
 
     // Shows the menu with those contents, if no other of the program's menus takes the input: says whether it did.

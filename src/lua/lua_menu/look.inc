@@ -18,6 +18,7 @@
     constexpr float pair_share = 48.5F;
     constexpr float border = 2;
     constexpr float mark_side = 16;
+    constexpr float swatch_height = 24; // the colours a player wears
     constexpr float page_button_width = 128;
     constexpr float text_size = 32;  // an em of the game's dialog font, whose capitals are 20 high
     constexpr float text_line = 26;

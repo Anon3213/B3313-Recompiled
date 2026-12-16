@@ -211,6 +211,9 @@ namespace {
     float popups_y = popup_edge; // where the newest popup's top is, in units, easing down to its place
     // Who is in the session, while this game draws them, and whether the list is held up.
     std::optional<a2ae_lua::net::Players> session_players;
+    // What the menu has of the session besides them; nothing until the bridge says how it stands.
+    a2ae_lua::net::MenuLists menu_lists;
+    std::optional<a2ae_lua::net::MenuState> menu_state;
     bool list_held = false;
     std::atomic<float> wheel = 0; // notches of the mouse's wheel not yet taken, from the thread that pumps SDL's events
     float wheel_back = 0;         // how far up the wheel moved the chat's lines, in units
@@ -233,7 +236,27 @@ namespace {
     uint16_t buttons_were_down = 0;
 
     menu::Contents contents() {
-        return { mods, elements, commands, { log_lines.begin(), log_lines.end() }, log_count, switch_said, art };
+        menu::Contents all;
+        all.mods = mods;
+        all.elements = elements;
+        all.commands = commands;
+        all.log = { log_lines.begin(), log_lines.end() };
+        all.log_count = log_count;
+        all.switched = switch_said;
+        all.art = art;
+        if (menu_state.has_value() && session_players.has_value()) {
+            all.session = menu::Session{ menu_lists, *menu_state, *session_players };
+        }
+        return all;
+    }
+
+    // Whether a mod gave the command that begins the line, in any case of its letters.
+    bool is_mods_command(const std::string& line) {
+        const std::string_view name = std::string_view{ line }.substr(0, line.find(' '));
+        return std::any_of(commands.begin(), commands.end(), [name](const a2ae_lua::overlay::Command& command) {
+            return std::equal(name.begin(), name.end(), command.name.begin(), command.name.end(),
+                              [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+        });
     }
 
     bool any_key_down() {
@@ -245,6 +268,7 @@ namespace {
     void close() {
         open = false;
         settling = true;
+        a2ae_lua::net::tell_menu_open(false);
         menu::hide();
     }
 
@@ -281,8 +305,19 @@ namespace {
             break;
         case menu::Action::What::Command:
             close(); // so that what the command says in the chat is seen
-            handlers.command(action.line);
+            if (menu_state.has_value() && !is_mods_command(action.line)) {
+                a2ae_lua::net::say_in_session("/" + action.line); // the session's, or no command at all, which it says
+            } else {
+                handlers.command(action.line);
+            }
             break;
+        case menu::Action::What::Say:
+            if (action.closes) {
+                close();
+            }
+            a2ae_lua::net::say_in_session(action.line);
+            break;
+        case menu::Action::What::Set: a2ae_lua::net::set_in_session(action.setting, action.value); break;
         case menu::Action::What::Sound: handlers.sound(action.sound); break;
         case menu::Action::What::Play:
         case menu::Action::What::LoadRom: break; // the start screen's (start_menu.cpp)
@@ -910,6 +945,20 @@ void a2ae_lua::overlay::notice(const net::Notice& notice) {
 
 void a2ae_lua::overlay::players(const net::Players& now) {
     session_players = now;
+    changed = true;
+}
+
+void a2ae_lua::overlay::session_lists(const net::MenuLists& lists) {
+    menu_lists = lists;
+    changed = true;
+}
+
+void a2ae_lua::overlay::session_state(const net::MenuState& state) {
+    menu_state = state;
+    changed = true;
+    if (open) {
+        net::tell_menu_open(true); // a bridge that joined again or came anew does not know it
+    }
 }
 
 bool a2ae_lua::overlay::draws_players() {
@@ -931,6 +980,8 @@ void a2ae_lua::overlay::chat_ended() {
     std::erase_if(popups, [](const PopupEntry& popup) { return popup.session; });
     view = {};
     session_players.reset();
+    menu_state.reset();
+    changed = true;
     list_held = false;
 }
 
@@ -988,6 +1039,7 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
         if (menu::show(contents())) {
             open = true;
             changed = false;
+            net::tell_menu_open(true);
         }
     } else if (open && f2) {
         close();

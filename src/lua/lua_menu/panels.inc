@@ -297,6 +297,7 @@
         button(panel, "Display", []() { push(build_display); });
         button(panel, "Sound", []() { push(build_sound); });
         button(panel, "Texture Packs", []() { push(build_packs); });
+        button(panel, "Chat and Map", []() { push(build_chat_options); });
         button(panel, "Misc", []() { push(build_misc); });
         back_button(panel);
     }
@@ -325,7 +326,15 @@
         Element* pair = pair_in(panel);
         button_in(panel, pair, "Mods", Way::On, false, []() { push(build_mods); })->set_width(pair_share, recompui::Unit::Percent);
         button_in(panel, pair, "Commands", Way::On, true, []() { push(build_commands); })->set_width(pair_share, recompui::Unit::Percent);
+        if (session() != nullptr) {
+            Element* people = pair_in(panel);
+            button_in(panel, people, "Player", Way::On, false, []() { push(build_player); })->set_width(pair_share, recompui::Unit::Percent);
+            button_in(panel, people, "Players", Way::On, true, []() { push(build_players); })->set_width(pair_share, recompui::Unit::Percent);
+        }
         button(panel, "Options", []() { push(build_options); });
+        if (session() != nullptr) {
+            button(panel, "Session", []() { push(build_session); });
+        }
         // One mod's menu by its name, or a panel of them.
         if (const std::vector<std::string> names = mods_with_menus(); names.size() == 1) {
             button(panel, shown(names.front()), [name = names.front()]() { push(build_mod_menu, name); });

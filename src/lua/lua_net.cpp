@@ -1130,6 +1130,8 @@ namespace {
         queue_frame(frame);
     }
 
+    constexpr size_t rules_most = 8; // a bit each in a byte
+
     // One frame of the bridge's; false for one no bridge sends, which closes the link.
     bool hear(const std::vector<uint8_t>& frame) {
         if (frame.empty()) {
@@ -1223,6 +1225,49 @@ namespace {
             listener->players(players);
             return true;
         }
+        case kind_menu_lists: {
+            MenuLists lists;
+            for (size_t left = in.byte(); left > 0 && in.good; left--) {
+                Outfit outfit;
+                outfit.name = in.text(in.byte());
+                outfit.cap = color();
+                outfit.overalls = color();
+                lists.outfits.push_back(std::move(outfit));
+            }
+            for (size_t left = in.byte(); left > 0 && in.good; left--) {
+                RuleInfo rule;
+                rule.word = in.text(in.byte());
+                rule.covers = in.text(in.byte());
+                if (rule.word.empty() || lists.rules.size() == rules_most) {
+                    return false;
+                }
+                lists.rules.push_back(std::move(rule));
+            }
+            while (in.good && in.at < in.size) {
+                lists.levels.push_back(in.byte());
+            }
+            if (!in.good) {
+                return false;
+            }
+            listener->menu_lists(lists);
+            return true;
+        }
+        case kind_menu_state: {
+            MenuState state;
+            for (uint8_t* field : { &state.me, &state.outfit, &state.rules_off, &state.game, &state.flags, &state.chat_lines, &state.chat_seconds, &state.chat_key,
+                                    &state.map_key }) {
+                *field = in.byte();
+            }
+            while (in.good && in.at < in.size) {
+                const uint8_t slot = in.byte();
+                state.numbers.emplace_back(slot, in.byte());
+            }
+            if (!in.good) {
+                return false;
+            }
+            listener->menu_state(state);
+            return true;
+        }
         case kind_chat_command: listener->chat_command(rest()); return true;
         case kind_mods_shared: return hear_shares(in);
         case kind_mod_taken: return hear_taken(in);
@@ -1275,6 +1320,28 @@ namespace a2ae_lua::net {
         chat_command_names += 2 + name.size();
         chat_commands.push_back({ std::string{ name }, std::string{ description } });
         commands_owed = true;
+    }
+
+    void say_in_session(std::string_view line) {
+        if (!told_number || line.empty()) {
+            return;
+        }
+        std::vector<uint8_t> frame{ kind_say };
+        const size_t length = std::min(line.size(), frame_most - 1);
+        frame.insert(frame.end(), line.begin(), line.begin() + static_cast<std::ptrdiff_t>(length));
+        queue_frame(frame);
+    }
+
+    void set_in_session(uint8_t setting, uint8_t value) {
+        if (told_number) {
+            queue_frame({ kind_set, setting, value });
+        }
+    }
+
+    void tell_menu_open(bool open) {
+        if (told_number) {
+            queue_frame({ kind_menu_open, static_cast<uint8_t>(open ? 1 : 0) });
+        }
     }
 
     void start(Listener& told) {

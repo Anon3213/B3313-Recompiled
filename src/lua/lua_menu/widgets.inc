@@ -297,6 +297,13 @@
             add_style(&focus_style, recompui::focus_state);
         }
 
+        // At each of the renderer's frames while it has the focus.
+        void each_frame() {
+            if (frames_to_end > 0 && --frames_to_end == 0) {
+                press_end();
+            }
+        }
+
     protected:
         void process_event(const Event& e) override {
             switch (e.type) {
@@ -305,8 +312,12 @@
                 set_style_enabled(recompui::focus_state, active);
                 if (active && !recompui::get_cont_active() && !get_input_text().empty()) {
                     // RmlUi keeps a text box's cursor where it was, at the start of a value given to it: End takes it to
-                    // the end, where what is typed is to go. A controller types nothing.
-                    press_end();
+                    // the end, where what is typed is to go. A controller types nothing. It is pressed some frames
+                    // after (`each_frame`), as RmlUi fails on the key in a text box it has not laid out yet, as one
+                    // that has the focus as its panel opens.
+                    frames_to_end = 3;
+                } else {
+                    frames_to_end = 0;
                 }
                 break;
             }
@@ -334,6 +345,7 @@
 
     private:
         Style focus_style;
+        int frames_to_end = 0; // until the cursor is put at the text's end
 
         static void press_end() {
             SDL_Event key{};

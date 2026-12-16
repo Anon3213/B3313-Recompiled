@@ -162,6 +162,10 @@ namespace a2ae_lua::overlay {
     // its own: the list while D-pad down (the button the game's own list is held up with) or Tab (sm64coopdx's key)
     // is held, the names always.
     void players(const net::Players& players);
+    // What the menu has of the session.
+    void session_lists(const net::MenuLists& lists);
+    void session_state(const net::MenuState& state);
+
     // Whether this game draws the session's players now, when the game's own list is kept from its button.
     bool draws_players();
     // Once a frame, with the buttons the game read held: whether the list is held up.

@@ -108,6 +108,40 @@ namespace a2ae_lua::net {
         std::vector<Player> rows;
     };
 
+    // What the menu is made of for a session, told once: the colours a player may wear, what the session may forbid, and
+    // the levels a warp may go to.
+    struct Outfit {
+        std::string name;
+        Rgb cap{};
+        Rgb overalls{};
+    };
+    struct RuleInfo {
+        std::string word; // which the chat's commands name it by
+        std::string covers;
+    };
+    struct MenuLists {
+        std::vector<Outfit> outfits;
+        std::vector<RuleInfo> rules;
+        std::vector<uint8_t> levels;
+    };
+
+    // How the session stands, as the menu shows it: this game's player and what they wear (their place in `outfits`, or
+    // `outfit_unknown`), a bit for each rule turned off in the order of `rules`, the game played (`game_none` and the
+    // rest), the player's own settings (`flag_minimap` and the rest, and the keys as characters, 0 for none), and
+    // each other player's number by the remote slot the list has them in.
+    struct MenuState {
+        uint8_t me = 0;
+        uint8_t outfit = outfit_unknown;
+        uint8_t rules_off = 0;
+        uint8_t game = game_none;
+        uint8_t flags = 0;
+        uint8_t chat_lines = 0;
+        uint8_t chat_seconds = 0;
+        uint8_t chat_key = 0;
+        uint8_t map_key = 0;
+        std::vector<std::pair<uint8_t, uint8_t>> numbers;
+    };
+
     // What the Lua layer is told, on the game's thread, during `turn`.
     class Listener {
     public:
@@ -133,6 +167,9 @@ namespace a2ae_lua::net {
         virtual void chat_command(const std::string& line) = 0;
         // Who is in the session, whenever that changes: this game draws the list and the names over the others too.
         virtual void players(const Players& players) = 0;
+        // What the menu has of the session.
+        virtual void menu_lists(const MenuLists& lists) = 0;
+        virtual void menu_state(const MenuState& state) = 0;
         // The link closed: the bridge draws the chat, the list and the names in the game's picture again, from now on.
         virtual void chat_ended() = 0;
     };
@@ -145,6 +182,13 @@ namespace a2ae_lua::net {
     // `Listener::chat_command`, completes their names with Tab and lists them in /help. One whose name cannot be typed
     // there, or that the list has no room for (b3313_link.h's limits), is left out, and a long description is cut.
     void add_chat_command(std::string_view name, std::string_view description);
+
+    // What the player does in the menu, for the bridge: a line as if typed in the session's chat, a command with its
+    // slash; one of the player's settings (`set_minimap` and the rest) and its value; and whether the menu is open,
+    // while which the keys are not the chat's. Nothing with no session.
+    void say_in_session(std::string_view line);
+    void set_in_session(uint8_t setting, uint8_t value);
+    void tell_menu_open(bool open);
 
     // Opens the link if the environment names one.
     void start(Listener& listener);

@@ -93,6 +93,8 @@ namespace {
 
 #include "lua_menu/packs.inc"
 
+#include "lua_menu/session.inc"
+
 #include "lua_menu/panels.inc"
 
     void menu_action(recompui::MenuAction action) {
@@ -276,7 +278,11 @@ namespace {
                 item->each_frame();
             }
         }
-        view.typing = dynamic_cast<const TextBox*>(view.context.get_focused_element()) != nullptr;
+        auto* const typed_in = dynamic_cast<TextBox*>(view.context.get_focused_element());
+        view.typing = typed_in != nullptr;
+        if (view.typing) {
+            typed_in->each_frame();
+        }
         say_about();
         move_hand();
     }
@@ -300,6 +306,19 @@ namespace {
         for (const auto& command : contents.commands) {
             add(command.name);
             add(command.description);
+        }
+        if (contents.session.has_value()) {
+            const auto& [lists, state, players] = *contents.session;
+            add("session");
+            add(std::to_string(lists.outfits.size() + lists.levels.size()));
+            add(std::to_string(state.game));
+            for (const auto& [slot, player] : state.numbers) {
+                add(std::to_string(slot) + ' ' + std::to_string(player));
+            }
+            for (const auto& player : players.rows) {
+                add(player.name);
+                add(std::to_string(player.role));
+            }
         }
         return shape;
     }
@@ -375,7 +394,7 @@ bool a2ae_lua::menu::show(const Contents& contents) {
         push(build_start);
     } else if (!show_prompt()) {
         push(build_pause);
-        top().row = 1; // Options, where sm64coopdx's cursor begins
+        top().row = contents.session.has_value() ? 2 : 1; // Options, where sm64coopdx's cursor begins
         place_cursor(top());
     }
     view.context.close();
