@@ -118,6 +118,7 @@ namespace a2ae_lua::overlay {
         int area = 0;
         float fov_scale = 1; // how much larger things look than at the game's usual field of view, 45 degrees
         uint32_t mario_head = 0; // the address of the game's HUD picture of Mario's head, 0 if it has none loaded
+        bool name_tags = true;   // the session's settings leave the names over the players on
         std::array<Seen, remote_slots> others;
     };
 

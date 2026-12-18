@@ -1094,7 +1094,7 @@ void a2ae_lua::overlay::draw(const Handlers& handlers) {
     if (!open) {
         // The names under the chat, as sm64coopdx draws them with the game's HUD, and the list over it all.
         const std::optional<Scene> scene = session_players.has_value() ? std::optional(handlers.scene()) : std::nullopt;
-        if (scene.has_value()) {
+        if (scene.has_value() && scene->name_tags) {
             draw_name_tags(*scene);
         }
         // At the window's own edges, as sm64coopdx has them, however wide it is.

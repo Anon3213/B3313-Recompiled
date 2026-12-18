@@ -144,6 +144,6 @@ value = 0x03E00008
 # The ROM these functions are in: the load-time build refuses to run from a file made for
 # another (tools/recomp_a2ae.sh copies this table into <version>-mp.toml).
 [rom]
-xxh3 = "f91a1352df015560"
-sha256 = "c02b97afe7fbd111b791f0a1ebeeb162e67b9901daf36f72ebc76ce09a3a2f81"
+xxh3 = "c330b2c310d3243d"
+sha256 = "25868e728ae252142550ca27a24af7ebf97619a08946fdc898d6604e0df404ac"
 

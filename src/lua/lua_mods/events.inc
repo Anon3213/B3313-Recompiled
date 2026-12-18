@@ -183,6 +183,13 @@
         const auto half_tan = [](double degrees) { return std::tan(degrees * 3.14159265358979323846 / 360); };
         scene.fov_scale = static_cast<float>(half_tan(usual_fov) / half_tan(camera_fov()));
         scene.mario_head = hud_picture(0, mario_head);
+        // The session's host may have turned the names off (the mailbox's MpPeople.settings, its first byte's 16, which a
+        // bridge writes while it holds its lease).
+        constexpr uint8_t no_name_tags = 16;
+        if (read_u32(link::mailbox_addr + link::mailbox_bridge_lease_offset) != 0 &&
+            (read_u8(link::mailbox_addr + link::mailbox_people_offset + link::people_settings_offset) & no_name_tags) != 0) {
+            scene.name_tags = false;
+        }
         for (int index = 1; index <= puppet_count; index++) {
             overlay::Seen& seen = scene.others.at(static_cast<size_t>(index - 1));
             const uint32_t slot = player_slot(index);
