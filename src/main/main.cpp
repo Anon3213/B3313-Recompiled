@@ -1,6 +1,8 @@
 // B3313 Recompiled on RecompFrontend: its launcher (Load ROM, Start Game), settings menus, input and RT64
 // render context. The natives the game calls are recomp_api.cpp, its hooks hooks.cpp, the settings config.cpp.
 
+#include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cassert>
@@ -207,6 +209,29 @@ static void queue_audio(const float* samples, uint32_t byte_count) {
 }
 #endif
 
+// Whether the sound goes quiet while the window is not in front (the Sound tab's Mute in Background), and how loud it
+// is now of the main volume: it fades over a few of the game's buffers rather than stopping, and silence is still
+// queued, as the game paces its sound by what is queued.
+std::atomic<bool> mute_in_background = false;
+std::atomic<bool> window_in_front = true;
+float background_gain = 1;
+
+void sm64::set_mute_in_background(bool mute) {
+    mute_in_background.store(mute);
+}
+
+// SDL's event watch: told of each event as it comes, on whichever thread pumps them.
+int watch_window_focus(void*, SDL_Event* event) {
+    if (event->type == SDL_WINDOWEVENT) {
+        if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+            window_in_front.store(true);
+        } else if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            window_in_front.store(false);
+        }
+    }
+    return 0;
+}
+
 void queue_samples(int16_t* audio_data, size_t sample_count) {
     static std::vector<float> swap_buffer;
     static std::array<float, duplicated_input_frames * input_channels> duplicated_sample_buffer;
@@ -222,10 +247,31 @@ void queue_samples(int16_t* audio_data, size_t sample_count) {
     }
 
     // The game's samples are 16-bit, its channels in order; the Sound tab's main volume scales them.
-    float cur_main_volume = recompui::config::sound::get_main_volume() / 100.0f;
+    constexpr float fade_step = 0.25F; // of the whole, each buffer
+    const float wanted = mute_in_background.load() && !window_in_front.load() ? 0.0F : 1.0F;
+    background_gain = wanted > background_gain ? std::min(wanted, background_gain + fade_step) : std::max(wanted, background_gain - fade_step);
+    float cur_main_volume = recompui::config::sound::get_main_volume() / 100.0f * background_gain;
     for (size_t i = 0; i < sample_count; i += input_channels) {
         swap_buffer[i + 0 + duplicated_input_frames * input_channels] = audio_data[i + 0] * (1.0f / 32768.0f) * cur_main_volume;
         swap_buffer[i + 1 + duplicated_input_frames * input_channels] = audio_data[i + 1] * (1.0f / 32768.0f) * cur_main_volume;
+    }
+
+    // A2AE_SOUND_LOG: how loud the sound queued was, every 5 s, for a test with no device to hear it.
+    static const bool logs_sound = getenv("A2AE_SOUND_LOG") != nullptr;
+    if (logs_sound) {
+        static double squares = 0;
+        static size_t counted = 0;
+        for (size_t i = 0; i < sample_count; i++) {
+            const double sample = swap_buffer[i + duplicated_input_frames * input_channels];
+            squares += sample * sample;
+        }
+        counted += sample_count;
+        if (counted >= output_sample_rate * input_channels * 5) {
+            printf("sound: rms %.5f\n", std::sqrt(squares / static_cast<double>(counted)));
+            fflush(stdout);
+            squares = 0;
+            counted = 0;
+        }
     }
 
     assert(sample_count > duplicated_input_frames * input_channels);
@@ -669,6 +715,7 @@ int main(int argc, char** argv) {
     }
 #endif
 
+    SDL_AddEventWatch(watch_window_focus, nullptr);
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     reset_audio(48000);
 

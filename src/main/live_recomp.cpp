@@ -76,6 +76,7 @@ extern "C" void a2ae_hud_right_labels_end(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_hud_camera_begin(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_hud_camera_end(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_hud_labels_draw(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_sound_gains(uint8_t* rdram, recomp_context* ctx);
 
 // The natives the game's code may call, by name (live_links.cmake).
 extern "C" void a2ae_live_missing_native(uint8_t*, recomp_context*) {
@@ -336,6 +337,7 @@ namespace {
         HudCameraBegin,
         HudCameraEnd,
         HudLabelsDraw,
+        SoundGains,
         // A game function hooked for Lua mods (src/lua): Lua plus its index in a2ae_lua::game_hooks().
         Lua,
         Traced = Lua + 256,
@@ -378,6 +380,7 @@ namespace {
         { "render_hud_camera_status", false, HudCameraBegin },
         { "render_hud_camera_status", true, HudCameraEnd },
         { "render_text_labels", false, HudLabelsDraw },
+        { "reclaim_notes", false, SoundGains },
     };
     // clang-format on
 
@@ -499,6 +502,7 @@ namespace {
         case HudCameraBegin: a2ae_hud_camera_begin(rdram, ctx); break;
         case HudCameraEnd: a2ae_hud_camera_end(rdram, ctx); break;
         case HudLabelsDraw: a2ae_hud_labels_draw(rdram, ctx); break;
+        case SoundGains: a2ae_sound_gains(rdram, ctx); break;
         case MainFunc:
             for (const Segment& segment : boot_segments) {
                 load_overlays(segment.rom, segment.ram, segment.size);

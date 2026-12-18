@@ -33,6 +33,11 @@ namespace sm64 {
     enum class Detail : uint8_t { Original, High, Highest };
     void set_detail(Detail detail);
     void set_aspect_expanded(bool expanded);
+
+    // The music's and the sound effects' volumes, 1 for the game's own (sound_hooks.cpp), and whether the sound goes
+    // quiet while the window is not in front (main.cpp's queue_samples).
+    void set_sound_gains(float music, float effects);
+    void set_mute_in_background(bool mute);
 }
 
 #endif

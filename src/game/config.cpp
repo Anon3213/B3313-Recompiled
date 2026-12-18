@@ -55,6 +55,10 @@ namespace {
     };
     const std::string detail_option = "level_of_detail";
 
+    constexpr const char* music_volume_option = "music_volume";
+    constexpr const char* effects_volume_option = "effects_volume";
+    constexpr const char* mute_option = "mute_in_background";
+
 #ifdef A2AE_LIVE
     // The menu's own settings (src/lua/lua_theme.h), which it has in panels of its own as well.
     void add_menu_options(recomp::config::Config& general) {
@@ -182,7 +186,27 @@ void sm64::init_config() {
         });
 #endif
 
-    recompui::config::create_sound_tab();
+    recomp::config::Config& sound = recompui::config::create_sound_tab();
+#ifdef A2AE_LIVE
+    // By the load-time program's hook on the game's sound (src/game/sound_hooks.cpp).
+    for (const char* volume : { music_volume_option, effects_volume_option }) {
+        const bool music = volume == music_volume_option;
+        sound.add_number_option(volume, music ? "Music Volume" : "Sound Effects Volume",
+                                music ? "The music and the jingles, of the main volume." : "Everything else the game sounds, of the main volume.",
+                                0, 100, 1, 0, true, 100);
+        sound.add_option_change_callback(volume,
+            [](recomp::config::ConfigValueVariant, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+                recomp::config::Config& now = recompui::config::get_sound_config();
+                sm64::set_sound_gains(static_cast<float>(std::get<double>(now.get_option_value(music_volume_option)) / 100),
+                                      static_cast<float>(std::get<double>(now.get_option_value(effects_volume_option)) / 100));
+            });
+    }
+#endif
+    sound.add_bool_option(mute_option, "Mute in Background", "No sound while the game's window is not in front.", false);
+    sound.add_option_change_callback(mute_option,
+        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            sm64::set_mute_in_background(std::get<bool>(cur_value));
+        });
     recompui::config::create_mods_tab();
 
     // Framerate starts at Original (its safe value in src/lua/risky_settings.h too), the game's own 30 frames a second, where RecompFrontend's default is Display:
