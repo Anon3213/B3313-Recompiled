@@ -381,6 +381,64 @@
         back_button(panel);
     }
 
+    // The session's game settings, as sm64coopdx's host settings: the host changes them by /setting, as typed.
+    void build_game_settings(Panel& panel) {
+        begin(panel, "Game Settings");
+        begin_side(panel);
+        say_if_not_host(panel);
+        struct Flag {
+            const char* name;
+            const char* word;
+            uint8_t bit;
+            bool set_is_on; // whether the bit set means the setting is on, as staying does, or off, as bumping
+            const char* on;
+            const char* off;
+            const char* about;
+        };
+        static constexpr std::array<Flag, 4> flags{ {
+            { "Bumping", "bumping", 1, false, "yes", "no", "Players push each other." },
+            { "Stay After a Star", "on_star", 2, true, "stay", "leave", "A star leaves you in the level, as a star the game marks so does. A grand star still ends the game." },
+            { "Pause Anywhere", "pause_anywhere", 4, true, "yes", "no", "Start pauses even while Mario cannot be touched or a warp fades; never in a dialog." },
+            { "Nametags", "nametags", 16, false, "yes", "no", "Names drawn over the other players." },
+        } };
+        for (const Flag& flag : flags) {
+            const auto on = [&flag]() {
+                const bool set = session() != nullptr && (session()->settings[0] & flag.bit) != 0;
+                return set == flag.set_is_on;
+            };
+            Item* item = checkbox(panel, flag.name, on, [&flag](bool now) {
+                if (auto& held = view.contents.session; held.has_value()) { // until the bridge writes it
+                    const bool set = now == flag.set_is_on;
+                    held->settings[0] = static_cast<uint8_t>(set ? held->settings[0] | flag.bit : held->settings[0] & ~flag.bit);
+                }
+                say(std::string{ "/setting " } + flag.word + " " + (now ? flag.on : flag.off), false);
+            });
+            item->off = own_role() != role_host;
+            item->about = [&flag]() { return std::string{ flag.about }; };
+        }
+        // Shown weak, normal, strong; kept as 1, 0, 2.
+        static constexpr std::array<uint8_t, 3> kept{ 1, 0, 2 };
+        static constexpr std::array<const char*, 3> words{ "weak", "normal", "strong" };
+        Choices strength;
+        strength.count = kept.size();
+        strength.value = []() -> size_t {
+            const uint8_t now = session() == nullptr ? 0 : session()->settings[1];
+            const auto found = std::find(kept.begin(), kept.end(), now);
+            return found == kept.end() ? 1 : static_cast<size_t>(found - kept.begin());
+        };
+        strength.name = [](size_t which) { return std::string{ which == 0 ? "Weak" : which == 1 ? "Normal" : "Strong" }; };
+        strength.allowed = [](size_t) { return true; };
+        Item* knockback = selection(panel, "Knockback", strength, [](size_t which) {
+            if (auto& held = view.contents.session; held.has_value() && which < kept.size()) {
+                held->settings[1] = kept.at(which);
+                say(std::string{ "/setting knockback " } + words.at(which), false);
+            }
+        });
+        knockback->off = own_role() != role_host;
+        knockback->about = []() { return std::string{ "How hard a player's hit throws another." }; };
+        back_button(panel);
+    }
+
     void build_timer(Panel& panel) {
         begin(panel, "Timer");
         begin_side(panel);
@@ -397,6 +455,7 @@
         session_button(panel, "Games", "Hide and seek, races, hunts and more.", false, []() { push(build_games); });
         session_button(panel, "Travel", "Warp to a level, or mark where you are.", false, []() { push(build_travel); });
         session_button(panel, "Rules", "What this session allows.", false, []() { push(build_rules); });
+        session_button(panel, "Game Settings", "How the game plays in this session.", false, []() { push(build_game_settings); });
         session_button(panel, "Timer", "The session's timer and star count.", false, []() { push(build_timer); });
         if (own_role() == role_host) {
             button(panel, "End Session", []() {

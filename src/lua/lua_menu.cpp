@@ -310,7 +310,10 @@ namespace {
             add(command.description);
         }
         if (contents.session.has_value()) {
-            const auto& [lists, state, players] = *contents.session;
+            // Not its settings, which the rows that show them read again as they change.
+            const auto& lists = contents.session->lists;
+            const auto& state = contents.session->state;
+            const auto& players = contents.session->players;
             add("session");
             add(std::to_string(lists.outfits.size() + lists.levels.size()));
             add(std::to_string(state.game));

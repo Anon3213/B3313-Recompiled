@@ -169,6 +169,9 @@ namespace a2ae_lua::overlay {
     // What the menu has of the session.
     void session_lists(const net::MenuLists& lists);
     void session_state(const net::MenuState& state);
+    // How the session's host has the game play, as the bridge writes it into the mailbox (MpPeople.settings): the
+    // flags, then the knockback. Given every frame; the menu is told only of a change.
+    void game_settings(std::array<uint8_t, 2> settings);
 
     // Whether this game draws the session's players now, when the game's own list is kept from its button.
     bool draws_players();

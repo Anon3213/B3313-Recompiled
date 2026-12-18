@@ -36,6 +36,9 @@ namespace a2ae_lua::menu {
         net::MenuLists lists;
         net::MenuState state;
         net::Players players;
+        // How the host has the game play (MpPeople.settings): flags 1 no bumping, 2 stay after a star, 4 pause
+        // anywhere, 16 no nametags; then the knockback, 0 normal, 1 weak, 2 strong.
+        std::array<uint8_t, 2> settings{};
     };
 
     // Everything the menu shows, as the game's thread has it.

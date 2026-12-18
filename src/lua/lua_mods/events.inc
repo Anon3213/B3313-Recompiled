@@ -361,6 +361,10 @@
 
     // The menu and the list of players take the controllers before the game sees them.
     void take_menu_buttons() {
+        // The session's settings, as the ROM reads them: while a bridge holds its lease.
+        const bool leased = read_u32(link::mailbox_addr + link::mailbox_bridge_lease_offset) != 0;
+        const uint32_t settings = link::mailbox_addr + link::mailbox_people_offset + link::people_settings_offset;
+        overlay::game_settings({ static_cast<uint8_t>(leased ? read_u8(settings) : 0), static_cast<uint8_t>(leased ? read_u8(settings + 1) : 0) });
         if (overlay::input(read_pad(), list_handlers())) {
             still_controllers();
         }

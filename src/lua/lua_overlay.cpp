@@ -230,6 +230,7 @@ namespace {
     bool settling = false; // closed, and a key or button is still down that the game would take as its own
     bool paused = false;
     bool changed = false;    // the model changed since the menu was last told
+    std::array<uint8_t, 2> session_settings{}; // the session's settings as the mailbox has them
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
     std::shared_ptr<const a2ae_lua::overlay::HudArt> art = std::make_shared<const a2ae_lua::overlay::HudArt>(); // as the menu last opened
     bool f2_was_down = false;
@@ -246,7 +247,7 @@ namespace {
         all.switched = switch_said;
         all.art = art;
         if (menu_state.has_value() && session_players.has_value()) {
-            all.session = menu::Session{ menu_lists, *menu_state, *session_players };
+            all.session = menu::Session{ menu_lists, *menu_state, *session_players, session_settings };
         }
         return all;
     }
@@ -963,6 +964,13 @@ void a2ae_lua::overlay::session_state(const net::MenuState& state) {
     changed = true;
     if (open) {
         net::tell_menu_open(true); // a bridge that joined again or came anew does not know it
+    }
+}
+
+void a2ae_lua::overlay::game_settings(std::array<uint8_t, 2> settings) {
+    if (settings != session_settings) {
+        session_settings = settings;
+        changed = true;
     }
 }
 
