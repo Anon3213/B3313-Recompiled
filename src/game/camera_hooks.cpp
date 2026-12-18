@@ -256,7 +256,6 @@ void sm64::set_free_camera(const FreeCamera& given) {
     }
     if (!given.on) {
         recompinput::set_right_analog_suppressed(false); // at once: the pause screen runs no update_camera
-        view.locked = false;
     }
 }
 
@@ -341,6 +340,9 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     recompinput::set_mouse_look(!yielding && mouse_look); // the cursor is the player's while the game has the view
     if (yielding) {
         view.active = false;
+        if (!now.on) {
+            view.locked = false; // here, on the game's thread, which alone touches the view
+        }
         return;
     }
     if (!view.active) {
