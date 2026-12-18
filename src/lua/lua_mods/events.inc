@@ -365,6 +365,17 @@
         const bool leased = read_u32(link::mailbox_addr + link::mailbox_bridge_lease_offset) != 0;
         const uint32_t settings = link::mailbox_addr + link::mailbox_people_offset + link::people_settings_offset;
         overlay::game_settings({ static_cast<uint8_t>(leased ? read_u8(settings) : 0), static_cast<uint8_t>(leased ? read_u8(settings + 1) : 0) });
+        // Digits only: what the mailbox holds came from the network through the bridge.
+        std::string ping;
+        const uint32_t ping_text = link::mailbox_addr + link::mailbox_people_offset + link::people_ping_offset;
+        for (uint32_t at = 0; leased && at < link::ping_bytes; at++) {
+            const auto digit = static_cast<char>(read_u8(ping_text + at));
+            if (digit < '0' || digit > '9') {
+                break;
+            }
+            ping += digit;
+        }
+        overlay::ping(std::move(ping));
         if (overlay::input(read_pad(), list_handlers())) {
             still_controllers();
         }

@@ -48,12 +48,16 @@ namespace a2ae_lua::theme {
     // Whether the game's frames a second are shown at the screen's lower left, as sm64coopdx's Show FPS.
     void set_shows_fps(bool shown);
     bool shows_fps();
+    // Whether the player's round trip to the server is shown there too, in a session, as sm64coopdx's Show Ping.
+    void set_shows_ping(bool shown);
+    bool shows_ping();
 
     // The settings these are kept as, in the program's General tab.
     constexpr const char* theme_option = "menu_theme";
     constexpr const char* centered_option = "menu_centered";
     constexpr const char* popups_off_option = "disable_popups";
     constexpr const char* show_fps_option = "show_fps";
+    constexpr const char* show_ping_option = "show_ping";
 } // namespace a2ae_lua::theme
 
 #endif

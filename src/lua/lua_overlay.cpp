@@ -231,6 +231,7 @@ namespace {
     bool paused = false;
     bool changed = false;    // the model changed since the menu was last told
     std::array<uint8_t, 2> session_settings{}; // the session's settings as the mailbox has them
+    std::string round_trip;                    // the player's to the server, in milliseconds, or nothing
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
     std::shared_ptr<const a2ae_lua::overlay::HudArt> art = std::make_shared<const a2ae_lua::overlay::HudArt>(); // as the menu last opened
     bool f2_was_down = false;
@@ -967,6 +968,10 @@ void a2ae_lua::overlay::session_state(const net::MenuState& state) {
     }
 }
 
+void a2ae_lua::overlay::ping(std::string milliseconds) {
+    round_trip = std::move(milliseconds);
+}
+
 void a2ae_lua::overlay::game_settings(std::array<uint8_t, 2> settings) {
     if (settings != session_settings) {
         session_settings = settings;
@@ -1072,7 +1077,7 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
 
 namespace {
     // The game's frames in the last whole second, at the screen's lower left: the game's own, which the Framerate
-    // setting's frames drawn between them are not.
+    // setting's frames drawn between them are not. Beside them, in a session, the round trip to the server.
     void draw_fps() {
         using Clock = std::chrono::steady_clock;
         static Clock::time_point second_began = Clock::now();
@@ -1084,11 +1089,17 @@ namespace {
             frames = 0;
             second_began = now;
         }
-        if (!a2ae_lua::theme::shows_fps()) {
+        std::string words;
+        if (a2ae_lua::theme::shows_fps()) {
+            words = "FPS: " + std::to_string(last_second);
+        }
+        if (a2ae_lua::theme::shows_ping() && !round_trip.empty()) {
+            words += (words.empty() ? "" : "   ") + std::string{ "Ping: " } + round_trip + " ms";
+        }
+        if (words.empty()) {
             return;
         }
         const Lettering letters(1);
-        const std::string words = "FPS: " + std::to_string(last_second);
         const float x = 8 * unit;
         const float y = draw::screen_height - 34 * unit;
         draw::text(words, x + unit, y + letters.cell_top + unit, letters.pixel, { 0, 0, 0, 200 }, letters.face);

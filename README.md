@@ -125,7 +125,8 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
   far) or always (**Highest**). Only drawing changes, but it may show what a level hides on purpose, so it asks first.
   Under Expand, objects at a wide window's sides no longer appear late.
 - **Texture Filtering** is **Three-Point**, the N64's own, or **Linear**, a PC's usual and a little softer.
-- **Show FPS** (off by default) shows the game's own frames a second at the lower left.
+- **Show FPS** and **Show Ping** (off by default) show the game's own frames a second and, in a session, your round
+  trip to the server, at the lower left.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
 - **Resolution**, **MS Anti-Aliasing** and **Window Mode** work as you'd expect. F11 or Alt+Enter switches between a

@@ -217,6 +217,12 @@ void sm64::init_config() {
         [](recomp::config::ConfigValueVariant now, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
             a2ae_lua::theme::set_shows_fps(std::get<bool>(now));
         });
+    graphics.add_bool_option(a2ae_lua::theme::show_ping_option, "Show Ping",
+                             "In a session, your round trip to the server at the screen's lower left, in milliseconds.", false);
+    graphics.add_option_change_callback(a2ae_lua::theme::show_ping_option,
+        [](recomp::config::ConfigValueVariant now, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            a2ae_lua::theme::set_shows_ping(std::get<bool>(now));
+        });
     graphics.add_enum_option(
         hires_font_option,
         "Hi-res Font",

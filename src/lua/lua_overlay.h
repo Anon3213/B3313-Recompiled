@@ -172,6 +172,9 @@ namespace a2ae_lua::overlay {
     // How the session's host has the game play, as the bridge writes it into the mailbox (MpPeople.settings): the
     // flags, then the knockback. Given every frame; the menu is told only of a change.
     void game_settings(std::array<uint8_t, 2> settings);
+    // The player's round trip to the server in milliseconds, as the bridge writes it into the mailbox for the list of
+    // players; empty with no bridge. Given every frame.
+    void ping(std::string milliseconds);
 
     // Whether this game draws the session's players now, when the game's own list is kept from its button.
     bool draws_players();
