@@ -298,7 +298,9 @@
         button(panel, "Sound", []() { push(build_sound); });
         button(panel, "Texture Packs", []() { push(build_packs); });
         button(panel, "Camera", []() { push(build_camera); });
-        button(panel, "Chat and Map", []() { push(build_chat_options); });
+        if (session() != nullptr) {
+            button(panel, "Chat and Map", []() { push(build_chat_options); });
+        }
         button(panel, "Misc", []() { push(build_misc); });
         back_button(panel);
     }

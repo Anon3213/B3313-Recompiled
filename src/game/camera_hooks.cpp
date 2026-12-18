@@ -9,7 +9,9 @@
 // written. Nothing of this is sent: other players' games never see it.
 //
 // While it turns the view the right stick is kept from the C buttons it is bound to (RecompFrontend's
-// set_right_analog_suppressed); the keyboard's arrows still press them.
+// set_right_analog_suppressed); the keyboard's arrows still press them. With Mouse Look the mouse turns it too, the
+// cursor held while it does (set_mouse_look, a change of this program's to RecompFrontend) and free again whenever the
+// game has the view or a menu is open.
 
 #include <algorithm>
 #include <array>
@@ -38,6 +40,8 @@ namespace {
     std::atomic<float> speed_y = 1;
     std::atomic<bool> invert_x = false;
     std::atomic<bool> invert_y = false;
+    std::atomic<bool> mouse_look = false;
+    constexpr float mouse_turn = 0.004F; // radians a pixel the mouse moves, at speed 1
 
     constexpr int32_t lakitu = game_address(variables::lakitu_state);
     constexpr int32_t lakitu_focus = 0x80; // Vec3f, where the view looks, as drawn
@@ -159,8 +163,12 @@ namespace {
     }
 } // namespace
 
-void sm64::set_free_camera(bool on, float speed_across, float speed_up, bool invert_across, bool invert_up) {
+void sm64::set_free_camera(bool on, bool mouse, float speed_across, float speed_up, bool invert_across, bool invert_up) {
     enabled.store(on);
+    mouse_look.store(on && mouse);
+    if (!on || !mouse) {
+        recompinput::set_mouse_look(false);
+    }
     if (!on) {
         recompinput::set_right_analog_suppressed(false); // at once: the pause screen runs no update_camera
     }
@@ -187,6 +195,7 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     a2ae_rumble_frame(rdram, ctx);
     const bool yielding = yields(rdram);
     recompinput::set_right_analog_suppressed(!yielding);
+    recompinput::set_mouse_look(!yielding && mouse_look.load()); // the cursor is the player's while the game has the view
     if (yielding) {
         view.active = false;
         return;
@@ -200,6 +209,13 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     // A2AE_CAMERA_TURN: the stick held over by that much, for a test, as an input script has no right stick.
     static const float test_turn = std::getenv("A2AE_CAMERA_TURN") != nullptr ? std::strtof(std::getenv("A2AE_CAMERA_TURN"), nullptr) : 0;
     x += test_turn;
+    if (mouse_look.load()) {
+        float across = 0;
+        float up = 0;
+        recompinput::get_mouse_look_deltas(&across, &up);
+        x += across * mouse_turn / turn_per_frame;
+        y -= up * mouse_turn / turn_per_frame;
+    }
     view.yaw += x * turn_per_frame * speed_x.load() * (invert_x.load() ? -1.0F : 1.0F);
     view.pitch = std::clamp(view.pitch + y * turn_per_frame * speed_y.load() * (invert_y.load() ? -1.0F : 1.0F), pitch_least, pitch_most);
     std::array<float, 3> mario = read_vector(rdram, mario_pos);

@@ -62,11 +62,12 @@ namespace {
 
 #ifdef A2AE_LIVE
     constexpr const char* camera_option = "free_camera";
+    constexpr const char* camera_mouse_option = "camera_mouse";
     constexpr const char* camera_speed_x_option = "camera_speed_x";
     constexpr const char* camera_speed_y_option = "camera_speed_y";
     constexpr const char* camera_invert_x_option = "camera_invert_x";
     constexpr const char* camera_invert_y_option = "camera_invert_y";
-    constexpr std::array<const char*, 5> camera_options{ camera_option, camera_speed_x_option, camera_speed_y_option, camera_invert_x_option,
+    constexpr std::array<const char*, 6> camera_options{ camera_option, camera_mouse_option, camera_speed_x_option, camera_speed_y_option, camera_invert_x_option,
                                                          camera_invert_y_option };
 
     // The free camera as the General tab has it now.
@@ -74,7 +75,7 @@ namespace {
         recomp::config::Config& general = recompui::config::get_general_config();
         const auto flag = [&general](const char* id) { return std::get<bool>(general.get_option_value(id)); };
         const auto speed = [&general](const char* id) { return static_cast<float>(std::get<double>(general.get_option_value(id)) / 100); };
-        sm64::set_free_camera(flag(camera_option), speed(camera_speed_x_option), speed(camera_speed_y_option), flag(camera_invert_x_option),
+        sm64::set_free_camera(flag(camera_option), flag(camera_mouse_option), speed(camera_speed_x_option), speed(camera_speed_y_option), flag(camera_invert_x_option),
                               flag(camera_invert_y_option));
     }
 
@@ -105,6 +106,9 @@ namespace {
                                 "The right stick turns the view around Mario, freely, where the game would turn it its own way. "
                                 "Cutscenes, dialogs, C-up and rooms with a fixed camera still have the game's. While it turns the view, "
                                 "the right stick does not press the C buttons (the keyboard's arrows still do).",
+                                false);
+        general.add_bool_option(camera_mouse_option, "Mouse Look",
+                                "The mouse turns the free camera too, the cursor held in the window while it does. Opening the menu lets it go.",
                                 false);
         general.add_number_option(camera_speed_x_option, "Turning Speed", "How fast the stick turns the view around.", 10, 200, 10, 0, true, 100);
         general.add_number_option(camera_speed_y_option, "Tilting Speed", "How fast the stick tilts the view up and down.", 10, 200, 10, 0, true, 100);

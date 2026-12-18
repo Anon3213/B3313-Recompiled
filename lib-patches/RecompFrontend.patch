@@ -1,3 +1,60 @@
+diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
+index 0dc0354..7e1e57c 100644
+--- a/recompinput/include/recompinput/input_state.h
++++ b/recompinput/include/recompinput/input_state.h
+@@ -45,6 +45,12 @@ namespace recompinput {
+     bool get_input_digital(int controller_num, const std::span<const InputField> fields);
+     void get_gyro_deltas(int controller_num, float* x, float* y);
+     void get_mouse_deltas(float* x, float* y);
++    // A game's own mouse look, apart from the Mouse Sensitivity option: while `wanted`, the cursor is held and hidden
++    // as it is for that option (not while a menu takes the input), and the mouse's movement since the last poll is
++    // given unscaled.
++    void set_mouse_look(bool wanted);
++    bool is_mouse_look_wanted();
++    void get_mouse_look_deltas(float* x, float* y);
+     void get_right_analog(int controller_num, float* x, float* y);
+     void apply_joystick_deadzone(float x_in, float y_in, float* x_out, float* y_out);
+     void set_right_analog_suppressed(bool suppressed);
+diff --git a/recompinput/src/input_events.cpp b/recompinput/src/input_events.cpp
+index bdebb14..52a4d65 100644
+--- a/recompinput/src/input_events.cpp
++++ b/recompinput/src/input_events.cpp
+@@ -350,7 +350,7 @@ void handle_events() {
+         bool has_mouse_sensitivity = recompui::config::general::has_mouse_sensitivity_option();
+ 
+         // Lock the cursor if all three conditions are true: mouse aiming is enabled, game input is not disabled, and the game has been started. 
+-        bool cursor_locked = (has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0) && !recompinput::game_input_disabled() && ultramodern::is_game_started();
++        bool cursor_locked = ((has_mouse_sensitivity && recompui::config::general::get_mouse_sensitivity() != 0) || recompinput::is_mouse_look_wanted()) && !recompinput::game_input_disabled() && ultramodern::is_game_started();
+ 
+         // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
+         bool cursor_visible = recompui::get_cursor_visible();
+diff --git a/recompinput/src/input_state.cpp b/recompinput/src/input_state.cpp
+index 6e48f81..b192718 100644
+--- a/recompinput/src/input_state.cpp
++++ b/recompinput/src/input_state.cpp
+@@ -498,6 +498,22 @@ void recompinput::get_gyro_deltas(int controller_num, float* x, float* y) {
+     *y = cur_rotation_delta[1] * sensitivity;
+ }
+ 
++static std::atomic<bool> mouse_look_wanted = false;
++
++void recompinput::set_mouse_look(bool wanted) {
++    mouse_look_wanted.store(wanted);
++}
++
++bool recompinput::is_mouse_look_wanted() {
++    return mouse_look_wanted.load();
++}
++
++void recompinput::get_mouse_look_deltas(float* x, float* y) {
++    std::array<float, 2> cur_mouse_delta = InputState.mouse_delta;
++    *x = cur_mouse_delta[0];
++    *y = cur_mouse_delta[1];
++}
++
+ void recompinput::get_mouse_deltas(float* x, float* y) {
+     std::array<float, 2> cur_mouse_delta = InputState.mouse_delta;
+     float sensitivity = (float)recompui::config::general::get_mouse_sensitivity() / 100.0f;
 diff --git a/recompinput/src/profiles.cpp b/recompinput/src/profiles.cpp
 index 24d499f..2269078 100644
 --- a/recompinput/src/profiles.cpp
