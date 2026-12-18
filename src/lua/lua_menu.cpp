@@ -160,10 +160,11 @@ namespace {
     }
 
     // Builds again what is to be, and shows the panels that can be seen: the one on top, and while it slides the one
-    // under it. A panel of words is there only with its own panel on top, and does not slide.
+    // under it. A panel of words is there only with its own panel on top, and does not slide. The one on top waits
+    // while a text box of it has the keys, so that what is being typed stays: it is built again once typing ends.
     void show_panels() {
         for (const auto& panel : view.stack) {
-            if (panel->stale) {
+            if (panel->stale && !(view.typing && panel == view.stack.back())) {
                 build_panel(*panel);
                 if (panel == view.stack.back()) {
                     place_cursor(*panel);
@@ -285,6 +286,7 @@ namespace {
         }
         say_about();
         move_hand();
+        save_settings_when_still();
     }
 
     // What of the contents the panels are built from; the rest of it they only show the values of.
@@ -410,6 +412,7 @@ void a2ae_lua::menu::hide() {
     }
     view.context.open();
     stop_awaiting();
+    save_settings_now();
     for (const auto& panel : view.stack) { // a question left unanswered is answered no
         if (const std::function<void()> left = std::exchange(panel->left, {})) {
             left();

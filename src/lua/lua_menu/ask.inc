@@ -45,8 +45,15 @@
 
     constexpr const char* quit_words = "Are you sure you want to quit?\n\nWhat you did since the game last saved is lost.";
 
+    void save_settings_now(); // settings.inc
+
     void ask_to_quit() {
-        ask({ "Quit", view.contents.before_game ? "Are you sure you want to quit?" : quit_words, "Yes", "No", []() { ultramodern::quit(); }, {}, false });
+        ask({ "Quit", view.contents.before_game ? "Are you sure you want to quit?" : quit_words, "Yes", "No",
+              []() {
+                  save_settings_now();
+                  ultramodern::quit();
+              },
+              {}, false });
     }
 
     // ---- What is asked from outside the menu, on any thread ----

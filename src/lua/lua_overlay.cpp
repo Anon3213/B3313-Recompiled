@@ -230,7 +230,7 @@ namespace {
     bool paused = false;
     bool changed = false;    // the model changed since the menu was last told
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
-    a2ae_lua::overlay::HudArt art; // the game's HUD art as the menu last opened
+    std::shared_ptr<const a2ae_lua::overlay::HudArt> art = std::make_shared<const a2ae_lua::overlay::HudArt>(); // as the menu last opened
     bool f2_was_down = false;
     int typed_lately = 0; // frames left in which Escape is still the chat's, which it closes
     uint16_t buttons_were_down = 0;
@@ -300,6 +300,7 @@ namespace {
                 element->checked = action.element.checked;
                 element->value = action.element.value;
                 element->text = action.element.text;
+                changed = true;
                 handlers.changed(*element);
             }
             break;
@@ -853,8 +854,11 @@ int a2ae_lua::overlay::add(Element element) {
     return elements.back().index;
 }
 
+void a2ae_lua::overlay::touched() {
+    changed = true;
+}
+
 a2ae_lua::overlay::Element* a2ae_lua::overlay::find(int index) {
-    changed = true; // the caller may change it
     return index >= 0 && static_cast<size_t>(index) < elements.size() ? &elements[static_cast<size_t>(index)] : nullptr;
 }
 
@@ -1035,7 +1039,7 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     // screen has R. And wherever the game is, with Escape, the controller's menu button or F2. While the menu is open
     // it takes the controller, and the game reads none.
     if (!open && (escape || f2 || (pad.paused && (pressed & button_l) != 0))) {
-        art = handlers.art(); // read again each time, as B3313 may change its HUD by area
+        art = std::make_shared<const a2ae_lua::overlay::HudArt>(handlers.art()); // read again each time, as B3313 may change its HUD by area
         if (menu::show(contents())) {
             open = true;
             changed = false;

@@ -140,7 +140,10 @@ namespace a2ae_lua::overlay {
 
     // Adds an element to its mod's menu and gives its number.
     int add(Element element);
+    // The element of that number, or nothing. Finding changes nothing: what changes one calls `touched`.
     Element* find(int index);
+    // An element was changed: the open menu is told at its next frame.
+    void touched();
     // A command for the list: its name without the slash, and what the mod says of it.
     void add_command(std::string name, std::string description);
     void set_mods(std::vector<ModRow> mods);

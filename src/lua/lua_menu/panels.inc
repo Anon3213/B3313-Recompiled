@@ -265,6 +265,12 @@
             }
             return true;
         };
+        // For the mouse, which has no other way back: the stick and the keys scroll the lines, and B or Escape leaves.
+        Item* back = button_in(panel, frame, "Back", Way::Back, false, pop);
+        back->set_position(recompui::Position::Absolute);
+        back->set_width(160);
+        back->set_right(12);
+        back->set_bottom(12);
     }
 
     // ---- The first panels ----

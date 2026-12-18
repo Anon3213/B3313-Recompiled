@@ -305,8 +305,8 @@
         title->set_justify_content(recompui::JustifyContent::Center);
         title->set_align_items(recompui::AlignItems::Center);
         title->set_pointer_events(recompui::PointerEvents::None);
-        const auto& letters = view.contents.art.letters;
-        const bool in_hud = std::all_of(words.begin(), words.end(), [](char c) { return c == ' ' || view.contents.art.letters.count(c) != 0; });
+        const auto& letters = view.contents.art->letters;
+        const bool in_hud = std::all_of(words.begin(), words.end(), [&letters](char c) { return c == ' ' || letters.count(c) != 0; });
         const auto count = static_cast<float>(std::max<size_t>(words.size(), 1));
         // The game sets its HUD letters 12 of their 16 texels apart; its dialog's capitals are about 7 of 16 wide.
         const float spread = in_hud ? 12.0F / 16 : 7.0F / 16;

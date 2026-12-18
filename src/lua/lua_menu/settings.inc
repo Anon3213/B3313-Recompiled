@@ -65,6 +65,33 @@
               {} });
     }
 
+    // Tabs with a change not yet written to their file: a slider dragged changes its setting at each step, which
+    // takes effect at once, and is written once it has been still a while (`save_settings_when_still`), or as the
+    // menu closes or the game quits.
+    std::vector<recomp::config::Config*> unsaved;
+    Clock::time_point changed_last{};
+    constexpr auto still_for = std::chrono::milliseconds(250);
+
+    void save_later(recomp::config::Config* tab) {
+        if (std::find(unsaved.begin(), unsaved.end(), tab) == unsaved.end()) {
+            unsaved.push_back(tab);
+        }
+        changed_last = Clock::now();
+    }
+
+    void save_settings_now() {
+        for (recomp::config::Config* tab : std::exchange(unsaved, {})) {
+            tab->save_config();
+        }
+    }
+
+    // At each of the menu's frames.
+    void save_settings_when_still() {
+        if (!unsaved.empty() && Clock::now() - changed_last >= still_for) {
+            save_settings_now();
+        }
+    }
+
     // What else is to be done once a setting was changed and saved.
     using SettingChanged = std::function<void(const recomp::config::ConfigOption&, const recomp::config::ConfigValueVariant&)>;
 
@@ -79,7 +106,7 @@
         const auto change = [tab, here, id, then](settings::ConfigValueVariant value) {
             const std::string seen = seen_of(*tab);
             tab->update_option_value(id, std::move(value));
-            tab->save_config();
+            save_later(tab);
             if (then) {
                 then(tab->get_option(id), tab->get_option_value(id));
             }

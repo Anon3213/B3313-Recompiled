@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -45,7 +46,8 @@ namespace a2ae_lua::menu {
         std::vector<overlay::LogLine> log;
         size_t log_count = 0; // how many lines were ever logged, the last of them `log`'s last
         std::string switched; // what the last switch of a mod did, said with what is said of a mod
-        overlay::HudArt art;  // the game's HUD art, for the titles
+        // The game's HUD art, for the titles: shared, as the contents are taken anew at each change and it is large.
+        std::shared_ptr<const overlay::HudArt> art = std::make_shared<const overlay::HudArt>();
         std::optional<Session> session = std::nullopt; // nothing for a game that plays alone
         bool before_game = false; // it is the start screen's
         std::string play;         // there, the game its Play button starts; nothing while no ROM is stored

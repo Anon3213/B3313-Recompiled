@@ -69,7 +69,8 @@
 
     // update_mod_menu_element_name(index, name), _checkbox(index, value), _slider(index, value) and
     // _inputbox(index, value): the function's upvalue says which of the four it is. One for another kind of element
-    // than the one at the index changes nothing.
+    // than the one at the index changes nothing, and nor does one that gives the value it has: a mod may give it at
+    // every frame, which would otherwise have the open menu take everything anew at every frame.
     int l_update_mod_menu(lua_State* L) {
         enum What : lua_Integer { Name, Checkbox, Slider, Inputbox };
         overlay::Element* element = overlay::find(static_cast<int>(to_integer(L, 1)));
@@ -77,14 +78,20 @@
             return 0;
         }
         const lua_Integer what = lua_tointeger(L, lua_upvalueindex(1));
+        const auto give = [](auto& field, auto value) {
+            if (field != value) {
+                field = std::move(value);
+                overlay::touched();
+            }
+        };
         if (what == Name && lua_isstring(L, 2) != 0) {
-            element->name = lua_tostring(L, 2);
+            give(element->name, std::string{ lua_tostring(L, 2) });
         } else if (what == Checkbox && element->kind == overlay::Kind::Checkbox) {
-            element->checked = lua_toboolean(L, 2) != 0;
+            give(element->checked, lua_toboolean(L, 2) != 0);
         } else if (what == Slider && element->kind == overlay::Kind::Slider) {
-            element->value = std::clamp(lua_tonumber(L, 2), element->low, element->high);
+            give(element->value, std::clamp(lua_tonumber(L, 2), element->low, element->high));
         } else if (what == Inputbox && element->kind == overlay::Kind::Inputbox && lua_isstring(L, 2) != 0) {
-            element->text = lua_tostring(L, 2);
+            give(element->text, std::string{ lua_tostring(L, 2) });
         }
         return 0;
     }

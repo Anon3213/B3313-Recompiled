@@ -8,6 +8,7 @@
 
     std::vector<PackDetails> packs() {
         if (packs_changed.exchange(false) && !ultramodern::is_game_started()) {
+            save_settings_now(); // before the scan makes the packs' settings anew
             recomp::mods::scan_mods();
             make_all_stale(); // a pack's panel above holds what the scan made anew
         }
