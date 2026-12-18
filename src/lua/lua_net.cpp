@@ -1327,7 +1327,10 @@ namespace a2ae_lua::net {
             return;
         }
         std::vector<uint8_t> frame{ kind_say };
-        const size_t length = std::min(line.size(), frame_most - 1);
+        size_t length = std::min(line.size(), frame_most - 1);
+        while (length > 0 && length < line.size() && (static_cast<uint8_t>(line[length]) & 0xC0) == 0x80) {
+            length--; // not cut within a letter
+        }
         frame.insert(frame.end(), line.begin(), line.begin() + static_cast<std::ptrdiff_t>(length));
         queue_frame(frame);
     }

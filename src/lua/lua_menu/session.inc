@@ -347,6 +347,18 @@
 
     // ---- Rules and the timer ----
 
+    // A rule as the menu names it: the chat's word for it, or a name to read where the word is two run together.
+    std::string rule_name(const std::string& word) {
+        if (word == "modwrites") {
+            return "Mod Writes";
+        }
+        std::string name = word;
+        if (!name.empty()) {
+            name.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(name.front())));
+        }
+        return name;
+    }
+
     void build_rules(Panel& panel) {
         begin(panel, "Rules");
         begin_side(panel);
@@ -354,8 +366,7 @@
         const auto* const now = session();
         for (size_t at = 0; now != nullptr && at < now->lists.rules.size(); at++) {
             const net::RuleInfo& rule = now->lists.rules[at];
-            std::string name = rule.word;
-            name.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(name.front())));
+            const std::string name = rule_name(rule.word);
             const auto bit = static_cast<uint8_t>(1U << at);
             const auto allowed = [bit]() { return session() != nullptr && (session()->state.rules_off & bit) == 0; };
             Item* item = checkbox(panel, name, allowed, [bit, word = rule.word](bool on) {
@@ -410,10 +421,17 @@
             return found == keys.end() ? 0 : static_cast<size_t>(found - keys.begin());
         };
         choices.name = [keys](size_t at) { return keys[at] == 0 ? std::string{ "None" } : std::string(1, static_cast<char>(std::toupper(keys[at]))); };
-        choices.allowed = [](size_t) { return true; };
+        // A key the other is bound to is not offered: the chat's would always win.
+        const uint8_t net::MenuState::* other = which == &net::MenuState::chat_key ? &net::MenuState::map_key : &net::MenuState::chat_key;
+        choices.allowed = [keys, other](size_t at) {
+            const auto* const seen = session();
+            return keys[at] == 0 || seen == nullptr || seen->state.*other != keys[at];
+        };
         selection(panel, name, choices, [keys, which, setting](size_t at) {
-            view.contents.session->state.*which = keys[at];
-            set_personal(setting, keys[at]);
+            if (auto& held = view.contents.session; held.has_value()) {
+                held->state.*which = keys[at];
+                set_personal(setting, keys[at]);
+            }
         })->about = [about]() { return std::string{ about }; };
     }
 
@@ -427,17 +445,20 @@
         }
         const auto flag = [&panel](const char* name, const char* about, uint8_t setting, uint8_t bit) {
             checkbox(panel, name, [bit]() { return session() != nullptr && (session()->state.flags & bit) != 0; }, [setting, bit](bool on) {
-                uint8_t& flags = view.contents.session->state.flags;
-                flags = static_cast<uint8_t>(on ? flags | bit : flags & ~bit);
-                set_personal(setting, on ? 1 : 0);
+                if (auto& held = view.contents.session; held.has_value()) {
+                    held->state.flags = static_cast<uint8_t>(on ? held->state.flags | bit : held->state.flags & ~bit);
+                    set_personal(setting, on ? 1 : 0);
+                }
             })->about = [about]() { return std::string{ about }; };
         };
         const auto count = [&panel](const char* name, const char* about, uint8_t setting, uint8_t net::MenuState::* which, uint8_t low, uint8_t high) {
             slider(panel, name, { static_cast<double>(low), static_cast<double>(high), 1 },
                    [which]() { return session() == nullptr ? 0.0 : static_cast<double>(session()->state.*which); }, [](double value) { return number(value); },
                    [setting, which](double value) {
-                       view.contents.session->state.*which = static_cast<uint8_t>(value);
-                       set_personal(setting, static_cast<uint8_t>(value));
+                       if (auto& held = view.contents.session; held.has_value()) {
+                           held->state.*which = static_cast<uint8_t>(value);
+                           set_personal(setting, static_cast<uint8_t>(value));
+                       }
                    })
                 ->about = [about]() { return std::string{ about }; };
         };
