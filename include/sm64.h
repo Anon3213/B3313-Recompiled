@@ -41,6 +41,10 @@ namespace sm64 {
 
     // Each of the console's retraces: the pad rumbles while the load-time program's rumble hooks ask (rumble_hooks.cpp).
     void rumble_retrace();
+
+    // The free camera (camera_hooks.cpp): whether it is on, how fast the stick turns it across and up, 1 the usual, and
+    // whether each way is turned the other way round.
+    void set_free_camera(bool on, float speed_across, float speed_up, bool invert_across, bool invert_up);
 }
 
 #endif

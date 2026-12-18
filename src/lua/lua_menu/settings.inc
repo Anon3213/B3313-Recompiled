@@ -190,6 +190,15 @@
         }
     }
 
+    void build_camera(Panel& panel) {
+        begin(panel, "Camera");
+        begin_side(panel);
+        for (const char* id : { "free_camera", "camera_speed_x", "camera_speed_y", "camera_invert_x", "camera_invert_y" }) {
+            add_general(panel, id);
+        }
+        back_button(panel);
+    }
+
     void build_look(Panel& panel) {
         begin(panel, "Menu");
         add_general(panel, a2ae_lua::theme::centered_option);

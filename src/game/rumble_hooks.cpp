@@ -92,7 +92,8 @@ void sm64::rumble_retrace() {
     recompinput::set_rumble(0, left > 0);
 }
 
-// At update_camera's return: once a game frame, after Mario has moved.
+// At update_camera's return (from the free camera's hook there, camera_hooks.cpp): once a game frame, after Mario has
+// moved.
 extern "C" void a2ae_rumble_frame(uint8_t* rdram, recomp_context*) {
     const Seen now{ static_cast<uint32_t>(MEM_W(mario_action, mario)), static_cast<uint8_t>(MEM_BU(mario_hurt, mario)),
                     read_float(rdram, mario + mario_fall_speed), place_of(rdram) };

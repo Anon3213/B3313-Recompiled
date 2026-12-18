@@ -11,6 +11,7 @@
 // art). The program that plays the multiplayer ROMs also has Lua Mods Menu there, the look of the Lua mods' menu
 // (src/lua/lua_theme.h).
 
+#include <array>
 #include <filesystem>
 
 #include "librecomp/files.hpp"
@@ -60,6 +61,23 @@ namespace {
     constexpr const char* mute_option = "mute_in_background";
 
 #ifdef A2AE_LIVE
+    constexpr const char* camera_option = "free_camera";
+    constexpr const char* camera_speed_x_option = "camera_speed_x";
+    constexpr const char* camera_speed_y_option = "camera_speed_y";
+    constexpr const char* camera_invert_x_option = "camera_invert_x";
+    constexpr const char* camera_invert_y_option = "camera_invert_y";
+    constexpr std::array<const char*, 5> camera_options{ camera_option, camera_speed_x_option, camera_speed_y_option, camera_invert_x_option,
+                                                         camera_invert_y_option };
+
+    // The free camera as the General tab has it now.
+    void tell_camera() {
+        recomp::config::Config& general = recompui::config::get_general_config();
+        const auto flag = [&general](const char* id) { return std::get<bool>(general.get_option_value(id)); };
+        const auto speed = [&general](const char* id) { return static_cast<float>(std::get<double>(general.get_option_value(id)) / 100); };
+        sm64::set_free_camera(flag(camera_option), speed(camera_speed_x_option), speed(camera_speed_y_option), flag(camera_invert_x_option),
+                              flag(camera_invert_y_option));
+    }
+
     // The menu's own settings (src/lua/lua_theme.h), which it has in panels of its own as well.
     void add_menu_options(recomp::config::Config& general) {
         namespace theme = a2ae_lua::theme;
@@ -82,6 +100,19 @@ namespace {
         general.add_option_change_callback(theme::popups_off_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_popups_off(std::get<bool>(now));
         });
+        // The free camera (src/game/camera_hooks.cpp), which the menu has under Options, Camera.
+        general.add_bool_option(camera_option, "Free Camera",
+                                "The right stick turns the view around Mario, freely, where the game would turn it its own way. "
+                                "Cutscenes, dialogs, C-up and rooms with a fixed camera still have the game's. While it turns the view, "
+                                "the right stick does not press the C buttons (the keyboard's arrows still do).",
+                                false);
+        general.add_number_option(camera_speed_x_option, "Turning Speed", "How fast the stick turns the view around.", 10, 200, 10, 0, true, 100);
+        general.add_number_option(camera_speed_y_option, "Tilting Speed", "How fast the stick tilts the view up and down.", 10, 200, 10, 0, true, 100);
+        general.add_bool_option(camera_invert_x_option, "Invert Turning", "The stick turns the view the other way round.", false);
+        general.add_bool_option(camera_invert_y_option, "Invert Tilting", "The stick tilts the view the other way round.", false);
+        for (const char* option : camera_options) {
+            general.add_option_change_callback(option, [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_camera(); });
+        }
         for (const a2ae_lua::risky::Setting& risk : a2ae_lua::risky::settings) {
             general.add_bool_option(risk.warned, risk.warned, "Whether the player was warned of it.", false, true);
         }
