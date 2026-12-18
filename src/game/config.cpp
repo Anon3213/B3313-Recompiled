@@ -157,7 +157,7 @@ namespace {
         general.add_bool_option(camera_invert_x_option, "Invert Turning", "The stick turns the view the other way round.", false);
         general.add_bool_option(camera_invert_y_option, "Invert Tilting", "The stick tilts the view the other way round.", false);
         general.add_bool_option(camera_l_option, "L Centering", "Holding L turns the view behind Mario.", false);
-        general.add_bool_option(camera_dpad_option, "D-pad Turning",
+        general.add_bool_option(camera_dpad_option, "D-Pad Turning",
                                 "Left and Right on the D-pad turn the view an eighth of the way round, Up straightens it to the nearest "
                                 "eighth, and Down stops the stick and the mouse turning it, until Down again.",
                                 false);

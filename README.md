@@ -107,7 +107,7 @@ On a controller, Xbox A, X, the right trigger and the stick clicks are left free
 
 Press Esc, or Back on a controller, to open the menu. Everything is in it, for the mouse, the keyboard and a controller
 alike, and the panel at the right says what each setting does. **Options** has the controls, the display, the sound, the
-texture packs (`.rtz` files) and the menu's own look. A setting that can make the game look or play wrong asks before you
+texture packs (`.rtz` files), the camera and **Misc**. A setting that can make the game look or play wrong asks before you
 first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Misc**, **Menu Options** has the menu's theme, its scale and its
 gradients, and the key left of 1 opens the **Console** at once. In a session of Extended
 Multiplayer newer than 0.7.0 the menu also has your name and colours, the other players, the games, warps, the rules and
@@ -142,7 +142,7 @@ held sideways) or inverts its axes, and **Disable Gamepads** has the game read t
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
 tilting speeds, and either can be inverted, and **Mouse Look** lets the mouse turn it too, holding the cursor while it
 does. It keeps out of walls, the ground and ceilings (unless **Collision** is off); where there is no room for it the
-game's own camera takes over until there is. With **L Centering**, holding L turns it behind Mario; with **D-pad
+game's own camera takes over until there is. With **L Centering**, holding L turns it behind Mario; with **D-Pad
 Turning**, Left and Right turn it an eighth of the way round, Up straightens it to the nearest eighth, and Down locks
 its turning. While it turns the view the right stick presses no C buttons.
 

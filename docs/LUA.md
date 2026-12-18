@@ -30,9 +30,10 @@ game's hand for a pointer, all read from the player's own game. Its panels:
   frame spent in its functions on average, leaving out the time of other mods' functions it called, its slowest frame,
   and Lua's memory it made and holds;
 - **Commands**: a line to type a chat command in, and the commands mods have;
-- **Options**: the program's controls, display and sound settings and texture packs, and under **Misc** whether popups show, the
-  menu's own look (in the screen's middle or at its left, and six themes: B3313's and sm64coopdx's five), the
-  **Console**, which has what mods printed and where their scripts failed, and the program's version;
+- **Options**: the program's controls, display and sound settings, texture packs and the camera (and, in a session, the
+  chat and the minimap), and under **Misc** whether popups show, the menu's own look (in the screen's middle or at its
+  left, six themes: B3313's and sm64coopdx's five, its scale and its gradients), the **Console**, which has what mods
+  printed and where their scripts failed (the key left of 1 opens it at once), and the program's version;
 - **Player**, **Players** and **Session**, in a session of Extended Multiplayer newer than 0.7.0: the player's name and
   colours, the others, the games, travel, the rules and the timer, each done by a command of the session's chat, so the
   server judges it by the player's role;

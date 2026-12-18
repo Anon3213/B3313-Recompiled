@@ -253,10 +253,12 @@
     }
 
     void build_look(Panel& panel) {
-        begin(panel, "Menu");
-        add_general(panel, a2ae_lua::theme::centered_option);
-        add_general(panel, a2ae_lua::theme::theme_option);
-        add_general(panel, a2ae_lua::theme::scale_option);
-        add_general(panel, a2ae_lua::theme::gradients_option);
+        begin(panel, "Menu Options");
+        const std::vector<std::string> ids{ a2ae_lua::theme::centered_option, a2ae_lua::theme::theme_option, a2ae_lua::theme::scale_option,
+                                            a2ae_lua::theme::gradients_option };
+        for (const std::string& id : ids) {
+            add_general(panel, id);
+        }
+        reset_general_button(panel, "Menu Options", ids);
         back_button(panel);
     }
