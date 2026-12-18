@@ -5,7 +5,8 @@
 // The game's camera runs as it would, every frame: at update_camera's return this one only writes where the view is
 // drawn from (gLakituState's focus and pos, which the game makes anew from its own state each frame) and the camera's
 // yaw, which Mario's stick is turned by. So it can give way to the game's camera at any moment, and does: in a
-// cutscene, a dialog, C-up's look and the cannon, and in the modes a room fixes the camera in. Turned off, nothing is
+// cutscene, a dialog, C-up's look and the cannon, and in the modes a room fixes the camera in. The eye is kept out of walls
+// and the ground by the game's own checks, marched from the focus. Turned off, nothing is
 // written. Nothing of this is sent: other players' games never see it.
 //
 // While it turns the view the right stick is kept from the C buttons it is bound to (RecompFrontend's
@@ -62,14 +63,16 @@ namespace {
 
     constexpr int32_t wall_collision = game_address(0x80380DE8); // f32_find_wall_collision(x*, y*, z*, offsetY, radius)
     constexpr int32_t scratch = game_address(0x80F00100);        // past the game's 8 MB: the place a wall check moves
+    constexpr int32_t floor_finder = game_address(0x80381900); // find_floor(x, y, z, Surface**), the floor's height
     constexpr float wall_radius = 50;
+    constexpr float over_ground = 60;   // the eye keeps this over the ground under it
+    constexpr float ground_looked_from = 150; // the ground under a point is looked for from this far over it
     constexpr float march_step = 50;
 
     constexpr float above_mario = 120;
     constexpr float distance = 1000;
     constexpr float pitch_least = -0.1F;
-    constexpr float nearest = 150;      // the eye from the focus, a wall or not, so that the view has a way it looks
-    constexpr float over_mario = 50;    // the eye at least this over Mario's feet, so that it never looks from below the floor
+    constexpr float nearest = 40;       // the eye from the focus at least, so that the view has a way it looks
     constexpr float pitch_most = 1.3F;
     constexpr float turn_per_frame = 0.06F; // radians, the stick held over at speed 1
     constexpr float focus_follows = 0.35F;  // of the way to Mario, each frame
@@ -128,8 +131,42 @@ namespace {
         view.active = true;
     }
 
-    // Moves `to` from `from` as far as the walls let it, as the game's own wall check pushes a point out of them.
-    std::array<float, 3> as_far_as_walls(uint8_t* rdram, recomp_context* ctx, const std::array<float, 3>& from, const std::array<float, 3>& to) {
+    // Calls the game's function at `address` from a hook, as the game would, on a stack frame below the hook's.
+    void call_game(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, int32_t address) {
+        ctx->r29 = static_cast<gpr>(static_cast<int32_t>((static_cast<uint32_t>(saved.r29) - 0x100) & ~7U));
+        get_function(address)(rdram, ctx);
+    }
+
+    // Whether the game's own wall check pushes `point` out of a wall.
+    bool in_a_wall(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, const std::array<float, 3>& point) {
+        write_vector(rdram, scratch, point);
+        *ctx = saved;
+        ctx->r4 = static_cast<gpr>(scratch);
+        ctx->r5 = static_cast<gpr>(scratch + 4);
+        ctx->r6 = static_cast<gpr>(scratch + 8);
+        ctx->r7 = static_cast<gpr>(std::bit_cast<int32_t>(0.0F)); // offsetY
+        MEM_W(0x10, static_cast<int32_t>((static_cast<uint32_t>(saved.r29) - 0x100) & ~7U)) = std::bit_cast<int32_t>(wall_radius);
+        call_game(rdram, ctx, saved, wall_collision);
+        const std::array<float, 3> pushed = read_vector(rdram, scratch);
+        return std::hypot(pushed[0] - point[0], pushed[2] - point[2]) > 1;
+    }
+
+    // The height of the ground under `point`, looked for from a little over it: a hill the point is in is found so.
+    float ground_under(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, const std::array<float, 3>& point) {
+        *ctx = saved;
+        // Two floats first, in $f12 and $f14 (as the Lua layer's calls of the game put them); the third in $a2 and the
+        // Surface** in $a3.
+        ctx->f12.u32l = std::bit_cast<uint32_t>(point[0]);
+        ctx->f14.u32l = std::bit_cast<uint32_t>(point[1] + ground_looked_from);
+        ctx->r6 = static_cast<gpr>(std::bit_cast<int32_t>(point[2]));
+        ctx->r7 = static_cast<gpr>(scratch + 0x10);
+        call_game(rdram, ctx, saved, floor_finder);
+        return ctx->f0.fl;
+    }
+
+    // Moves `to` from `from` as far as the level lets it: no farther than a step before a wall, or before the ground
+    // rises to within `over_ground` of the line, as a hill between Mario and the eye does.
+    std::array<float, 3> as_far_as_level(uint8_t* rdram, recomp_context* ctx, const std::array<float, 3>& from, const std::array<float, 3>& to) {
         const float length = std::hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         const int steps = std::max(1, static_cast<int>(length / march_step));
         const recomp_context saved = *ctx;
@@ -142,18 +179,8 @@ namespace {
             for (size_t axis = 0; axis < 3; axis++) {
                 point.at(axis) = from.at(axis) + (to.at(axis) - from.at(axis)) * share;
             }
-            write_vector(rdram, scratch, point);
-            *ctx = saved;
-            ctx->r29 = static_cast<gpr>(static_cast<int32_t>((static_cast<uint32_t>(saved.r29) - 0x100) & ~7U));
-            ctx->r4 = static_cast<gpr>(scratch);
-            ctx->r5 = static_cast<gpr>(scratch + 4);
-            ctx->r6 = static_cast<gpr>(scratch + 8);
-            ctx->r7 = static_cast<gpr>(std::bit_cast<int32_t>(0.0F));
-            MEM_W(0x10, static_cast<int32_t>(ctx->r29)) = std::bit_cast<int32_t>(wall_radius);
-            get_function(wall_collision)(rdram, ctx);
-            const std::array<float, 3> pushed = read_vector(rdram, scratch);
-            if (std::hypot(pushed[0] - point[0], pushed[2] - point[2]) > 1) {
-                break; // a wall: no farther than the step before
+            if (in_a_wall(rdram, ctx, saved, point) || point[1] < ground_under(rdram, ctx, saved, point) + over_ground) {
+                break;
             }
             reached = point;
         }
@@ -190,7 +217,7 @@ extern "C" void a2ae_camera_begin(uint8_t* rdram, recomp_context* ctx) {
 }
 
 // At update_camera's return, which rumble's frame shares (rumble_hooks.cpp): the view turned by the stick, around a
-// point over Mario, kept out of walls.
+// point over Mario, kept out of walls and the ground.
 extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     a2ae_rumble_frame(rdram, ctx);
     const bool yielding = yields(rdram);
@@ -226,13 +253,12 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     const float across = std::cos(view.pitch) * distance;
     const std::array<float, 3> wanted{ view.focus[0] + std::sin(view.yaw) * across, view.focus[1] + std::sin(view.pitch) * distance,
                                        view.focus[2] + std::cos(view.yaw) * across };
-    std::array<float, 3> eye = as_far_as_walls(rdram, ctx, view.focus, wanted);
+    std::array<float, 3> eye = as_far_as_level(rdram, ctx, view.focus, wanted);
     if (const float reached = std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]); reached < nearest) {
         for (size_t axis = 0; axis < 3; axis++) {
             eye.at(axis) = view.focus.at(axis) + (wanted.at(axis) - view.focus.at(axis)) * nearest / distance;
         }
     }
-    eye[1] = std::max(eye[1], mario[1] - above_mario + over_mario);
     write_vector(rdram, lakitu + lakitu_focus, view.focus);
     write_vector(rdram, lakitu + lakitu_pos, eye);
     // The camera's yaw, from the focus to the eye as the game's calculate_yaw has it, which Mario's stick goes by: the
