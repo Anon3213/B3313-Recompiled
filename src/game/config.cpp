@@ -107,10 +107,13 @@ void sm64::init_config() {
     recompui::config::create_controls_tab();
 
     recomp::config::Config& graphics = recompui::config::create_graphics_tab();
+#ifndef A2AE_LIVE
     // HUD Placement only tells RT64 how far out to put rectangles the game aligns to an edge with RT64's extended
-    // display list commands, which the game's own code never issues, so it changes nothing. RecompFrontend always adds
-    // it; hidden, it stays in graphics.json and on RT64 as it was.
+    // display list commands, which the game's own code issues none of; the load-time program's hooks put the HUD's
+    // there (src/game/view_hooks.cpp), and the other builds have them not. RecompFrontend always adds it; hidden, it
+    // stays in graphics.json and on RT64 as it was.
     graphics.update_option_hidden(recompui::config::graphics::options::hr_option, true);
+#endif
     sm64::init_hires_font();
     graphics.add_enum_option(
         hires_font_option,

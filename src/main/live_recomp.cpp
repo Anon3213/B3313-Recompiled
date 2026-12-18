@@ -70,6 +70,12 @@ extern "C" void a2ae_frame_list_done(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_level_of_detail(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_cull_begin(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_cull_end(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_labels_begin(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_left_labels_end(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_right_labels_end(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_camera_begin(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_camera_end(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_hud_labels_draw(uint8_t* rdram, recomp_context* ctx);
 
 // The natives the game's code may call, by name (live_links.cmake).
 extern "C" void a2ae_live_missing_native(uint8_t*, recomp_context*) {
@@ -324,6 +330,12 @@ namespace {
         LevelOfDetail,
         CullBegin,
         CullEnd,
+        HudLabelsBegin,
+        HudLeftLabelsEnd,
+        HudRightLabelsEnd,
+        HudCameraBegin,
+        HudCameraEnd,
+        HudLabelsDraw,
         // A game function hooked for Lua mods (src/lua): Lua plus its index in a2ae_lua::game_hooks().
         Lua,
         Traced = Lua + 256,
@@ -353,6 +365,19 @@ namespace {
         { "geo_process_level_of_detail", false, LevelOfDetail },
         { "obj_is_in_view", false, CullBegin },
         { "obj_is_in_view", true, CullEnd },
+        { "render_hud_mario_lives", false, HudLabelsBegin },
+        { "render_hud_mario_lives", true, HudLeftLabelsEnd },
+        { "render_hud_coins", false, HudLabelsBegin },
+        { "render_hud_coins", true, HudRightLabelsEnd },
+        { "render_hud_stars", false, HudLabelsBegin },
+        { "render_hud_stars", true, HudRightLabelsEnd },
+        { "render_hud_keys", false, HudLabelsBegin },
+        { "render_hud_keys", true, HudRightLabelsEnd },
+        { "render_hud_timer", false, HudLabelsBegin },
+        { "render_hud_timer", true, HudRightLabelsEnd },
+        { "render_hud_camera_status", false, HudCameraBegin },
+        { "render_hud_camera_status", true, HudCameraEnd },
+        { "render_text_labels", false, HudLabelsDraw },
     };
     // clang-format on
 
@@ -468,6 +493,12 @@ namespace {
         case LevelOfDetail: a2ae_level_of_detail(rdram, ctx); break;
         case CullBegin: a2ae_cull_begin(rdram, ctx); break;
         case CullEnd: a2ae_cull_end(rdram, ctx); break;
+        case HudLabelsBegin: a2ae_hud_labels_begin(rdram, ctx); break;
+        case HudLeftLabelsEnd: a2ae_hud_left_labels_end(rdram, ctx); break;
+        case HudRightLabelsEnd: a2ae_hud_right_labels_end(rdram, ctx); break;
+        case HudCameraBegin: a2ae_hud_camera_begin(rdram, ctx); break;
+        case HudCameraEnd: a2ae_hud_camera_end(rdram, ctx); break;
+        case HudLabelsDraw: a2ae_hud_labels_draw(rdram, ctx); break;
         case MainFunc:
             for (const Segment& segment : boot_segments) {
                 load_overlays(segment.rom, segment.ram, segment.size);

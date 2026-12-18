@@ -331,6 +331,10 @@ void a2ae_lua::clear_skip() {
     skip_flag = 0;
 }
 
+void a2ae_lua::skip_hooked_function() {
+    skip_flag = 1;
+}
+
 std::span<const a2ae_lua::GameHook> a2ae_lua::game_hooks() {
     // With no mod to run the game is given no hook of this layer's but the three that the menu and the session's chat
     // and players need: where the link opens, where the controllers have been read (the menu's and the list's

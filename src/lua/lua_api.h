@@ -112,6 +112,8 @@ namespace a2ae_lua {
     // the function when it is set as the hook comes back), and its clearing, for the hooks that are not Lua's.
     const uint8_t* skip_function();
     void clear_skip();
+    // From a hook at a function's entry, the program's own too: the function returns at once when the hook does.
+    void skip_hooked_function();
 
     // Once a frame, from the game's thread, before the game's own work.
     void run_frame(uint8_t* rdram, recomp_context* ctx);
