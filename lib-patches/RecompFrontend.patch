@@ -1,8 +1,8 @@
 diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
-index 0dc0354..7e1e57c 100644
+index 0dc0354..8a3554f 100644
 --- a/recompinput/include/recompinput/input_state.h
 +++ b/recompinput/include/recompinput/input_state.h
-@@ -45,6 +45,12 @@ namespace recompinput {
+@@ -45,9 +45,20 @@ namespace recompinput {
      bool get_input_digital(int controller_num, const std::span<const InputField> fields);
      void get_gyro_deltas(int controller_num, float* x, float* y);
      void get_mouse_deltas(float* x, float* y);
@@ -15,6 +15,14 @@ index 0dc0354..7e1e57c 100644
      void get_right_analog(int controller_num, float* x, float* y);
      void apply_joystick_deadzone(float x_in, float y_in, float* x_out, float* y_out);
      void set_right_analog_suppressed(bool suppressed);
++    // A stick of every controller turned a quarter (pushed up reads as right) and either of its axes inverted, after
++    // the turn: stick 0 the left, 1 the right.
++    void set_stick_transform(int stick, bool rotate, bool invert_x, bool invert_y);
++    // Controllers read as if nothing were pressed on them, for the game; the keyboard still plays.
++    void set_gamepads_disabled(bool disabled);
+     bool game_input_disabled();
+     bool all_input_disabled();
+     ControllerState &get_controller_state(SDL_JoystickID joystick_id);
 diff --git a/recompinput/src/input_events.cpp b/recompinput/src/input_events.cpp
 index bdebb14..52a4d65 100644
 --- a/recompinput/src/input_events.cpp
@@ -29,10 +37,90 @@ index bdebb14..52a4d65 100644
          // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
          bool cursor_visible = recompui::get_cursor_visible();
 diff --git a/recompinput/src/input_state.cpp b/recompinput/src/input_state.cpp
-index 6e48f81..b192718 100644
+index 6e48f81..c63062b 100644
 --- a/recompinput/src/input_state.cpp
 +++ b/recompinput/src/input_state.cpp
-@@ -498,6 +498,22 @@ void recompinput::get_gyro_deltas(int controller_num, float* x, float* y) {
+@@ -1,3 +1,4 @@
++#include <array>
+ #include <algorithm>
+ #include <mutex>
+ #include <span>
+@@ -308,7 +309,55 @@ void recompinput::update_rumble() {
+     }
+ }
+ 
++struct StickTransform {
++    std::atomic_bool rotate = false;
++    std::atomic_bool invert_x = false;
++    std::atomic_bool invert_y = false;
++};
++static std::array<StickTransform, 2> stick_transforms;
++static std::atomic_bool gamepads_disabled = false;
++
++void recompinput::set_stick_transform(int stick, bool rotate, bool invert_x, bool invert_y) {
++    StickTransform& transform = stick_transforms.at(stick == 0 ? 0 : 1);
++    transform.rotate.store(rotate);
++    transform.invert_x.store(invert_x);
++    transform.invert_y.store(invert_y);
++}
++
++void recompinput::set_gamepads_disabled(bool disabled) {
++    gamepads_disabled.store(disabled);
++}
++
++// An axis of `controller` as read, -1 to 1, with its stick's turn and inversion: a turn mixes a stick's two axes, so
++// both are read.
++static float transformed_axis(SDL_GameController* controller, SDL_GameControllerAxis axis) {
++    const auto raw = [controller](SDL_GameControllerAxis which) { return SDL_GameControllerGetAxis(controller, which) * (1 / 32768.0f); };
++    const bool left = axis == SDL_CONTROLLER_AXIS_LEFTX || axis == SDL_CONTROLLER_AXIS_LEFTY;
++    const bool right = axis == SDL_CONTROLLER_AXIS_RIGHTX || axis == SDL_CONTROLLER_AXIS_RIGHTY;
++    if (!left && !right) {
++        return raw(axis);
++    }
++    const StickTransform& transform = stick_transforms[left ? 0 : 1];
++    float x = raw(left ? SDL_CONTROLLER_AXIS_LEFTX : SDL_CONTROLLER_AXIS_RIGHTX);
++    float y = raw(left ? SDL_CONTROLLER_AXIS_LEFTY : SDL_CONTROLLER_AXIS_RIGHTY);
++    if (transform.rotate.load()) { // a quarter turn: up (y -1) reads as right (x 1)
++        const float turned_x = -y;
++        y = x;
++        x = turned_x;
++    }
++    if (transform.invert_x.load()) {
++        x = -x;
++    }
++    if (transform.invert_y.load()) {
++        y = -y;
++    }
++    return axis == SDL_CONTROLLER_AXIS_LEFTX || axis == SDL_CONTROLLER_AXIS_RIGHTX ? x : y;
++}
++
+ bool controller_button_state(int controller_num, int32_t input_id) {
++    if (gamepads_disabled.load()) {
++        return false;
++    }
+     if (input_id >= 0 && input_id < SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_MAX) {
+         SDL_GameControllerButton button = (SDL_GameControllerButton)input_id;
+         bool ret = false;
+@@ -341,6 +390,9 @@ bool controller_button_state(int controller_num, int32_t input_id) {
+ static std::atomic_bool right_analog_suppressed = false;
+ 
+ float controller_axis_state(int controller_num, int32_t input_id, bool allow_suppression) {
++    if (gamepads_disabled.load()) {
++        return 0.0f;
++    }
+     if (abs(input_id) - 1 < SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_MAX) {
+         SDL_GameControllerAxis axis = (SDL_GameControllerAxis)(abs(input_id) - 1);
+         bool negative_range = input_id < 0;
+@@ -348,7 +400,7 @@ float controller_axis_state(int controller_num, int32_t input_id, bool allow_sup
+ 
+         {
+             auto gather_axis_state = [&](SDL_GameController* controller) {
+-                float cur_val = SDL_GameControllerGetAxis(controller, axis) * (1 / 32768.0f);
++                float cur_val = transformed_axis(controller, axis);
+                 if (negative_range) {
+                     cur_val = -cur_val;
+                 }
+@@ -498,6 +550,22 @@ void recompinput::get_gyro_deltas(int controller_num, float* x, float* y) {
      *y = cur_rotation_delta[1] * sensitivity;
  }
  
@@ -131,6 +219,18 @@ index 24d499f..2269078 100644
          if (!recompinput::game_input_disabled()) {
              auto check_buttons = [&](int profile_index) {
                  if (profile_index < 0) {
+diff --git a/recompui/include/recompui/config.h b/recompui/include/recompui/config.h
+index 38b84f5..9f3ea16 100644
+--- a/recompui/include/recompui/config.h
++++ b/recompui/include/recompui/config.h
+@@ -61,6 +61,7 @@ namespace recompui {
+                 inline const std::string hpfb_option = "hpfb_option";
+                 inline const std::string rr_manual_value = "rr_manual_value";
+                 inline const std::string ds_option = "ds_option";
++                inline const std::string filtering_option = "texture_filtering";
+             }
+     
+             void update_msaa_supported(bool supported);
 diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
 index 30c463b..3551239 100644
 --- a/recompui/include/recompui/recompui.h
@@ -307,7 +407,7 @@ index 1e857c3..a24afb9 100644
              throw std::runtime_error("Config modal has not been initialized.");
          }
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
-index 4fdf81f..abde970 100644
+index 4fdf81f..c1e1e6b 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/recompui/src/config/ui_config_tab_graphics.cpp
 @@ -2,6 +2,9 @@
@@ -353,7 +453,30 @@ index 4fdf81f..abde970 100644
  
          static EnumOptionVector aspect_ratio_options = {
              {ultramodern::renderer::AspectRatio::Original, "Original"},
-@@ -345,7 +356,7 @@ namespace recompui {
+@@ -176,6 +187,7 @@ namespace recompui {
+             new_config.rr_manual_value = get_graphics_number_value<int>(graphics::options::rr_manual_value);
+ 
+             new_config.ds_option = get_graphics_enum_value<int>(graphics::options::ds_option);
++            new_config.linear_filtering = get_graphics_enum_value<uint32_t>(graphics::options::filtering_option) == 1;
+ 
+             ultramodern::renderer::set_graphics_config(new_config);
+         }
+@@ -333,6 +345,14 @@ namespace recompui {
+                 ultramodern::renderer::Antialiasing::MSAA2X
+             );
+ 
++            config.add_enum_option(
++                graphics::options::filtering_option,
++                "Texture Filtering",
++                "How the game's textures are smoothed. <recomp-color primary>Three-Point</recomp-color> is the N64's own, which the game's art was made for; <recomp-color primary>Linear</recomp-color> is a PC's usual, a little softer.",
++                std::vector<recomp::config::ConfigOptionEnumOption>{ { 0u, "ThreePoint", "Three-Point" }, { 1u, "Linear", "Linear" } },
++                0u
++            );
++
+             config.add_enum_option(
+                 graphics::options::hr_option,
+                 "HUD Placement",
+@@ -345,7 +365,7 @@ namespace recompui {
                  graphics::options::api_option,
                  "Graphics API",
                  "Selects the graphics API to use.",
@@ -362,3 +485,15 @@ index 4fdf81f..abde970 100644
                  ultramodern::renderer::GraphicsApi::Auto,
                  true
              );
+diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
+index f69d66e..5b798cc 100644
+--- a/recompui/src/renderer/rt64_render_context.cpp
++++ b/recompui/src/renderer/rt64_render_context.cpp
+@@ -198,6 +198,7 @@ void set_application_user_config(RT64::Application* application, const ultramode
+     application->userConfig.refreshRateTarget = config.rr_manual_value;
+     application->userConfig.internalColorFormat = to_rt64(config.hpfb_option);
+     application->userConfig.displayBuffering = RT64::UserConfiguration::DisplayBuffering::Triple;
++    application->userConfig.threePointFiltering = !config.linear_filtering;
+ }
+ 
+ ultramodern::renderer::SetupResult map_setup_result(RT64::Application::SetupResult rt64_result) {

@@ -16,6 +16,7 @@
 
 #include "librecomp/files.hpp"
 #include "librecomp/game.hpp"
+#include "recompinput/recompinput.h"
 #include "recompui/config.h"
 #include "recompui/renderer.h"
 #include "ultramodern/config.hpp"
@@ -74,6 +75,20 @@ namespace {
     constexpr std::array<const char*, 9> camera_options{ camera_option,          camera_mouse_option,    camera_speed_x_option,
                                                          camera_speed_y_option,  camera_invert_x_option, camera_invert_y_option,
                                                          camera_l_option,        camera_dpad_option,     camera_collision_option };
+
+    // The sticks' turns and inversions, and whether gamepads are read: RecompFrontend's recompinput reads them.
+    constexpr std::array<const char*, 6> stick_options{ "left_stick_rotate",  "left_stick_invert_x",  "left_stick_invert_y",
+                                                        "right_stick_rotate", "right_stick_invert_x", "right_stick_invert_y" };
+    constexpr const char* gamepads_off_option = "disable_gamepads";
+
+    void tell_sticks() {
+        recomp::config::Config& general = recompui::config::get_general_config();
+        const auto flag = [&general](const char* id) { return std::get<bool>(general.get_option_value(id)); };
+        for (int stick = 0; stick < 2; stick++) {
+            const size_t first = static_cast<size_t>(stick) * 3;
+            recompinput::set_stick_transform(stick, flag(stick_options.at(first)), flag(stick_options.at(first + 1)), flag(stick_options.at(first + 2)));
+        }
+    }
 
     // The free camera as the General tab has it now.
     void tell_camera() {
@@ -135,6 +150,20 @@ namespace {
                                 "The view keeps out of walls, the ground and ceilings. Off, it goes through them, which shows what is "
                                 "behind.",
                                 true);
+        for (size_t at = 0; at < stick_options.size(); at++) {
+            const bool left = at < 3;
+            const char* what = at % 3 == 0 ? "Rotate" : at % 3 == 1 ? "Invert Across" : "Invert Up and Down";
+            const std::string about = at % 3 == 0 ? "The stick reads a quarter turned: pushed up, it reads as pushed right, as for a controller held sideways."
+                                    : at % 3 == 1 ? "The stick reads left for right, and right for left."
+                                                  : "The stick reads up for down, and down for up.";
+            general.add_bool_option(stick_options.at(at), std::string{ left ? "Left Stick: " : "Right Stick: " } + what, about, false);
+            general.add_option_change_callback(stick_options.at(at), [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_sticks(); });
+        }
+        general.add_bool_option(gamepads_off_option, "Disable Gamepads",
+                                "The game reads no controller, only the keyboard. The menu still takes a controller.", false);
+        general.add_option_change_callback(gamepads_off_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
+            recompinput::set_gamepads_disabled(std::get<bool>(now));
+        });
         for (const char* option : camera_options) {
             general.add_option_change_callback(option, [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_camera(); });
         }

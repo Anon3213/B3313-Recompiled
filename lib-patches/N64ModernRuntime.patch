@@ -25,3 +25,15 @@ index 71ee4d9..ec0d97f 100644
      for (size_t i = 0; i < num_bytes; i++) {
          MEM_B(i, ram_address) = *rom_addr;
          rom_addr++;
+diff --git a/ultramodern/include/ultramodern/config.hpp b/ultramodern/include/ultramodern/config.hpp
+index 2f22456..2bbbfc0 100644
+--- a/ultramodern/include/ultramodern/config.hpp
++++ b/ultramodern/include/ultramodern/config.hpp
+@@ -76,6 +76,7 @@ namespace ultramodern {
+             HighPrecisionFramebuffer hpfb_option;
+             int rr_manual_value;
+             int ds_option;
++            bool linear_filtering = false; // textures sampled linearly, not by the N64's three points
+ 
+             virtual ~GraphicsConfig() = default;
+ 

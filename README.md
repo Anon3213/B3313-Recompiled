@@ -124,6 +124,7 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
 - **Level of Detail** (Original by default) draws each model's detailed version from farther away (**High**, four times as
   far) or always (**Highest**). Only drawing changes, but it may show what a level hides on purpose, so it asks first.
   Under Expand, objects at a wide window's sides no longer appear late.
+- **Texture Filtering** is **Three-Point**, the N64's own, or **Linear**, a PC's usual and a little softer.
 - **Show FPS** (off by default) shows the game's own frames a second at the lower left.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
@@ -134,7 +135,8 @@ Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share 
 sound counts as an effect), **Sound Output** sets the game's own Stereo, Mono or Headset (Original keeps the save
 file's), and **Mute in Background** silences the game while its window is not in front. Under
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
-collects a star or is near an explosion; 0 turns it off. Under **Camera**, **Free Camera** (off by default) lets the right
+collects a star or is near an explosion; 0 turns it off. **Analog Sticks** turns either stick a quarter (for a controller
+held sideways) or inverts its axes, and **Disable Gamepads** has the game read the keyboard alone. Under **Camera**, **Free Camera** (off by default) lets the right
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
 tilting speeds, and either can be inverted, and **Mouse Look** lets the mouse turn it too, holding the cursor while it
 does. It keeps out of walls, the ground and ceilings (unless **Collision** is off); where there is no room for it the

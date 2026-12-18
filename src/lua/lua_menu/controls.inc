@@ -243,11 +243,25 @@
         back_button(panel);
     }
 
+    // The sticks turned a quarter or inverted, as sm64coopdx's Analog Stick Options, and the gamepads left unread.
+    void build_sticks(Panel& panel) {
+        begin(panel, "Analog Sticks");
+        begin_side(panel);
+        const std::vector<std::string> ids{ "left_stick_rotate", "left_stick_invert_x", "left_stick_invert_y", "right_stick_rotate",
+                                            "right_stick_invert_x", "right_stick_invert_y", "disable_gamepads" };
+        for (const std::string& id : ids) {
+            add_general(panel, id);
+        }
+        reset_general_button(panel, "Analog Sticks", ids);
+        back_button(panel);
+    }
+
     void build_controls(Panel& panel) {
         begin(panel, "Controls");
         begin_side(panel);
         button(panel, "N64 Binds", []() { push([](Panel& binds) { build_binds(binds, "N64 Binds", n64_binds); }); });
         button(panel, "Extra Binds", []() { push([](Panel& binds) { build_binds(binds, "Extra Binds", pad_binds, menu_binds); }); });
+        button(panel, "Analog Sticks", []() { push(build_sticks); });
         add_general(panel, recompui::config::general::options::joystick_deadzone);
         add_general(panel, recompui::config::general::options::background_input_mode);
         add_general(panel, recompui::config::general::options::rumble_strength);
