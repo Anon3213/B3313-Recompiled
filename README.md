@@ -119,10 +119,21 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
   such as the HUD, stays 4:3 in the middle. **Original** keeps the whole picture 4:3.
 - **Hi-res Font** (off by default) smooths the HUD, the power meter and the letters of dialogs and menus, upscaled from
   the game's own pixel art the first time each is drawn.
+- **HUD Placement** (16:9 by default) puts the lives at the window's left and the stars, coins, keys, timer and camera
+  icon at its right, as far out as it says, when Aspect Ratio is Expand. **Original** keeps them in the 4:3 middle.
+- **Level of Detail** (Original by default) draws each model's detailed version from farther away (**High**, four times as
+  far) or always (**Highest**). Only drawing changes. Under Expand, objects at a wide window's sides no longer appear late.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
 - **Resolution**, **MS Anti-Aliasing** and **Window Mode** work as you'd expect. F11 or Alt+Enter switches between a
   window and full screen.
+
+Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share of the main volume (a level's ambient
+sound counts as an effect), and **Mute in Background** silences the game while its window is not in front. Under
+**Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
+collects a star or is near an explosion; 0 turns it off. Under **Camera**, **Free Camera** (off by default) lets the right
+stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
+tilting speeds, and either can be inverted. While it turns the view the right stick presses no C buttons.
 
 **Where settings and saves are kept.** The release is portable: it comes with a `portable.txt`, so your settings,
 your saves and the ROMs you loaded are kept in the program's own folder. Without that file they go to
