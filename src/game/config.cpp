@@ -96,10 +96,15 @@ void sm64::init_config() {
     }
 
     recompui::config::GeneralTabOptions general_options{};
-    // None of the three has anything to drive: A2AE has no rumble code (no osMotor call), and nothing reads the gyro's
+    // Rumble has nothing to drive but in the load-time program: A2AE has no rumble code (no osMotor call). Nothing reads the gyro's
     // or the mouse's movement (RecompFrontend's get_gyro_deltas and get_mouse_deltas are called by no one). A Mouse
     // Sensitivity above 0 would even capture the cursor while the game runs, for nothing.
+#ifdef A2AE_LIVE
+    // The load-time program rumbles by hooks of its own (src/game/rumble_hooks.cpp).
+    general_options.has_rumble_strength = true;
+#else
     general_options.has_rumble_strength = false;
+#endif
     general_options.has_gyro_sensitivity = false;
     general_options.has_mouse_sensitivity = false;
     recomp::config::Config& general = recompui::config::create_general_tab(general_options);

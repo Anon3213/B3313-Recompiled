@@ -38,6 +38,9 @@ namespace sm64 {
     // quiet while the window is not in front (main.cpp's queue_samples).
     void set_sound_gains(float music, float effects);
     void set_mute_in_background(bool mute);
+
+    // Each of the console's retraces: the pad rumbles while the load-time program's rumble hooks ask (rumble_hooks.cpp).
+    void rumble_retrace();
 }
 
 #endif

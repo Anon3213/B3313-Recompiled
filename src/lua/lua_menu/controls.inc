@@ -250,5 +250,6 @@
         button(panel, "Extra Binds", []() { push([](Panel& binds) { build_binds(binds, "Extra Binds", pad_binds, menu_binds); }); });
         add_general(panel, recompui::config::general::options::joystick_deadzone);
         add_general(panel, recompui::config::general::options::background_input_mode);
+        add_general(panel, recompui::config::general::options::rumble_strength);
         back_button(panel);
     }

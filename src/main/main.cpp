@@ -775,7 +775,11 @@ int main(int argc, char** argv) {
     };
 
     ultramodern::events::callbacks_t thread_callbacks{
+#ifdef A2AE_LIVE
+        .vi_callback = sm64::rumble_retrace,
+#else
         .vi_callback = recompinput::update_rumble,
+#endif
         .gfx_init_callback = nullptr,
     };
 

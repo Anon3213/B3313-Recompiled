@@ -233,6 +233,7 @@ target_sources(SuperMario64Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/game/hires_font.cpp
     ${CMAKE_SOURCE_DIR}/src/game/view_hooks.cpp
     ${CMAKE_SOURCE_DIR}/src/game/sound_hooks.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/rumble_hooks.cpp
     ${CMAKE_SOURCE_DIR}/lib/xbrz/xbrz.cpp
 )
 if (A2AE_MULTIPLAYER)
