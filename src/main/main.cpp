@@ -213,23 +213,10 @@ static void queue_audio(const float* samples, uint32_t byte_count) {
 // is now of the main volume: it fades over a few of the game's buffers rather than stopping, and silence is still
 // queued, as the game paces its sound by what is queued.
 std::atomic<bool> mute_in_background = false;
-std::atomic<bool> window_in_front = true;
 float background_gain = 1;
 
 void sm64::set_mute_in_background(bool mute) {
     mute_in_background.store(mute);
-}
-
-// SDL's event watch: told of each event as it comes, on whichever thread pumps them.
-int watch_window_focus(void*, SDL_Event* event) {
-    if (event->type == SDL_WINDOWEVENT) {
-        if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-            window_in_front.store(true);
-        } else if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-            window_in_front.store(false);
-        }
-    }
-    return 0;
 }
 
 void queue_samples(int16_t* audio_data, size_t sample_count) {
@@ -248,7 +235,9 @@ void queue_samples(int16_t* audio_data, size_t sample_count) {
 
     // The game's samples are 16-bit, its channels in order; the Sound tab's main volume scales them.
     constexpr float fade_step = 0.25F; // of the whole, each buffer
-    const float wanted = mute_in_background.load() && !window_in_front.load() ? 0.0F : 1.0F;
+    // Asked of the window, not told by its events: a window never in front is told nothing.
+    const bool in_front = window == nullptr || (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const float wanted = mute_in_background.load() && !in_front ? 0.0F : 1.0F;
     background_gain = wanted > background_gain ? std::min(wanted, background_gain + fade_step) : std::max(wanted, background_gain - fade_step);
     float cur_main_volume = recompui::config::sound::get_main_volume() / 100.0f * background_gain;
     for (size_t i = 0; i < sample_count; i += input_channels) {
@@ -715,7 +704,6 @@ int main(int argc, char** argv) {
     }
 #endif
 
-    SDL_AddEventWatch(watch_window_focus, nullptr);
     SDL_InitSubSystem(SDL_INIT_AUDIO);
     reset_audio(48000);
 
