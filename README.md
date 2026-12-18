@@ -133,7 +133,8 @@ sound counts as an effect), and **Mute in Background** silences the game while i
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
 collects a star or is near an explosion; 0 turns it off. Under **Camera**, **Free Camera** (off by default) lets the right
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
-tilting speeds, and either can be inverted. While it turns the view the right stick presses no C buttons.
+tilting speeds, and either can be inverted, and **Mouse Look** lets the mouse turn it too, holding the cursor while it
+does. While it turns the view the right stick presses no C buttons.
 
 **Where settings and saves are kept.** The release is portable: it comes with a `portable.txt`, so your settings,
 your saves and the ROMs you loaded are kept in the program's own folder. Without that file they go to

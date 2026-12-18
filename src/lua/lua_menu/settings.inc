@@ -142,13 +142,36 @@
     }
 
     // Puts the settings of those places back as they are at a first start.
-    void reset_settings(recomp::config::Config& config, const std::vector<size_t>& places) {
+    void reset_settings(recomp::config::Config& config, const std::vector<size_t>& places, const SettingChanged& then = {}) {
         for (const size_t at : places) {
             const std::string id = config.get_option(at).id;
             config.update_option_value(id, first_value(config, id));
         }
         config.save_config();
+        if (then) {
+            for (const size_t at : places) {
+                then(config.get_option(at), config.get_option_value(config.get_option(at).id));
+            }
+        }
         make_all_stale();
+    }
+
+    // A Reset for some of the General tab's settings, by their ids.
+    void reset_general_button(Panel& panel, const std::string& title, const std::vector<std::string>& ids) {
+        button(panel, "Reset", [title, ids]() {
+            ask({ "Reset", "Put every setting of " + title + " back as it was at first?", "Yes", "No",
+                  [ids]() {
+                      recomp::config::Config& general = recompui::config::get_general_config();
+                      std::vector<size_t> places;
+                      for (const std::string& id : ids) {
+                          if (const auto found = general.get_config_schema().options_by_id.find(id); found != general.get_config_schema().options_by_id.end()) {
+                              places.push_back(found->second);
+                          }
+                      }
+                      reset_settings(general, places);
+                  },
+                  {} });
+        });
     }
 
     void build_settings(Panel& panel, const std::string& title, recomp::config::Config& config, const SettingChanged& then = {}) {
@@ -166,8 +189,8 @@
         }
         page_buttons(panel);
         if (visible.size() > 1) {
-            button(panel, "Reset", [title, tab = &config, visible]() {
-                ask({ "Reset", "Put every setting of " + title + " back as it was at first?", "Yes", "No", [tab, visible]() { reset_settings(*tab, visible); }, {} });
+            button(panel, "Reset", [title, tab = &config, visible, then]() {
+                ask({ "Reset", "Put every setting of " + title + " back as it was at first?", "Yes", "No", [tab, visible, then]() { reset_settings(*tab, visible, then); }, {} });
             });
         }
         back_button(panel);
@@ -193,9 +216,11 @@
     void build_camera(Panel& panel) {
         begin(panel, "Camera");
         begin_side(panel);
-        for (const char* id : { "free_camera", "camera_mouse", "camera_speed_x", "camera_speed_y", "camera_invert_x", "camera_invert_y" }) {
+        const std::vector<std::string> ids{ "free_camera", "camera_mouse", "camera_speed_x", "camera_speed_y", "camera_invert_x", "camera_invert_y" };
+        for (const std::string& id : ids) {
             add_general(panel, id);
         }
+        reset_general_button(panel, "Camera", ids);
         back_button(panel);
     }
 

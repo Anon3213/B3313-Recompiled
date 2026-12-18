@@ -44,6 +44,9 @@ namespace sm64 {
 
     // The free camera (camera_hooks.cpp): whether it is on, whether the mouse turns it too, how fast the stick turns it across and up, 1 the usual, and
     // whether each way is turned the other way round.
+    // Once a game frame, at its start: where update_camera has not run for a while, the free camera gives back the right
+    // stick and the cursor.
+    void camera_frame();
     void set_free_camera(bool on, bool mouse, float speed_across, float speed_up, bool invert_across, bool invert_up);
 }
 

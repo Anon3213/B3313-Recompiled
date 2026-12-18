@@ -20,6 +20,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <numbers>
 
@@ -64,15 +65,26 @@ namespace {
     constexpr int32_t wall_collision = game_address(0x80380DE8); // f32_find_wall_collision(x*, y*, z*, offsetY, radius)
     constexpr int32_t scratch = game_address(0x80F00100);        // past the game's 8 MB: the place a wall check moves
     constexpr int32_t floor_finder = game_address(0x80381900); // find_floor(x, y, z, Surface**), the floor's height
+    constexpr int32_t ceiling_finder = game_address(0x80381264); // find_ceil(x, y, z, Surface**), the ceiling's
     constexpr float wall_radius = 50;
     constexpr float over_ground = 60;   // the eye keeps this over the ground under it
-    constexpr float ground_looked_from = 150; // the ground under a point is looked for from this far over it
+    // The ground under a point is looked for from this far over it, and the ceiling over it from this far under: a slope
+    // or a ceiling the line has just gone into is found so, and a bridge or a floor above it is not.
+    constexpr float surface_looked_from = 80;
+    constexpr float under_ceiling = 60;
     constexpr float march_step = 50;
+    constexpr float walls_looked_after = 2 * wall_radius; // from the focus: walls nearer are those Mario is by
+    constexpr float near_enough = 300;  // an eye nearer than this looks for a way from higher up
+    constexpr float higher_by = 0.25F;  // radians, each try
+    // Hemmed in still, nearer than this, the game's own camera has the view, until there is room again past the second:
+    // an eye squeezed in front of Mario shows him from inside.
+    constexpr float cramped_under = 200;
+    constexpr float roomy_over = 320;
 
     constexpr float above_mario = 120;
     constexpr float distance = 1000;
     constexpr float pitch_least = -0.1F;
-    constexpr float nearest = 40;       // the eye from the focus at least, so that the view has a way it looks
+    constexpr float nearest = 5;        // the eye from the focus at least, so that the view has a way it looks
     constexpr float pitch_most = 1.3F;
     constexpr float turn_per_frame = 0.06F; // radians, the stick held over at speed 1
     constexpr float focus_follows = 0.35F;  // of the way to Mario, each frame
@@ -83,9 +95,14 @@ namespace {
         float pitch = 0; // radians, the eye above the focus
         std::array<float, 3> focus{};
         int16_t yaw_written = 0;
+        bool cramped = false; // the game's camera has the view for want of room
     } view;
 
     int32_t camera = 0; // the Camera update_camera was given
+    // The game's frames since update_camera last returned: on a screen that runs none (the pause screen, the file
+    // select) the stick and the cursor are the player's again.
+    std::atomic<int> frames_without_camera = 0;
+    constexpr int camera_gone_after = 2;
 
     float read_float(const uint8_t* rdram, int32_t address) {
         return std::bit_cast<float>(MEM_W(0, address));
@@ -151,21 +168,33 @@ namespace {
         return std::hypot(pushed[0] - point[0], pushed[2] - point[2]) > 1;
     }
 
-    // The height of the ground under `point`, looked for from a little over it: a hill the point is in is found so.
-    float ground_under(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, const std::array<float, 3>& point) {
+    // The height the game's find_floor or find_ceil gives at `point`, looked for from `height`.
+    float surface_at(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, const std::array<float, 3>& point, float height,
+                     int32_t finder) {
         *ctx = saved;
         // Two floats first, in $f12 and $f14 (as the Lua layer's calls of the game put them); the third in $a2 and the
         // Surface** in $a3.
         ctx->f12.u32l = std::bit_cast<uint32_t>(point[0]);
-        ctx->f14.u32l = std::bit_cast<uint32_t>(point[1] + ground_looked_from);
+        ctx->f14.u32l = std::bit_cast<uint32_t>(height);
         ctx->r6 = static_cast<gpr>(std::bit_cast<int32_t>(point[2]));
         ctx->r7 = static_cast<gpr>(scratch + 0x10);
-        call_game(rdram, ctx, saved, floor_finder);
+        call_game(rdram, ctx, saved, finder);
         return ctx->f0.fl;
     }
 
-    // Moves `to` from `from` as far as the level lets it: no farther than a step before a wall, or before the ground
-    // rises to within `over_ground` of the line, as a hill between Mario and the eye does.
+    // Whether the ground has risen to within `over_ground` of `point`, or a ceiling come down to within `under_ceiling`.
+    bool too_near_ground_or_ceiling(uint8_t* rdram, recomp_context* ctx, const recomp_context& saved, const std::array<float, 3>& point) {
+        const float ground = surface_at(rdram, ctx, saved, point, point[1] + surface_looked_from, floor_finder);
+        if (point[1] < ground + over_ground) {
+            return true;
+        }
+        const float ceiling = surface_at(rdram, ctx, saved, point, point[1] - surface_looked_from, ceiling_finder);
+        return point[1] > ceiling - under_ceiling;
+    }
+
+    // Moves `to` from `from` as far as the level lets it: no farther than a step before a wall, before the ground rises
+    // to within `over_ground` of the line, as a hill between Mario and the eye does, or before a ceiling comes down to
+    // within `under_ceiling` of it.
     std::array<float, 3> as_far_as_level(uint8_t* rdram, recomp_context* ctx, const std::array<float, 3>& from, const std::array<float, 3>& to) {
         const float length = std::hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
         const int steps = std::max(1, static_cast<int>(length / march_step));
@@ -179,7 +208,9 @@ namespace {
             for (size_t axis = 0; axis < 3; axis++) {
                 point.at(axis) = from.at(axis) + (to.at(axis) - from.at(axis)) * share;
             }
-            if (in_a_wall(rdram, ctx, saved, point) || point[1] < ground_under(rdram, ctx, saved, point) + over_ground) {
+            // Near the focus the wall check would find the wall Mario stands by, whichever way the line goes from it.
+            const bool clear_of_mario = static_cast<float>(step) * march_step > walls_looked_after;
+            if ((clear_of_mario && in_a_wall(rdram, ctx, saved, point)) || too_near_ground_or_ceiling(rdram, ctx, saved, point)) {
                 break;
             }
             reached = point;
@@ -205,8 +236,20 @@ void sm64::set_free_camera(bool on, bool mouse, float speed_across, float speed_
     invert_y.store(invert_up);
 }
 
-// At update_camera's entry: the Camera, and a turn the game gave it meanwhile (an instant warp turns it), followed.
+void sm64::camera_frame() {
+    if (frames_without_camera.fetch_add(1) + 1 == camera_gone_after) {
+        recompinput::set_right_analog_suppressed(false);
+        recompinput::set_mouse_look(false);
+        view.active = false;
+    }
+}
+
+// At update_camera's entry: the Camera, and a turn the game gave it meanwhile (an instant warp turns it), followed. A
+// Camera other than before, in a level started anew, is taken up afresh.
 extern "C" void a2ae_camera_begin(uint8_t* rdram, recomp_context* ctx) {
+    if (static_cast<int32_t>(ctx->r4) != camera) {
+        view.active = false;
+    }
     camera = static_cast<int32_t>(ctx->r4);
     if (view.active && camera != 0) {
         const auto now = static_cast<int16_t>(MEM_H(camera_yaw, camera));
@@ -220,6 +263,7 @@ extern "C" void a2ae_camera_begin(uint8_t* rdram, recomp_context* ctx) {
 // point over Mario, kept out of walls and the ground.
 extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     a2ae_rumble_frame(rdram, ctx);
+    frames_without_camera.store(0);
     const bool yielding = yields(rdram);
     recompinput::set_right_analog_suppressed(!yielding);
     recompinput::set_mouse_look(!yielding && mouse_look.load()); // the cursor is the player's while the game has the view
@@ -241,7 +285,7 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
         float up = 0;
         recompinput::get_mouse_look_deltas(&across, &up);
         x += across * mouse_turn / turn_per_frame;
-        y -= up * mouse_turn / turn_per_frame;
+        y += up * mouse_turn / turn_per_frame; // the mouse moved up looks up, the eye going down
     }
     view.yaw += x * turn_per_frame * speed_x.load() * (invert_x.load() ? -1.0F : 1.0F);
     view.pitch = std::clamp(view.pitch + y * turn_per_frame * speed_y.load() * (invert_y.load() ? -1.0F : 1.0F), pitch_least, pitch_most);
@@ -254,10 +298,42 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     const std::array<float, 3> wanted{ view.focus[0] + std::sin(view.yaw) * across, view.focus[1] + std::sin(view.pitch) * distance,
                                        view.focus[2] + std::cos(view.yaw) * across };
     std::array<float, 3> eye = as_far_as_level(rdram, ctx, view.focus, wanted);
+    // Hemmed in, as by a wall behind Mario or a low ceiling: the view from higher up, if that is farther, for this frame
+    // alone (the player's tilt stays as they set it).
+    const auto reach = [&view_focus = view.focus](const std::array<float, 3>& at) {
+        return std::hypot(at[0] - view_focus[0], at[1] - view_focus[1], at[2] - view_focus[2]);
+    };
+    for (float pitch = view.pitch + higher_by; reach(eye) < near_enough && pitch <= pitch_most; pitch += higher_by) {
+        const float wider = std::cos(pitch) * distance;
+        const std::array<float, 3> higher{ view.focus[0] + std::sin(view.yaw) * wider, view.focus[1] + std::sin(pitch) * distance,
+                                           view.focus[2] + std::cos(view.yaw) * wider };
+        if (const std::array<float, 3> tried = as_far_as_level(rdram, ctx, view.focus, higher); reach(tried) > reach(eye)) {
+            eye = tried;
+        }
+    }
+    // Blocked at the first step: the eye stays a hair from the focus, on the same line, so that the view still has a way
+    // it looks, and nothing is pushed into what blocked it.
     if (const float reached = std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]); reached < nearest) {
         for (size_t axis = 0; axis < 3; axis++) {
             eye.at(axis) = view.focus.at(axis) + (wanted.at(axis) - view.focus.at(axis)) * nearest / distance;
         }
+    }
+    // A2AE_CAMERA_LOG: every 60 frames with the view, the camera's mode and how far the eye stands from the focus.
+    static const bool logs = std::getenv("A2AE_CAMERA_LOG") != nullptr;
+    static int logged = 0;
+    if (logs && ++logged % 60 == 0) {
+        std::printf("free camera: mode %u, eye %.0f from the focus\n", static_cast<unsigned>(MEM_BU(camera_mode, camera)),
+                    std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]));
+        std::fflush(stdout);
+    }
+    if (view.cramped ? reach(eye) < roomy_over : reach(eye) < cramped_under) {
+        view.cramped = true;
+        return; // nothing written: the game's camera, its yaw with it
+    }
+    if (view.cramped) {
+        view.cramped = false;
+        take_up(rdram); // from where the game's camera looks, so the view does not jump back
+        return;
     }
     write_vector(rdram, lakitu + lakitu_focus, view.focus);
     write_vector(rdram, lakitu + lakitu_pos, eye);

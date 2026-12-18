@@ -251,5 +251,8 @@
         add_general(panel, recompui::config::general::options::joystick_deadzone);
         add_general(panel, recompui::config::general::options::background_input_mode);
         add_general(panel, recompui::config::general::options::rumble_strength);
+        reset_general_button(panel, "Controls",
+                             { recompui::config::general::options::joystick_deadzone, recompui::config::general::options::background_input_mode,
+                               recompui::config::general::options::rumble_strength });
         back_button(panel);
     }

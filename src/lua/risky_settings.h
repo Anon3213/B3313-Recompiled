@@ -17,10 +17,13 @@ namespace a2ae_lua::risky {
         const char* words;  // what can go wrong
     };
 
-    inline constexpr std::array<Setting, 1> settings{ {
+    inline constexpr std::array<Setting, 2> settings{ {
         { "rr_option", static_cast<uint32_t>(ultramodern::renderer::RefreshRate::Original), "warned_framerate",
           "B3313 runs at 30 frames a second. Any other setting draws guessed frames between the game's own, which looks smoother, but parts of Mario, "
           "the sky and snow can jump or flicker.\n\nThe game itself plays the same." },
+        { "level_of_detail", 0, "warned_level_of_detail",
+          "Models a level hides when far away show from farther. B3313 plays with what you see, so that may show what its "
+          "authors meant to keep out of sight.\n\nThe game itself plays the same." },
     } };
 } // namespace a2ae_lua::risky
 
