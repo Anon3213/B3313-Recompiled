@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "recomp.h"
+
 namespace sm64 {
     // This fork's own name, not upstream's: the id names the folder its settings and saves are kept in when there is no
     // portable.txt (%LOCALAPPDATA%\B3313Recompiled on Windows), and the name is its window's title and its boxes'.
@@ -38,6 +40,10 @@ namespace sm64 {
     // quiet while the window is not in front (main.cpp's queue_samples).
     void set_sound_gains(float music, float effects);
     void set_mute_in_background(bool mute);
+    // The game's own sound mode: 0 as the save file has it, else 1 stereo, 2 mono, 3 headset (the Sound tab's Sound
+    // Output). Applied by `sound_frame`, at the start of each of the game's frames.
+    void set_sound_output(uint32_t choice);
+    void sound_frame(uint8_t* rdram, recomp_context* ctx);
 
     // Each of the console's retraces: the pad rumbles while the load-time program's rumble hooks ask (rumble_hooks.cpp).
     void rumble_retrace();

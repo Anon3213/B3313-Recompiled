@@ -45,11 +45,15 @@ namespace a2ae_lua::theme {
     bool centered();
     void set_popups_off(bool off);
     bool popups_off();
+    // Whether the game's frames a second are shown at the screen's lower left, as sm64coopdx's Show FPS.
+    void set_shows_fps(bool shown);
+    bool shows_fps();
 
     // The settings these are kept as, in the program's General tab.
     constexpr const char* theme_option = "menu_theme";
     constexpr const char* centered_option = "menu_centered";
     constexpr const char* popups_off_option = "disable_popups";
+    constexpr const char* show_fps_option = "show_fps";
 } // namespace a2ae_lua::theme
 
 #endif

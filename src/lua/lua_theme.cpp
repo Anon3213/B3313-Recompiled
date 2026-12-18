@@ -22,6 +22,7 @@ namespace {
     std::atomic<size_t> chosen{ 0 };
     std::atomic<bool> in_the_middle{ false };
     std::atomic<bool> no_popups{ false };
+    std::atomic<bool> fps_shown = false;
 } // namespace
 
 // B3313 Recompiled's is the colours of its icon: night blue for the panels, the star's gold for what is pointed at, and
@@ -73,4 +74,12 @@ void a2ae_lua::theme::set_popups_off(bool off) {
 
 bool a2ae_lua::theme::popups_off() {
     return no_popups.load();
+}
+
+void a2ae_lua::theme::set_shows_fps(bool shown) {
+    fps_shown.store(shown);
+}
+
+bool a2ae_lua::theme::shows_fps() {
+    return fps_shown.load();
 }

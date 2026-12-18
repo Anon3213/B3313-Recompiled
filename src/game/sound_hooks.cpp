@@ -9,10 +9,14 @@
 #include <atomic>
 #include <bit>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 #include "recomp.h"
 
 #include "sm64.h"
+
+extern "C" recomp_func_t* get_function(int32_t addr);
 
 namespace {
     using sm64::game_address;
@@ -33,6 +37,27 @@ namespace {
     constexpr size_t effects_player = 2;
     constexpr int32_t channels = 16;
     constexpr int32_t layers = 4;
+
+    // The sound mode: set_sound_mode(index) takes the file select's 0 stereo, 1 mono, 2 headset;
+    // save_file_get_sound_mode() gives the one the save file has.
+    constexpr int32_t set_sound_mode = game_address(0x80248E08);
+    constexpr int32_t save_file_get_sound_mode = game_address(0x8027A5B4);
+    constexpr int32_t sound_mode = game_address(0x80226B7F); // u8: the mode audio_set_sound_mode set, the audio's own
+    std::atomic<uint32_t> output_wanted = 0;
+    uint32_t output_told = 0;   // the game's thread's: what it was last given
+    int frames_since_told = 0;
+    constexpr int told_again_after = 60; // frames: the game sets its mode from the save file as a file is chosen
+
+    // Calls a game function of one integer argument from a hook, and gives what it returns.
+    uint32_t call_game(uint8_t* rdram, recomp_context* ctx, int32_t function, uint32_t argument) {
+        const recomp_context saved = *ctx;
+        ctx->r4 = static_cast<gpr>(static_cast<int32_t>(argument));
+        ctx->r29 = static_cast<gpr>(static_cast<int32_t>((static_cast<uint32_t>(saved.r29) - 0x100) & ~7U));
+        get_function(function)(rdram, ctx);
+        const auto returned = static_cast<uint32_t>(ctx->r2);
+        *ctx = saved;
+        return returned;
+    }
 
     bool is_on(const uint8_t* rdram, int32_t address) {
         return (static_cast<uint32_t>(MEM_W(0, address)) & 0x80000000U) != 0;
@@ -68,5 +93,30 @@ extern "C" void a2ae_sound_gains(uint8_t* rdram, recomp_context*) {
                 MEM_W(layer_velocity, layer) = std::bit_cast<int32_t>(loud * gains.at(which));
             }
         }
+    }
+}
+
+void sm64::set_sound_output(uint32_t choice) {
+    output_wanted.store(choice);
+}
+
+void sm64::sound_frame(uint8_t* rdram, recomp_context* ctx) {
+    const uint32_t wanted = output_wanted.load();
+    if (wanted == 0) {
+        if (output_told != 0) { // back to the save file's
+            call_game(rdram, ctx, set_sound_mode, call_game(rdram, ctx, save_file_get_sound_mode, 0) & 0xFFFF);
+            output_told = 0;
+        }
+        return;
+    }
+    if (wanted != output_told || ++frames_since_told >= told_again_after) {
+        call_game(rdram, ctx, set_sound_mode, wanted - 1);
+        static const bool logs = std::getenv("A2AE_SOUND_LOG") != nullptr;
+        if (logs && wanted != output_told) {
+            std::printf("sound output %u: the game's sound mode now %u\n", wanted, static_cast<unsigned>(MEM_BU(0, sound_mode)));
+            std::fflush(stdout);
+        }
+        output_told = wanted;
+        frames_since_told = 0;
     }
 }

@@ -4,6 +4,7 @@
 #include "lua_overlay.h"
 
 #include <algorithm>
+#include <chrono>
 #include <atomic>
 #include <cmath>
 #include <deque>
@@ -1061,7 +1062,35 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     return open || settling;
 }
 
+namespace {
+    // The game's frames in the last whole second, at the screen's lower left: the game's own, which the Framerate
+    // setting's frames drawn between them are not.
+    void draw_fps() {
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point second_began = Clock::now();
+        static int frames = 0;
+        static int last_second = 0;
+        frames++;
+        if (const Clock::time_point now = Clock::now(); now - second_began >= std::chrono::seconds(1)) {
+            last_second = frames;
+            frames = 0;
+            second_began = now;
+        }
+        if (!a2ae_lua::theme::shows_fps()) {
+            return;
+        }
+        const Lettering letters(1);
+        const std::string words = "FPS: " + std::to_string(last_second);
+        const float x = 8 * unit;
+        const float y = draw::screen_height - 34 * unit;
+        draw::text(words, x + unit, y + letters.cell_top + unit, letters.pixel, { 0, 0, 0, 200 }, letters.face);
+        draw::text(words, x, y + letters.cell_top, letters.pixel, white, letters.face);
+    }
+} // namespace
+
 void a2ae_lua::overlay::draw(const Handlers& handlers) {
+    draw::measure_from(draw::Edge::Left);
+    draw_fps();
     if (!open) {
         // The names under the chat, as sm64coopdx draws them with the game's HUD, and the list over it all.
         const std::optional<Scene> scene = session_players.has_value() ? std::optional(handlers.scene()) : std::nullopt;

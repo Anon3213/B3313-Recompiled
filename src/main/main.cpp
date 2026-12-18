@@ -249,14 +249,21 @@ void queue_samples(int16_t* audio_data, size_t sample_count) {
     static const bool logs_sound = getenv("A2AE_SOUND_LOG") != nullptr;
     if (logs_sound) {
         static double squares = 0;
+        static double apart = 0; // how far the left and right samples differ, which mono makes 0
         static size_t counted = 0;
         for (size_t i = 0; i < sample_count; i++) {
             const double sample = swap_buffer[i + duplicated_input_frames * input_channels];
             squares += sample * sample;
         }
+        for (size_t i = 0; i + 1 < sample_count; i += input_channels) {
+            const double gap = swap_buffer[i + duplicated_input_frames * input_channels] - swap_buffer[i + 1 + duplicated_input_frames * input_channels];
+            apart += gap * gap;
+        }
         counted += sample_count;
         if (counted >= output_sample_rate * input_channels * 5) {
-            printf("sound: rms %.5f\n", std::sqrt(squares / static_cast<double>(counted)));
+            printf("sound: rms %.5f, left and right apart by %.5f\n", std::sqrt(squares / static_cast<double>(counted)),
+                   std::sqrt(apart / static_cast<double>(counted / 2)));
+            apart = 0;
             fflush(stdout);
             squares = 0;
             counted = 0;

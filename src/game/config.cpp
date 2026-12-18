@@ -59,6 +59,7 @@ namespace {
     constexpr const char* music_volume_option = "music_volume";
     constexpr const char* effects_volume_option = "effects_volume";
     constexpr const char* mute_option = "mute_in_background";
+    constexpr const char* sound_output_option = "sound_output";
 
 #ifdef A2AE_LIVE
     constexpr const char* camera_option = "free_camera";
@@ -179,6 +180,14 @@ void sm64::init_config() {
     graphics.update_option_hidden(recompui::config::graphics::options::hr_option, true);
 #endif
     sm64::init_hires_font();
+    graphics.add_bool_option(a2ae_lua::theme::show_fps_option, "Show FPS",
+                             "The game's frames a second at the screen's lower left: its own, not the frames the Framerate "
+                             "setting draws between them.",
+                             false);
+    graphics.add_option_change_callback(a2ae_lua::theme::show_fps_option,
+        [](recomp::config::ConfigValueVariant now, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            a2ae_lua::theme::set_shows_fps(std::get<bool>(now));
+        });
     graphics.add_enum_option(
         hires_font_option,
         "Hi-res Font",
@@ -261,6 +270,19 @@ void sm64::init_config() {
                                       static_cast<float>(std::get<double>(now.get_option_value(effects_volume_option)) / 100));
             });
     }
+#endif
+#ifdef A2AE_LIVE
+    sound.add_enum_option(sound_output_option, "Sound Output",
+                          "As the game's own sound options have it: Original keeps the one the save file has.",
+                          std::vector<recomp::config::ConfigOptionEnumOption>{ { 0, "Original", "Original" },
+                                                                               { 1, "Stereo", "Stereo" },
+                                                                               { 2, "Mono", "Mono" },
+                                                                               { 3, "Headset", "Headset" } },
+                          uint32_t{ 0 });
+    sound.add_option_change_callback(sound_output_option,
+        [](recomp::config::ConfigValueVariant now, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            sm64::set_sound_output(std::get<uint32_t>(now));
+        });
 #endif
     sound.add_bool_option(mute_option, "Mute in Background", "No sound while the game's window is not in front.", false);
     sound.add_option_change_callback(mute_option,

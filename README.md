@@ -124,13 +124,15 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
 - **Level of Detail** (Original by default) draws each model's detailed version from farther away (**High**, four times as
   far) or always (**Highest**). Only drawing changes, but it may show what a level hides on purpose, so it asks first.
   Under Expand, objects at a wide window's sides no longer appear late.
+- **Show FPS** (off by default) shows the game's own frames a second at the lower left.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
 - **Resolution**, **MS Anti-Aliasing** and **Window Mode** work as you'd expect. F11 or Alt+Enter switches between a
   window and full screen.
 
 Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share of the main volume (a level's ambient
-sound counts as an effect), and **Mute in Background** silences the game while its window is not in front. Under
+sound counts as an effect), **Sound Output** sets the game's own Stereo, Mono or Headset (Original keeps the save
+file's), and **Mute in Background** silences the game while its window is not in front. Under
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
 collects a star or is near an explosion; 0 turns it off. Under **Camera**, **Free Camera** (off by default) lets the right
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and

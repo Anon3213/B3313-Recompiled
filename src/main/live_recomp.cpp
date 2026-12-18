@@ -522,6 +522,7 @@ namespace {
             break;
         case FrameStart: {
             sm64::camera_frame();
+            sm64::sound_frame(rdram, ctx);
             a2ae_lua::run_frame(rdram, ctx);
             a2ae_frame_start = clock();
             static int started;
