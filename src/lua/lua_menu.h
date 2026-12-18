@@ -80,6 +80,8 @@ namespace a2ae_lua::menu {
 
     // Shows the menu with those contents, if no other of the program's menus takes the input: says whether it did.
     bool show(const Contents& contents);
+    // The Console over the menu just shown, as sm64coopdx's console key opens its own.
+    void show_console();
     void hide();
     bool shown();
     void update(const Contents& contents);

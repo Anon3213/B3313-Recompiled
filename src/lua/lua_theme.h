@@ -51,6 +51,10 @@ namespace a2ae_lua::theme {
     // Whether the player's round trip to the server is shown there too, in a session, as sm64coopdx's Show Ping.
     void set_shows_ping(bool shown);
     bool shows_ping();
+    // Whether the menu's panels shade from their colour at the top to a darker one at the bottom, as sm64coopdx's
+    // Gradients.
+    void set_gradients(bool on);
+    bool gradients();
 
     // The settings these are kept as, in the program's General tab.
     constexpr const char* theme_option = "menu_theme";
@@ -58,6 +62,8 @@ namespace a2ae_lua::theme {
     constexpr const char* popups_off_option = "disable_popups";
     constexpr const char* show_fps_option = "show_fps";
     constexpr const char* show_ping_option = "show_ping";
+    constexpr const char* gradients_option = "menu_gradients";
+    constexpr const char* scale_option = "menu_scale";
 } // namespace a2ae_lua::theme
 
 #endif

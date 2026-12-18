@@ -256,5 +256,7 @@
         begin(panel, "Menu");
         add_general(panel, a2ae_lua::theme::centered_option);
         add_general(panel, a2ae_lua::theme::theme_option);
+        add_general(panel, a2ae_lua::theme::scale_option);
+        add_general(panel, a2ae_lua::theme::gradients_option);
         back_button(panel);
     }

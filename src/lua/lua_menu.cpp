@@ -79,6 +79,9 @@ namespace {
     // The menu's parts, a file each in lua_menu/: of this one translation unit, not files compiled apart, so that they
     // stay private to it as the rest of this namespace is.
 
+    // The Console asked for over the menu as it opens (show_console), from the game's thread.
+    std::atomic<bool> console_asked = false;
+
 #include "lua_menu/look.inc"
 
 #include "lua_menu/widgets.inc"
@@ -271,6 +274,9 @@ namespace {
             view.built_centered = a2ae_lua::theme::centered();
             make_all_stale();
         }
+        if (console_asked.exchange(false)) {
+            push(build_console);
+        }
         move_panels();
         show_panels();
         settle_cursor();
@@ -407,6 +413,10 @@ bool a2ae_lua::menu::show(const Contents& contents) {
         recompui::show_context(view.context, "");
     }
     return true;
+}
+
+void a2ae_lua::menu::show_console() {
+    console_asked.store(true); // pushed at the menu's next frame, where its panels are made
 }
 
 void a2ae_lua::menu::hide() {

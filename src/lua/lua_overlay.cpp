@@ -235,6 +235,7 @@ namespace {
     std::string switch_said; // what the last switch of a mod did, which the mod's details say
     std::shared_ptr<const a2ae_lua::overlay::HudArt> art = std::make_shared<const a2ae_lua::overlay::HudArt>(); // as the menu last opened
     bool f2_was_down = false;
+    bool console_was_down = false;
     int typed_lately = 0; // frames left in which Escape is still the chat's, which it closes
     uint16_t buttons_were_down = 0;
 
@@ -1041,6 +1042,10 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     const bool f2_down = SDL_SCANCODE_F2 < count && keys[SDL_SCANCODE_F2] != 0;
     const bool f2 = f2_down && !f2_was_down;
     f2_was_down = f2_down;
+    // The key left of 1, as sm64coopdx's console key: the menu opened at its Console. Not while the chat is typed in.
+    const bool console_down = SDL_SCANCODE_GRAVE < count && keys[SDL_SCANCODE_GRAVE] != 0;
+    const bool console = console_down && !console_was_down && !view.draft.has_value();
+    console_was_down = console_down;
     const auto pressed = static_cast<uint16_t>(pad.down & ~buttons_were_down);
     buttons_were_down = pad.down;
     paused = pad.paused;
@@ -1052,12 +1057,15 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
     // As sm64coopdx's panel is opened, with a shoulder button while the game is paused: L here, as B3313's own pause
     // screen has R. And wherever the game is, with Escape, the controller's menu button or F2. While the menu is open
     // it takes the controller, and the game reads none.
-    if (!open && (escape || f2 || (pad.paused && (pressed & button_l) != 0))) {
+    if (!open && (escape || f2 || (console && typed_lately == 0) || (pad.paused && (pressed & button_l) != 0))) {
         art = std::make_shared<const a2ae_lua::overlay::HudArt>(handlers.art()); // read again each time, as B3313 may change its HUD by area
         if (menu::show(contents())) {
             open = true;
             changed = false;
             net::tell_menu_open(true);
+            if (console && !escape && !f2) {
+                menu::show_console();
+            }
         }
     } else if (open && f2) {
         close();

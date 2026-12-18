@@ -24,6 +24,7 @@ namespace {
     std::atomic<bool> no_popups{ false };
     std::atomic<bool> fps_shown = false;
     std::atomic<bool> ping_shown = false;
+    std::atomic<bool> shaded = true;
 } // namespace
 
 // B3313 Recompiled's is the colours of its icon: night blue for the panels, the star's gold for what is pointed at, and
@@ -91,4 +92,12 @@ void a2ae_lua::theme::set_shows_ping(bool shown) {
 
 bool a2ae_lua::theme::shows_ping() {
     return ping_shown.load();
+}
+
+void a2ae_lua::theme::set_gradients(bool on) {
+    shaded.store(on);
+}
+
+bool a2ae_lua::theme::gradients() {
+    return shaded.load();
 }

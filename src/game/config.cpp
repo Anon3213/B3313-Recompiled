@@ -18,6 +18,7 @@
 #include "librecomp/game.hpp"
 #include "recompinput/recompinput.h"
 #include "recompui/config.h"
+#include "recompui/recompui.h"
 #include "recompui/renderer.h"
 #include "ultramodern/config.hpp"
 #include "util/file.h"
@@ -119,6 +120,20 @@ namespace {
                                 "The colours of the menu over the game (F2, or L while paused) and of the list of players.", themes, uint32_t{ 0 });
         general.add_option_change_callback(theme::theme_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set(std::get<uint32_t>(now));
+        });
+        general.add_enum_option(theme::scale_option, "Menu Scale", "How large the menus are drawn, of their size for the window's height.",
+                                std::vector<recomp::config::ConfigOptionEnumOption>{ { 0u, "Half", "x0.5" },
+                                                                                     { 1u, "ThreeQuarters", "x0.75" },
+                                                                                     { 2u, "One", "x1.0" },
+                                                                                     { 3u, "OneAndAHalf", "x1.5" } },
+                                uint32_t{ 2 });
+        general.add_option_change_callback(theme::scale_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
+            constexpr std::array<float, 4> scales{ 0.5F, 0.75F, 1.0F, 1.5F };
+            recompui::set_menu_scale(scales.at(std::min<size_t>(std::get<uint32_t>(now), scales.size() - 1)));
+        });
+        general.add_bool_option(theme::gradients_option, "Gradients", "The menu's panels shade darker toward their bottom.", true);
+        general.add_option_change_callback(theme::gradients_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
+            a2ae_lua::theme::set_gradients(std::get<bool>(now));
         });
         general.add_bool_option(theme::centered_option, "Center Menu", "The menu over the game stands in the middle of the screen, not at its left.");
         general.add_option_change_callback(theme::centered_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {

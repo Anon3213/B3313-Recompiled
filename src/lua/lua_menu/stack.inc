@@ -347,6 +347,10 @@
             frame->set_left(0);
         }
         frame->set_background_color(of(theme().panel));
+        if (a2ae_lua::theme::gradients()) {
+            constexpr float gradient_foot = 0.55F; // of the panel's colour, at its bottom
+            frame->set_decorator_vertical_gradient(of(theme().panel), dimmed(of(theme().panel), gradient_foot));
+        }
         frame->set_border_width(panel_edge);
         frame->set_border_color(of(theme().panel_edge));
         frame->set_padding(panel_padding);

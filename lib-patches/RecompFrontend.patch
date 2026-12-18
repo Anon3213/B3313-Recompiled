@@ -232,7 +232,7 @@ index 38b84f5..9f3ea16 100644
      
              void update_msaa_supported(bool supported);
 diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
-index 30c463b..3551239 100644
+index 30c463b..a6c11f8 100644
 --- a/recompui/include/recompui/recompui.h
 +++ b/recompui/include/recompui/recompui.h
 @@ -89,6 +89,31 @@ namespace recompui {
@@ -267,11 +267,25 @@ index 30c463b..3551239 100644
      void update_mod_list(bool scan_mods = true);
      void process_game_started();
  
+@@ -97,6 +122,8 @@ namespace recompui {
+     void open_quit_game_prompt();
+     bool get_cursor_visible();
+     void set_cursor_visible(bool visible);
++    // How much larger than the window's height makes them every menu is drawn: 1 as at first.
++    void set_menu_scale(float scale);
+     void update_supported_options();
+ 
+     bool get_cont_active(void);
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 9293399..b76f9c9 100644
+index 9293399..a8d54b3 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -5,6 +5,7 @@
+@@ -1,10 +1,12 @@
+ #ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
++#include <atomic>
+ #include <SDL_video.h>
+ #else
  #include <SDL2/SDL_video.h>
  #endif
  #include <chrono>
@@ -279,7 +293,7 @@ index 9293399..b76f9c9 100644
  
  #include "rt64_render_hooks.h"
  
-@@ -35,7 +36,21 @@
+@@ -35,7 +37,21 @@
  
  static std::atomic_bool cursor_enabled = true;
  
@@ -301,7 +315,33 @@ index 9293399..b76f9c9 100644
      recompui::open_choice_prompt(
          "Are you sure you want to quit?",
          "Any progress since your last save will be lost.",
-@@ -1035,9 +1050,11 @@ void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
+@@ -127,6 +143,13 @@ Rml::Element* get_target(Rml::ElementDocument* document, Rml::Element* element)
+     return element;
+ }
+ 
++// The player's scale of every menu (set_menu_scale), read as each frame is drawn.
++static std::atomic<float> menu_scale = 1.0f;
++
++void recompui::set_menu_scale(float scale) {
++    menu_scale.store(scale);
++}
++
+ namespace recompui {
+     class UiEventListener : public Rml::EventListener {
+         event_handler_t* handler_;
+@@ -870,8 +893,9 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+         int width = swap_chain_framebuffer->getWidth();
+         int height = swap_chain_framebuffer->getHeight();
+ 
+-        // Scale the UI based on the window size with 1080 vertical resolution as the reference point.
+-        ui_state->context->SetDensityIndependentPixelRatio((height) / 1080.0f);
++        // Scale the UI based on the window size with 1080 vertical resolution as the reference point, and the player's
++        // own scale.
++        ui_state->context->SetDensityIndependentPixelRatio((height) / 1080.0f * menu_scale.load());
+ 
+         ui_state->render_interface.start(command_list, width, height);
+ 
+@@ -1035,9 +1059,11 @@ void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
          return;
      }
  
