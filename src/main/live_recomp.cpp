@@ -67,6 +67,9 @@ extern "C" void a2ae_menus_end(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_transition_begin(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_transition_end(uint8_t* rdram, recomp_context* ctx);
 extern "C" void a2ae_frame_list_done(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_level_of_detail(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_cull_begin(uint8_t* rdram, recomp_context* ctx);
+extern "C" void a2ae_cull_end(uint8_t* rdram, recomp_context* ctx);
 
 // The natives the game's code may call, by name (live_links.cmake).
 extern "C" void a2ae_live_missing_native(uint8_t*, recomp_context*) {
@@ -318,6 +321,9 @@ namespace {
         TransitionBegin,
         TransitionEnd,
         FrameListDone,
+        LevelOfDetail,
+        CullBegin,
+        CullEnd,
         // A game function hooked for Lua mods (src/lua): Lua plus its index in a2ae_lua::game_hooks().
         Lua,
         Traced = Lua + 256,
@@ -337,6 +343,16 @@ namespace {
         { "render_screen_transition", false, TransitionBegin },
         { "render_screen_transition", true, TransitionEnd },
         { "create_gfx_task_structure", true, FrameListDone },
+    };
+    // clang-format on
+
+    // Hooks of this program alone, which the configuration does not name (src/game/view_hooks.cpp): placed by the
+    // function's name, as the Lua layer's are, and before them.
+    // clang-format off: a hook on each line
+    constexpr NativeHook program_hooks[] = {
+        { "geo_process_level_of_detail", false, LevelOfDetail },
+        { "obj_is_in_view", false, CullBegin },
+        { "obj_is_in_view", true, CullEnd },
     };
     // clang-format on
 
@@ -449,6 +465,9 @@ namespace {
         case TransitionBegin: a2ae_transition_begin(rdram, ctx); break;
         case TransitionEnd: a2ae_transition_end(rdram, ctx); break;
         case FrameListDone: a2ae_frame_list_done(rdram, ctx); break;
+        case LevelOfDetail: a2ae_level_of_detail(rdram, ctx); break;
+        case CullBegin: a2ae_cull_begin(rdram, ctx); break;
+        case CullEnd: a2ae_cull_end(rdram, ctx); break;
         case MainFunc:
             for (const Segment& segment : boot_segments) {
                 load_overlays(segment.rom, segment.ram, segment.size);
@@ -728,6 +747,21 @@ namespace {
         return hooks;
     }
 
+    // This program's own hooks that the configuration does not name, on each function this ROM's syms name.
+    void add_program_hooks(const N64Recomp::Context& context, Hooks& hooks) {
+        for (const NativeHook& hook : program_hooks) {
+            const auto found = context.functions_by_name.find(hook.func);
+            if (found == context.functions_by_name.end()) {
+                printf("load-time recompiler: no %s here, so it is not hooked\n", hook.func);
+                continue;
+            }
+            auto& hooked = hook.at_return ? hooks.at_return : hooks.entry;
+            if (!hooked.emplace(found->second, hook.hook).second) {
+                fail(std::string{ hook.func } + " is hooked twice by this program");
+            }
+        }
+    }
+
     // The game functions Lua mods are called from (src/lua): each that this ROM's syms name gets its hook, unless
     // the function has one of this program's own there already.
     void add_lua_hooks(const N64Recomp::Context& context, Hooks& hooks) {
@@ -930,6 +964,7 @@ namespace a2ae_live {
         prepare(context, config);
 
         Hooks hooks = read_hooks(config, context);
+        add_program_hooks(context, hooks);
         add_lua_hooks(context, hooks);
         for (const N64Recomp::Function& func : context.functions) {
             function_addresses.emplace(func.name, static_cast<int32_t>(func.vram));

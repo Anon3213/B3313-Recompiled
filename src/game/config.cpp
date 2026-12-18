@@ -48,6 +48,13 @@ namespace {
     };
     const std::string copy_frames_to_ram_option = "copy_frames_to_ram";
 
+    const std::vector<recomp::config::ConfigOptionEnumOption> detail_options = {
+        {sm64::Detail::Original, "Original", "Original"},
+        {sm64::Detail::High, "High", "High"},
+        {sm64::Detail::Highest, "Highest", "Highest"},
+    };
+    const std::string detail_option = "level_of_detail";
+
 #ifdef A2AE_LIVE
     // The menu's own settings (src/lua/lua_theme.h), which it has in panels of its own as well.
     void add_menu_options(recomp::config::Config& general) {
@@ -144,6 +151,33 @@ void sm64::init_config() {
             recompui::renderer::set_render_to_ram(
                 static_cast<CopyFramesToRam>(std::get<uint32_t>(cur_value)) == CopyFramesToRam::Original);
         });
+
+#ifdef A2AE_LIVE
+    // Both by the load-time program's own hooks (src/game/view_hooks.cpp), which the other builds have not.
+    graphics.add_enum_option(
+        detail_option,
+        "Level of Detail",
+        "How far away each model is drawn in its detailed version, where it has more than one."
+        "<br/>"
+        "<b>Original:</b> as on the console. <b>High:</b> four times as far. <b>Highest:</b> always. "
+        "Models a level hides when far away are seen from farther too. Only drawing changes, never what the game does.",
+        detail_options,
+        sm64::Detail::Original
+    );
+    graphics.add_option_change_callback(detail_option,
+        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            sm64::set_detail(static_cast<sm64::Detail>(std::get<uint32_t>(cur_value)));
+        });
+    // Expand is the option's default, which a first start, with no graphics.json, is told by no callback.
+    sm64::set_aspect_expanded(true);
+    // Under Expand objects at the sides are culled to the window's width, not the game's 4:3, so that they do not
+    // appear late there.
+    graphics.add_option_change_callback(recompui::config::graphics::options::ar_option,
+        [](recomp::config::ConfigValueVariant cur_value, recomp::config::ConfigValueVariant, recomp::config::OptionChangeContext) {
+            sm64::set_aspect_expanded(static_cast<ultramodern::renderer::AspectRatio>(std::get<uint32_t>(cur_value)) ==
+                                      ultramodern::renderer::AspectRatio::Expand);
+        });
+#endif
 
     recompui::config::create_sound_tab();
     recompui::config::create_mods_tab();

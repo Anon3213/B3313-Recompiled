@@ -27,6 +27,12 @@ namespace sm64 {
     // Walks the frame's finished display list, at its address in RDRAM, for text textures not yet in the pack (the
     // hook at create_gfx_task_structure's return, src/game/hooks.cpp).
     void scan_hires_font(uint8_t* rdram, uint32_t display_list);
+
+    // What the load-time program's view hooks draw (view_hooks.cpp): each model's detailed version out to farther, and
+    // objects at the sides of a window wider than 4:3 culled to its width, as Aspect Ratio Expand shows them.
+    enum class Detail : uint8_t { Original, High, Highest };
+    void set_detail(Detail detail);
+    void set_aspect_expanded(bool expanded);
 }
 
 #endif
