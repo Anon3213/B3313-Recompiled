@@ -146,6 +146,9 @@ namespace {
         view.pitch = std::clamp(std::atan2(dy, std::hypot(dx, dz)), pitch_least, pitch_most);
         view.focus = focus;
         view.active = true;
+        if (camera != 0) {
+            view.yaw_written = static_cast<int16_t>(MEM_H(camera_yaw, camera)); // what the game has, so nothing is added twice
+        }
     }
 
     // Calls the game's function at `address` from a hook, as the game would, on a stack frame below the hook's.
@@ -255,6 +258,9 @@ extern "C" void a2ae_camera_begin(uint8_t* rdram, recomp_context* ctx) {
         const auto now = static_cast<int16_t>(MEM_H(camera_yaw, camera));
         if (now != view.yaw_written) {
             view.yaw += static_cast<float>(static_cast<int16_t>(now - view.yaw_written)) * std::numbers::pi_v<float> / 32768.0F;
+        }
+        if (view.cramped) {
+            view.yaw_written = now; // the game's camera turns itself while it has the view: each turn followed once
         }
     }
 }
