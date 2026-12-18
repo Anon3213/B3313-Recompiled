@@ -243,7 +243,8 @@
     void build_camera(Panel& panel) {
         begin(panel, "Camera");
         begin_side(panel);
-        const std::vector<std::string> ids{ "free_camera", "camera_mouse", "camera_speed_x", "camera_speed_y", "camera_invert_x", "camera_invert_y" };
+        const std::vector<std::string> ids{ "free_camera",     "camera_mouse",    "camera_speed_x",   "camera_speed_y", "camera_invert_x",
+                                            "camera_invert_y", "camera_l_centers", "camera_dpad", "camera_collision" };
         for (const std::string& id : ids) {
             add_general(panel, id);
         }

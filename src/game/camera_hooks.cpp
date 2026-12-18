@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <numbers>
 
 #include "recomp.h"
@@ -37,18 +38,32 @@ namespace {
     using sm64::game_address;
     namespace variables = sm64::variables;
 
-    std::atomic<bool> enabled = false;
-    std::atomic<float> speed_x = 1;
-    std::atomic<float> speed_y = 1;
-    std::atomic<bool> invert_x = false;
-    std::atomic<bool> invert_y = false;
-    std::atomic<bool> mouse_look = false;
+    // The settings, set by the menu's thread and read once a frame by the game's.
+    std::mutex settings_lock;
+    sm64::FreeCamera settings_set;
+    std::atomic<bool> enabled = false; // read where the whole settings are not needed
     constexpr float mouse_turn = 0.004F; // radians a pixel the mouse moves, at speed 1
+
+    sm64::FreeCamera settings() {
+        const std::lock_guard<std::mutex> held{ settings_lock };
+        return settings_set;
+    }
 
     constexpr int32_t lakitu = game_address(variables::lakitu_state);
     constexpr int32_t lakitu_focus = 0x80; // Vec3f, where the view looks, as drawn
     constexpr int32_t lakitu_pos = 0x8C;   // Vec3f, where it looks from
     constexpr int32_t mario_pos = game_address(variables::mario_states) + 0x3C;
+    constexpr int32_t mario_facing = game_address(variables::mario_states) + 0x2E; // s16, faceAngle's yaw
+    // gControllers[0]: the buttons held, and those pressed this frame.
+    constexpr int32_t buttons_down = game_address(variables::controllers) + 0x10;
+    constexpr int32_t buttons_pressed = game_address(variables::controllers) + 0x12;
+    constexpr uint16_t button_l = 0x0020;
+    constexpr uint16_t dpad_up = 0x0800;
+    constexpr uint16_t dpad_down = 0x0400;
+    constexpr uint16_t dpad_left = 0x0200;
+    constexpr uint16_t dpad_right = 0x0100;
+    constexpr float eighth = std::numbers::pi_v<float> / 4;
+    constexpr float centering_most = std::numbers::pi_v<float> / 16; // radians a frame that holding L turns at most
     constexpr int32_t dialog_id = game_address(variables::dialog_id);
     constexpr int32_t camera_collision = game_address(0x80361180); // s16: walls flagged as no-camera are passed
 
@@ -96,7 +111,13 @@ namespace {
         std::array<float, 3> focus{};
         int16_t yaw_written = 0;
         bool cramped = false; // the game's camera has the view for want of room
+        bool locked = false;  // the D-pad's Down: the stick and the mouse turn it no more, until Down again
     } view;
+
+    // `angle` brought within half a turn either side of 0.
+    float wrapped(float angle) {
+        return std::remainder(angle, 2 * std::numbers::pi_v<float>);
+    }
 
     int32_t camera = 0; // the Camera update_camera was given
     // The game's frames since update_camera last returned: on a screen that runs none (the pause screen, the file
@@ -224,19 +245,19 @@ namespace {
     }
 } // namespace
 
-void sm64::set_free_camera(bool on, bool mouse, float speed_across, float speed_up, bool invert_across, bool invert_up) {
-    enabled.store(on);
-    mouse_look.store(on && mouse);
-    if (!on || !mouse) {
+void sm64::set_free_camera(const FreeCamera& given) {
+    {
+        const std::lock_guard<std::mutex> held{ settings_lock };
+        settings_set = given;
+    }
+    enabled.store(given.on);
+    if (!given.on || !given.mouse) {
         recompinput::set_mouse_look(false);
     }
-    if (!on) {
+    if (!given.on) {
         recompinput::set_right_analog_suppressed(false); // at once: the pause screen runs no update_camera
+        view.locked = false;
     }
-    speed_x.store(speed_across);
-    speed_y.store(speed_up);
-    invert_x.store(invert_across);
-    invert_y.store(invert_up);
 }
 
 void sm64::camera_frame() {
@@ -246,6 +267,49 @@ void sm64::camera_frame() {
         view.active = false;
     }
 }
+
+namespace {
+    // Holding L turns the view behind Mario; the D-pad's Left and Right turn it an eighth of a turn, Up snaps it to the
+    // nearest eighth, and Down locks its turning by the stick and the mouse, or frees it. Read from the game's own
+    // controller, so a key or button bound to them works too.
+    void turn_by_buttons(const uint8_t* rdram, const sm64::FreeCamera& now) {
+        const auto down = static_cast<uint16_t>(MEM_HU(0, buttons_down));
+        const auto pressed = static_cast<uint16_t>(MEM_HU(0, buttons_pressed));
+        if (now.l_centers && (down & button_l) != 0) {
+            const float facing = static_cast<float>(static_cast<int16_t>(MEM_H(0, mario_facing))) * std::numbers::pi_v<float> / 32768.0F;
+            const float behind = facing + std::numbers::pi_v<float>;
+            view.yaw += std::clamp(wrapped(behind - view.yaw), -centering_most, centering_most);
+        }
+        if (!now.dpad) {
+            view.locked = false;
+            return;
+        }
+        const float way = now.invert_across ? -1.0F : 1.0F; // as the stick turns it
+        if ((pressed & dpad_left) != 0) {
+            view.yaw -= eighth * way;
+        }
+        if ((pressed & dpad_right) != 0) {
+            view.yaw += eighth * way;
+        }
+        if ((pressed & dpad_up) != 0) {
+            view.yaw = std::round(view.yaw / eighth) * eighth;
+        }
+        if ((pressed & dpad_down) != 0) {
+            view.locked = !view.locked;
+        }
+    }
+
+    // Draws the view from `eye`, and gives the game the yaw from the focus to it, as its calculate_yaw has it, which
+    // Mario's stick goes by: the eye is on that line however near the walls let it be.
+    void write_view(uint8_t* rdram, const std::array<float, 3>& eye) {
+        write_vector(rdram, lakitu + lakitu_focus, view.focus);
+        write_vector(rdram, lakitu + lakitu_pos, eye);
+        view.yaw = wrapped(view.yaw);
+        view.yaw_written = game_angle(view.yaw);
+        MEM_H(camera_yaw, camera) = view.yaw_written;
+        MEM_H(camera_next_yaw, camera) = view.yaw_written;
+    }
+} // namespace
 
 // At update_camera's entry: the Camera, and a turn the game gave it meanwhile (an instant warp turns it), followed. A
 // Camera other than before, in a level started anew, is taken up afresh.
@@ -270,9 +334,11 @@ extern "C" void a2ae_camera_begin(uint8_t* rdram, recomp_context* ctx) {
 extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     a2ae_rumble_frame(rdram, ctx);
     frames_without_camera.store(0);
+    const sm64::FreeCamera now = settings();
     const bool yielding = yields(rdram);
+    const bool mouse_look = now.on && now.mouse;
     recompinput::set_right_analog_suppressed(!yielding);
-    recompinput::set_mouse_look(!yielding && mouse_look.load()); // the cursor is the player's while the game has the view
+    recompinput::set_mouse_look(!yielding && mouse_look); // the cursor is the player's while the game has the view
     if (yielding) {
         view.active = false;
         return;
@@ -286,15 +352,19 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     // A2AE_CAMERA_TURN: the stick held over by that much, for a test, as an input script has no right stick.
     static const float test_turn = std::getenv("A2AE_CAMERA_TURN") != nullptr ? std::strtof(std::getenv("A2AE_CAMERA_TURN"), nullptr) : 0;
     x += test_turn;
-    if (mouse_look.load()) {
+    if (mouse_look) {
         float across = 0;
         float up = 0;
         recompinput::get_mouse_look_deltas(&across, &up);
         x += across * mouse_turn / turn_per_frame;
         y += up * mouse_turn / turn_per_frame; // the mouse moved up looks up, the eye going down
     }
-    view.yaw += x * turn_per_frame * speed_x.load() * (invert_x.load() ? -1.0F : 1.0F);
-    view.pitch = std::clamp(view.pitch + y * turn_per_frame * speed_y.load() * (invert_y.load() ? -1.0F : 1.0F), pitch_least, pitch_most);
+    if (view.locked) {
+        x = 0;
+    }
+    view.yaw += x * turn_per_frame * now.speed_across * (now.invert_across ? -1.0F : 1.0F);
+    view.pitch = std::clamp(view.pitch + y * turn_per_frame * now.speed_up * (now.invert_up ? -1.0F : 1.0F), pitch_least, pitch_most);
+    turn_by_buttons(rdram, now);
     std::array<float, 3> mario = read_vector(rdram, mario_pos);
     mario[1] += above_mario;
     for (size_t axis = 0; axis < 3; axis++) {
@@ -303,6 +373,11 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     const float across = std::cos(view.pitch) * distance;
     const std::array<float, 3> wanted{ view.focus[0] + std::sin(view.yaw) * across, view.focus[1] + std::sin(view.pitch) * distance,
                                        view.focus[2] + std::cos(view.yaw) * across };
+    if (!now.collision) {
+        view.cramped = false;
+        write_view(rdram, wanted);
+        return;
+    }
     std::array<float, 3> eye = as_far_as_level(rdram, ctx, view.focus, wanted);
     // Hemmed in, as by a wall behind Mario or a low ceiling: the view from higher up, if that is farther, for this frame
     // alone (the player's tilt stays as they set it).
@@ -324,12 +399,13 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
             eye.at(axis) = view.focus.at(axis) + (wanted.at(axis) - view.focus.at(axis)) * nearest / distance;
         }
     }
-    // A2AE_CAMERA_LOG: every 60 frames with the view, the camera's mode and how far the eye stands from the focus.
+    // A2AE_CAMERA_LOG: every 60 frames with the view, the camera's mode, how far the eye stands from the focus, and its yaw.
     static const bool logs = std::getenv("A2AE_CAMERA_LOG") != nullptr;
     static int logged = 0;
     if (logs && ++logged % 60 == 0) {
-        std::printf("free camera: mode %u, eye %.0f from the focus\n", static_cast<unsigned>(MEM_BU(camera_mode, camera)),
-                    std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]));
+        std::printf("free camera: mode %u, eye %.0f from the focus, yaw %.0f degrees, Mario facing %.0f%s\n", static_cast<unsigned>(MEM_BU(camera_mode, camera)),
+                    std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]),
+                    std::remainder(view.yaw, 2 * std::numbers::pi_v<float>) * 180 / std::numbers::pi_v<float>, static_cast<float>(static_cast<int16_t>(MEM_H(0, mario_facing))) * 180 / 32768.0F, view.locked ? ", locked" : "");
         std::fflush(stdout);
     }
     if (view.cramped ? reach(eye) < roomy_over : reach(eye) < cramped_under) {
@@ -341,11 +417,5 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
         take_up(rdram); // from where the game's camera looks, so the view does not jump back
         return;
     }
-    write_vector(rdram, lakitu + lakitu_focus, view.focus);
-    write_vector(rdram, lakitu + lakitu_pos, eye);
-    // The camera's yaw, from the focus to the eye as the game's calculate_yaw has it, which Mario's stick goes by: the
-    // eye is on that line however near the walls let it be.
-    view.yaw_written = game_angle(view.yaw);
-    MEM_H(camera_yaw, camera) = view.yaw_written;
-    MEM_H(camera_next_yaw, camera) = view.yaw_written;
+    write_view(rdram, eye);
 }

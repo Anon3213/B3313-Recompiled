@@ -67,16 +67,27 @@ namespace {
     constexpr const char* camera_speed_y_option = "camera_speed_y";
     constexpr const char* camera_invert_x_option = "camera_invert_x";
     constexpr const char* camera_invert_y_option = "camera_invert_y";
-    constexpr std::array<const char*, 6> camera_options{ camera_option, camera_mouse_option, camera_speed_x_option, camera_speed_y_option, camera_invert_x_option,
-                                                         camera_invert_y_option };
+    constexpr const char* camera_l_option = "camera_l_centers";
+    constexpr const char* camera_dpad_option = "camera_dpad";
+    constexpr const char* camera_collision_option = "camera_collision";
+    constexpr std::array<const char*, 9> camera_options{ camera_option,          camera_mouse_option,    camera_speed_x_option,
+                                                         camera_speed_y_option,  camera_invert_x_option, camera_invert_y_option,
+                                                         camera_l_option,        camera_dpad_option,     camera_collision_option };
 
     // The free camera as the General tab has it now.
     void tell_camera() {
         recomp::config::Config& general = recompui::config::get_general_config();
         const auto flag = [&general](const char* id) { return std::get<bool>(general.get_option_value(id)); };
         const auto speed = [&general](const char* id) { return static_cast<float>(std::get<double>(general.get_option_value(id)) / 100); };
-        sm64::set_free_camera(flag(camera_option), flag(camera_mouse_option), speed(camera_speed_x_option), speed(camera_speed_y_option), flag(camera_invert_x_option),
-                              flag(camera_invert_y_option));
+        sm64::set_free_camera({ .on = flag(camera_option),
+                                .mouse = flag(camera_mouse_option),
+                                .speed_across = speed(camera_speed_x_option),
+                                .speed_up = speed(camera_speed_y_option),
+                                .invert_across = flag(camera_invert_x_option),
+                                .invert_up = flag(camera_invert_y_option),
+                                .l_centers = flag(camera_l_option),
+                                .dpad = flag(camera_dpad_option),
+                                .collision = flag(camera_collision_option) });
     }
 
     // The menu's own settings (src/lua/lua_theme.h), which it has in panels of its own as well.
@@ -114,6 +125,15 @@ namespace {
         general.add_number_option(camera_speed_y_option, "Tilting Speed", "How fast the stick tilts the view up and down.", 10, 200, 10, 0, true, 100);
         general.add_bool_option(camera_invert_x_option, "Invert Turning", "The stick turns the view the other way round.", false);
         general.add_bool_option(camera_invert_y_option, "Invert Tilting", "The stick tilts the view the other way round.", false);
+        general.add_bool_option(camera_l_option, "L Centering", "Holding L turns the view behind Mario.", false);
+        general.add_bool_option(camera_dpad_option, "D-pad Turning",
+                                "Left and Right on the D-pad turn the view an eighth of the way round, Up straightens it to the nearest "
+                                "eighth, and Down stops the stick and the mouse turning it, until Down again.",
+                                false);
+        general.add_bool_option(camera_collision_option, "Collision",
+                                "The view keeps out of walls, the ground and ceilings. Off, it goes through them, which shows what is "
+                                "behind.",
+                                true);
         for (const char* option : camera_options) {
             general.add_option_change_callback(option, [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_camera(); });
         }

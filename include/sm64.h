@@ -47,7 +47,19 @@ namespace sm64 {
     // Once a game frame, at its start: where update_camera has not run for a while, the free camera gives back the right
     // stick and the cursor.
     void camera_frame();
-    void set_free_camera(bool on, bool mouse, float speed_across, float speed_up, bool invert_across, bool invert_up);
+    // The free camera's settings (config.cpp's Camera options).
+    struct FreeCamera {
+        bool on = false;
+        bool mouse = false;          // Mouse Look
+        float speed_across = 1;      // of the usual turning speed
+        float speed_up = 1;          // of the usual tilting speed
+        bool invert_across = false;
+        bool invert_up = false;
+        bool l_centers = false;      // holding L turns the view behind Mario
+        bool dpad = false;           // the D-pad turns it by eighths, snaps it, and locks its turning
+        bool collision = true;       // kept out of walls, the ground and ceilings
+    };
+    void set_free_camera(const FreeCamera& settings);
 }
 
 #endif

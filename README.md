@@ -135,8 +135,10 @@ sound counts as an effect), and **Mute in Background** silences the game while i
 collects a star or is near an explosion; 0 turns it off. Under **Camera**, **Free Camera** (off by default) lets the right
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
 tilting speeds, and either can be inverted, and **Mouse Look** lets the mouse turn it too, holding the cursor while it
-does. It keeps out of walls, the ground and ceilings; where there is no room for it the game's own camera takes over
-until there is. While it turns the view the right stick presses no C buttons.
+does. It keeps out of walls, the ground and ceilings (unless **Collision** is off); where there is no room for it the
+game's own camera takes over until there is. With **L Centering**, holding L turns it behind Mario; with **D-pad
+Turning**, Left and Right turn it an eighth of the way round, Up straightens it to the nearest eighth, and Down locks
+its turning. While it turns the view the right stick presses no C buttons.
 
 **Where settings and saves are kept.** The release is portable: it comes with a `portable.txt`, so your settings,
 your saves and the ROMs you loaded are kept in the program's own folder. Without that file they go to
