@@ -63,7 +63,9 @@ namespace {
 
     constexpr float above_mario = 120;
     constexpr float distance = 1000;
-    constexpr float pitch_least = -0.35F;
+    constexpr float pitch_least = -0.1F;
+    constexpr float nearest = 150;      // the eye from the focus, a wall or not, so that the view has a way it looks
+    constexpr float over_mario = 50;    // the eye at least this over Mario's feet, so that it never looks from below the floor
     constexpr float pitch_most = 1.3F;
     constexpr float turn_per_frame = 0.06F; // radians, the stick held over at speed 1
     constexpr float focus_follows = 0.35F;  // of the way to Mario, each frame
@@ -159,6 +161,9 @@ namespace {
 
 void sm64::set_free_camera(bool on, float speed_across, float speed_up, bool invert_across, bool invert_up) {
     enabled.store(on);
+    if (!on) {
+        recompinput::set_right_analog_suppressed(false); // at once: the pause screen runs no update_camera
+    }
     speed_x.store(speed_across);
     speed_y.store(speed_up);
     invert_x.store(invert_across);
@@ -205,11 +210,18 @@ extern "C" void a2ae_camera_end(uint8_t* rdram, recomp_context* ctx) {
     const float across = std::cos(view.pitch) * distance;
     const std::array<float, 3> wanted{ view.focus[0] + std::sin(view.yaw) * across, view.focus[1] + std::sin(view.pitch) * distance,
                                        view.focus[2] + std::cos(view.yaw) * across };
-    const std::array<float, 3> eye = as_far_as_walls(rdram, ctx, view.focus, wanted);
+    std::array<float, 3> eye = as_far_as_walls(rdram, ctx, view.focus, wanted);
+    if (const float reached = std::hypot(eye[0] - view.focus[0], eye[1] - view.focus[1], eye[2] - view.focus[2]); reached < nearest) {
+        for (size_t axis = 0; axis < 3; axis++) {
+            eye.at(axis) = view.focus.at(axis) + (wanted.at(axis) - view.focus.at(axis)) * nearest / distance;
+        }
+    }
+    eye[1] = std::max(eye[1], mario[1] - above_mario + over_mario);
     write_vector(rdram, lakitu + lakitu_focus, view.focus);
     write_vector(rdram, lakitu + lakitu_pos, eye);
-    // The way the view looks, from the eye to the focus: the camera's yaw, which Mario's stick goes by.
-    view.yaw_written = game_angle(std::atan2(view.focus[0] - eye[0], view.focus[2] - eye[2]) + std::numbers::pi_v<float>);
+    // The camera's yaw, from the focus to the eye as the game's calculate_yaw has it, which Mario's stick goes by: the
+    // eye is on that line however near the walls let it be.
+    view.yaw_written = game_angle(view.yaw);
     MEM_H(camera_yaw, camera) = view.yaw_written;
     MEM_H(camera_next_yaw, camera) = view.yaw_written;
 }

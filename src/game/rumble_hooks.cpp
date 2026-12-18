@@ -38,6 +38,8 @@ namespace {
     constexpr int32_t object_position = 0xA0; // oPosX, oPosY, oPosZ
 
     constexpr uint32_t air_flag = 0x800; // ACT_FLAG_AIR
+    constexpr uint32_t action_group = 0x1C0;   // ACT_GROUP_MASK
+    constexpr uint32_t group_submerged = 0xC0; // a landing in water is no hard one
     constexpr uint32_t ground_pound_land = 0x0080023C;
     constexpr uint32_t grand_star = 0x1909;
     constexpr std::array<uint32_t, 4> star_grabs{ 0x1302, 0x1303, 0x1307, 0x1904 };
@@ -85,9 +87,9 @@ namespace {
 
 void sm64::rumble_retrace() {
     recompinput::update_rumble();
-    const int left = retraces_left.load();
-    if (left > 0) {
-        retraces_left.store(left - 1);
+    int left = retraces_left.load();
+    // Down by one, unless the game's thread asked for more meanwhile, which then stands.
+    while (left > 0 && !retraces_left.compare_exchange_weak(left, left - 1)) {
     }
     recompinput::set_rumble(0, left > 0);
 }
@@ -109,7 +111,8 @@ extern "C" void a2ae_rumble_frame(uint8_t* rdram, recomp_context*) {
                 ask(grand_star_retraces);
             } else if (std::find(star_grabs.begin(), star_grabs.end(), now.action) != star_grabs.end()) {
                 ask(star_retraces);
-            } else if ((last.action & air_flag) != 0 && (now.action & air_flag) == 0 && last.fall_speed < hard_landing_speed) {
+            } else if ((last.action & air_flag) != 0 && (now.action & air_flag) == 0 && (now.action & action_group) != group_submerged &&
+                       last.fall_speed < hard_landing_speed) {
                 ask(landing_retraces);
             }
         }

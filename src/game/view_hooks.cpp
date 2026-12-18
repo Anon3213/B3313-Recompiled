@@ -207,15 +207,19 @@ extern "C" void a2ae_hud_right_labels_end(uint8_t* rdram, recomp_context*) {
     note_labels_from(rdram, Edge::Right);
 }
 
-// Around render_hud_camera_status, which draws the camera's icon at once.
+// Around render_hud_camera_status, which draws the camera's icon at once: the middle is put back only where the right
+// edge was set, whatever the setting is by then.
+bool camera_at_edge = false;
+
 extern "C" void a2ae_hud_camera_begin(uint8_t* rdram, recomp_context*) {
-    if (aspect_expanded.load()) {
+    camera_at_edge = aspect_expanded.load();
+    if (camera_at_edge) {
         measure_from(rdram, Edge::Right);
     }
 }
 
 extern "C" void a2ae_hud_camera_end(uint8_t* rdram, recomp_context*) {
-    if (aspect_expanded.load()) {
+    if (std::exchange(camera_at_edge, false)) {
         measure_from(rdram, Edge::Middle);
     }
 }
