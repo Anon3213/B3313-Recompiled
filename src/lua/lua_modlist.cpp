@@ -19,6 +19,7 @@
 
 #include "lua_draw.h"
 #include "lua_net.h"
+#include "sha256.h"
 
 namespace {
     using a2ae_lua::modlist::Mod;
@@ -351,7 +352,7 @@ namespace {
             why = "it is larger than a server may offer";
             return std::nullopt;
         }
-        a2ae_lua::net::Sha256 check;
+        a2ae_lua::Sha256 check;
         check.add(bytes);
         if (in.bad() || check.finish() != hash) {
             why = "its file is not the mod the bridge named";

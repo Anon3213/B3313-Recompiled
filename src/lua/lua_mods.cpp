@@ -8,6 +8,7 @@
 #include "lua_modlist.h"
 #include "lua_net.h"
 #include "lua_overlay.h"
+#include "sha256.h"
 
 #include <algorithm>
 #include <array>

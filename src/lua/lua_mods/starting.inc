@@ -166,7 +166,7 @@
     // What a mod is shared by: the SHA-256 of each of its files, by its path in the mod, its length and its bytes, so
     // that two games share a mod only if they run it as the same files.
     std::array<uint8_t, 32> hash_of(const modlist::Mod& mod) {
-        net::Sha256 hash;
+        a2ae_lua::Sha256 hash;
         for (const std::string& name : mod.all_files) {
             const std::string bytes = modlist::read(mod, name).value_or(std::string{});
             hash.add(name);
