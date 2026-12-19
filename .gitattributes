@@ -1,3 +1,5 @@
 # Scripts run by bash keep LF, and cmd's CRLF, whatever core.autocrlf says.
 *.sh text eol=lf
 *.bat text eol=crlf
+# Patches keep LF too: CMake applies them with git apply, which rejects one a checkout turned CRLF.
+*.patch text eol=lf
