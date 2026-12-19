@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -100,12 +101,24 @@ namespace {
         }
     }
 
+    // The entries at `folder`'s top, or those read before an error, or none if it cannot be read. Not a range-for over
+    // a directory_iterator: its ++ throws if reading the folder fails part of the way.
+    std::vector<std::filesystem::directory_entry> entries_of(const std::filesystem::path& folder) {
+        std::vector<std::filesystem::directory_entry> entries;
+        std::error_code error;
+        for (auto it = std::filesystem::directory_iterator{ folder, error }; !error && it != std::filesystem::directory_iterator{};
+             it.increment(error)) {
+            entries.push_back(*it);
+        }
+        return entries;
+    }
+
     // The .lua files at a folder's top, by name, byte by byte: sm64coopdx runs those, main.lua in its place among them,
     // and leaves the ones in folders below to `require`.
     std::vector<std::string> top_files(const std::filesystem::path& folder) {
         std::vector<std::string> files;
         std::error_code error;
-        for (const auto& entry : std::filesystem::directory_iterator{ folder, error }) {
+        for (const auto& entry : entries_of(folder)) {
             if (entry.is_regular_file(error) && entry.path().extension() == ".lua") {
                 files.push_back(utf8(entry.path().filename()));
             }
@@ -126,6 +139,11 @@ namespace {
             { "sound", { ".m64", ".mp3", ".aiff", ".ogg" } },
         };
         std::error_code error;
+        // A file that cannot be measured (gone since it was listed) adds nothing: file_size gives -1 then.
+        const auto size_of = [&](const std::filesystem::path& file) -> std::uintmax_t {
+            const std::uintmax_t size = std::filesystem::file_size(file, error);
+            return error ? 0 : size;
+        };
         const auto take = [&](const std::filesystem::path& file, const Kind& kind) {
             const std::string extension = utf8(file.extension());
             if (std::find(kind.extensions.begin(), kind.extensions.end(), extension) == kind.extensions.end()) {
@@ -133,11 +151,11 @@ namespace {
             }
             const std::u8string relative = file.lexically_relative(mod.path).generic_u8string();
             mod.all_files.emplace_back(relative.begin(), relative.end());
-            mod.size += std::filesystem::file_size(file, error);
+            mod.size += size_of(file);
         };
         if (!mod.is_directory) {
             mod.all_files.push_back(mod.folder_name);
-            mod.size = std::filesystem::file_size(mod.path, error);
+            mod.size = size_of(mod.path);
             return;
         }
         for (const Kind& kind : kinds) {
@@ -149,7 +167,7 @@ namespace {
                     }
                 }
             } else {
-                for (const auto& entry : std::filesystem::directory_iterator{ folder, error }) {
+                for (const auto& entry : entries_of(folder)) {
                     if (entry.is_regular_file(error)) {
                         take(entry.path(), kind);
                     }
@@ -462,7 +480,7 @@ std::vector<Mod> a2ae_lua::modlist::find() {
     const std::set<std::string> disabled = read_disabled();
     const std::vector<Mod>& taken = session().mods;
     std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator{ folder(), error }) {
+    for (const auto& entry : entries_of(folder())) {
         Mod mod;
         mod.path = entry.path();
         mod.folder_name = utf8(mod.path.filename());
