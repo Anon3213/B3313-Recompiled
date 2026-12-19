@@ -561,7 +561,7 @@ static void set_xbox_layout() {
 }
 
 #ifdef _WIN32
-// A crash's minidump, written to the file A2AE_CRASH_DUMP names (tools/playtest.ps1 names one), which
+// A crash's minidump, written to the file A2AE_CRASH_DUMP names (set by whatever starts the game for a test), which
 // `lldb -c <dump> <exe>` opens with the program's symbols. It stands in for running the game under
 // lldb, which slowed RT64 (frames of up to 700 ms while areas loaded) where the game alone has none.
 static wchar_t crash_dump_path[MAX_PATH];
