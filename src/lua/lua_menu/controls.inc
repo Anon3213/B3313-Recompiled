@@ -13,6 +13,36 @@
     constexpr float bind_gap = 8;
 
     bool keyboard_binds = false; // which device's bindings the panels show
+    // Whether the player chose the device on a list of binds since Controls was opened: until then it follows the
+    // input last used (follow_input).
+    bool binds_device_chosen = false;
+
+    // At each frame: the binds shown are the device's last used, the keyboard or a controller (the mouse is neither),
+    // unless the player chose one, and every item is repainted when that or the buttons' pictures change (recompinput's
+    // Auto glyph style follows the kind of controller last used), so a list switches as the player switches.
+    void follow_input() {
+        if (binding::is_binding() || view.awaiting != nullptr) {
+            return; // a bind waits for its key or button: its list stays as it is
+        }
+        const bool keyboard_last = recompinput::last_input_device() == recompinput::InputDevice::Keyboard;
+        const recompinput::GlyphStyle style = recompinput::current_glyph_style();
+        static bool shown_keyboard_last = keyboard_last;
+        static recompinput::GlyphStyle shown_style = style;
+        if (keyboard_last == shown_keyboard_last && style == shown_style) {
+            return;
+        }
+        shown_keyboard_last = keyboard_last;
+        shown_style = style;
+        if (!binds_device_chosen && keyboard_binds != keyboard_last) {
+            keyboard_binds = keyboard_last;
+            for (const auto& panel : view.stack) {
+                panel->stale = panel->stale || panel->shows_binds; // the keyboard's lists leave out the menu's binds
+            }
+        }
+        for (Item* item : top().items) {
+            item->repaint();
+        }
+    }
 
     recompinput::InputDevice bind_device() {
         return keyboard_binds ? recompinput::InputDevice::Keyboard : recompinput::InputDevice::Controller;
@@ -205,6 +235,7 @@
         Panel* const here = &panel;
         selection(panel, "Device", choices, [here](size_t which) {
             keyboard_binds = which == 1;
+            binds_device_chosen = true;
             here->stale = true;
         });
     }
@@ -227,6 +258,7 @@
     void build_binds(Panel& panel, const std::string& title, const Lists&... lists) {
         begin(panel, title);
         begin_side(panel);
+        panel.shows_binds = true;
         panel.body->set_gap(bind_gap);
         bind_device_row(panel);
         std::vector<GameInput> inputs;

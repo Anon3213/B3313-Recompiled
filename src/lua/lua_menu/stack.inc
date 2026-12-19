@@ -26,6 +26,7 @@
         int turned = 0;      // the way its page was just turned, for the cursor to go to that button
         bool stale = false;  // to be built again
         bool of_base = false; // it asks what RecompFrontend does, which may take it away (ask.inc)
+        bool shows_binds = false; // a list of one device's binds, built again when that device changes (controls.inc)
     };
 
     struct Menu {

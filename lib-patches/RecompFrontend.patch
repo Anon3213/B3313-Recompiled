@@ -48,10 +48,10 @@ index 0dc0354..1303433 100644
      bool all_input_disabled();
      ControllerState &get_controller_state(SDL_JoystickID joystick_id);
 diff --git a/recompinput/include/recompinput/input_types.h b/recompinput/include/recompinput/input_types.h
-index f5ed6c0..643e817 100644
+index f5ed6c0..f0d057b 100644
 --- a/recompinput/include/recompinput/input_types.h
 +++ b/recompinput/include/recompinput/input_types.h
-@@ -129,6 +129,22 @@ namespace recompinput {
+@@ -129,6 +129,28 @@ namespace recompinput {
      bool get_game_input_is_menu(GameInput input);
  
      const std::string& get_game_input_enum_name(GameInput input);
@@ -59,8 +59,8 @@ index f5ed6c0..643e817 100644
 +    // The pictures a controller's buttons are named by (InputField::to_string). A button is bound by its place, south,
 +    // east, west or north (SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS off), so each style names those places as its own
 +    // pads label them: Xbox's letters, PlayStation's shapes, a Nintendo pad's letters (A east, B south), or Plain,
-+    // a dot at the place. Auto takes the style of the kind of controller last connected or pressed, Plain for a kind
-+    // with none.
++    // a dot at the place. Auto takes the style of the kind of controller last connected or used (a button
++    // pressed, a stick or trigger pushed past halfway), Plain for a kind with none.
 +    enum class GlyphStyle {
 +        Auto,
 +        Xbox,
@@ -71,6 +71,12 @@ index f5ed6c0..643e817 100644
 +    void set_glyph_style(GlyphStyle style);
 +    // The kind of controller last connected or pressed, for Auto.
 +    void note_controller_type(SDL_GameControllerType type);
++    // The style the buttons are pictured in now: Auto resolved to the last kind of controller.
++    GlyphStyle current_glyph_style();
++    // The device last used to play or to work the menus, the keyboard (a key pressed) or a controller (a button
++    // pressed, a stick or trigger pushed past halfway); the mouse changes nothing. A controller until either is used.
++    void note_input_device(InputDevice device);
++    InputDevice last_input_device();
  }
  
  #endif
@@ -121,10 +127,29 @@ index 0000000..2d3b3cc
 +    }
 +}
 diff --git a/recompinput/src/input_events.cpp b/recompinput/src/input_events.cpp
-index bdebb14..a468b4f 100644
+index bdebb14..ce71422 100644
 --- a/recompinput/src/input_events.cpp
 +++ b/recompinput/src/input_events.cpp
-@@ -157,6 +157,7 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
+@@ -5,6 +5,8 @@
+ #include "recompui/config.h"
+ #include "ultramodern/ultramodern.hpp"
+ 
++#include <cmath>
++
+ #ifdef __EMSCRIPTEN__
+ #include <atomic>
+ #include <vector>
+@@ -121,6 +123,9 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
+     case SDL_EventType::SDL_KEYDOWN:
+     {
+         SDL_KeyboardEvent* keyevent = &event->key;
++        if (!keyevent->repeat) {
++            recompinput::note_input_device(InputDevice::Keyboard);
++        }
+ 
+         // Skip repeated events when not in the menu
+         if (!recompui::is_context_capturing_input() &&
+@@ -157,6 +162,7 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
              printf("  Instance ID: %d\n", SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)));
              printf("  Path: %s\n", SDL_JoystickPath(SDL_GameControllerGetJoystick(controller)));
              recompinput::add_controller_state(SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)), controller);
@@ -132,17 +157,31 @@ index bdebb14..a468b4f 100644
  
              if (SDL_GameControllerHasSensor(controller, SDL_SensorType::SDL_SENSOR_GYRO) && SDL_GameControllerHasSensor(controller, SDL_SensorType::SDL_SENSOR_ACCEL)) {
                  SDL_GameControllerSetSensorEnabled(controller, SDL_SensorType::SDL_SENSOR_GYRO, SDL_TRUE);
-@@ -213,6 +214,9 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
+@@ -213,6 +219,10 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
      queue_if_enabled(event);
      break;
      case SDL_EventType::SDL_CONTROLLERBUTTONDOWN:
 +        if (SDL_GameController* pressed = SDL_GameControllerFromInstanceID(event->cbutton.which)) {
 +            recompinput::note_controller_type(SDL_GameControllerGetType(pressed));
 +        }
++        recompinput::note_input_device(InputDevice::Controller);
          if (binding::is_binding() && binding::is_controller_being_bound(event->cbutton.which)) {
              // TODO: Needs the controller profile index.
              auto menuToggleBinding0 = profiles::get_input_binding(0, GameInput::TOGGLE_MENU, 0);
-@@ -350,7 +354,7 @@ void handle_events() {
+@@ -243,6 +253,12 @@ bool sdl_event_filter(void* userdata, SDL_Event* event) {
+         }
+         break;
+     case SDL_EventType::SDL_CONTROLLERAXISMOTION:
++        if (std::abs(event->caxis.value * (1 / 32768.0f)) > recompinput::axis_digital_threshold) {
++            if (SDL_GameController* moved = SDL_GameControllerFromInstanceID(event->caxis.which)) {
++                recompinput::note_controller_type(SDL_GameControllerGetType(moved));
++            }
++            recompinput::note_input_device(InputDevice::Controller);
++        }
+         if (binding::is_controller_being_bound(event->caxis.which)) {
+             GameInput scanning_game_input = binding::get_scanning_game_input();
+             if (scanning_game_input == GameInput::TOGGLE_MENU ||
+@@ -350,7 +366,7 @@ void handle_events() {
          bool has_mouse_sensitivity = recompui::config::general::has_mouse_sensitivity_option();
  
          // Lock the cursor if all three conditions are true: mouse aiming is enabled, game input is not disabled, and the game has been started. 
@@ -151,7 +190,7 @@ index bdebb14..a468b4f 100644
  
          // Hide the cursor based on its enable state, but override visibility to false if the cursor is locked.
          bool cursor_visible = recompui::get_cursor_visible();
-@@ -363,6 +367,7 @@ void handle_events() {
+@@ -363,6 +379,7 @@ void handle_events() {
      }
  
      binding::stop_skipping_events();
@@ -399,7 +438,7 @@ index 6e48f81..6c8208c 100644
  
  void recompinput::set_right_analog_suppressed(bool suppressed) {
 diff --git a/recompinput/src/input_types.cpp b/recompinput/src/input_types.cpp
-index c6786e6..46caa7c 100644
+index c6786e6..3cc2ac4 100644
 --- a/recompinput/src/input_types.cpp
 +++ b/recompinput/src/input_types.cpp
 @@ -1,6 +1,7 @@
@@ -410,7 +449,7 @@ index c6786e6..46caa7c 100644
  #include <unordered_map>
  #include <unordered_set>
  
-@@ -85,30 +86,94 @@ const std::string& get_game_input_enum_name(GameInput input) {
+@@ -85,30 +86,104 @@ const std::string& get_game_input_enum_name(GameInput input) {
      return game_input_enum_names.at(static_cast<size_t>(input));
  }
  
@@ -444,7 +483,17 @@ index c6786e6..46caa7c 100644
 +    }
 +}
 +
-+static GlyphStyle current_glyph_style() {
++static std::atomic<InputDevice> last_device{ InputDevice::Controller };
++
++void note_input_device(InputDevice device) {
++    last_device.store(device);
++}
++
++InputDevice last_input_device() {
++    return last_device.load();
++}
++
++GlyphStyle current_glyph_style() {
 +    const GlyphStyle style = glyph_style.load();
 +    return style == GlyphStyle::Auto ? last_controller_style.load() : style;
 +}
@@ -513,7 +562,7 @@ index c6786e6..46caa7c 100644
      case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_UP:
          return PF_DPAD_UP;
      case SDL_GameControllerButton::SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-@@ -240,9 +305,9 @@ static std::string controller_axis_to_string(int axis) {
+@@ -240,9 +315,9 @@ static std::string controller_axis_to_string(int axis) {
      case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_RIGHTY:
          return positive ? PF_ANALOG_R_DOWN : PF_ANALOG_R_UP;
      case SDL_GameControllerAxis::SDL_CONTROLLER_AXIS_TRIGGERLEFT:

@@ -277,6 +277,7 @@ namespace {
         if (console_asked.exchange(false)) {
             push(build_console);
         }
+        follow_input();
         move_panels();
         show_panels();
         settle_cursor();

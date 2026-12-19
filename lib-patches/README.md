@@ -42,7 +42,9 @@ RecompFrontend.patch    recompinput/src/profiles.cpp: RECOMP_INPUT_SCRIPT, playe
                         set_stick_response) in place of the per-axis apply_joystick_deadzone, the left stick's for
                         the game and the right's for get_right_analog; a trigger's and a stick's own press point
                         (set_press_thresholds) in place of the fixed axis_digital_threshold; and button glyphs by
-                        the controller's kind (set_glyph_style, note_controller_type, input_types.cpp).
+                        the kind of controller last connected or used (set_glyph_style, note_controller_type,
+                        current_glyph_style, input_types.cpp); and the device last used, the keyboard or a
+                        controller (note_input_device, last_input_device), which the menu's lists of binds follow.
                         recompui/src/config/ui_config_tab_general.cpp: joystick_deadzone named Left Stick: Deadzone
 rt64.patch              src/hle/rt64_game_frame.cpp, rt64_workload_queue.cpp and .h: RT64_FRAME_STATS, the share of
                         transforms paired and the frames drawn a second, printed for tests; does nothing without the

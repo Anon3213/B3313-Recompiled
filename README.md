@@ -142,7 +142,9 @@ file's), and **Mute in Background** silences the game while its window is not in
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
 collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** and **Stick Press Point** set how far
 a trigger, or a stick bound to buttons such as the right stick's C buttons, must go to press them, and **Button Glyphs**
-pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose. Under
+pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose.
+The lists of binds show the keyboard's or the controller's, whichever you used last, and switch as you switch,
+unless you pick one under **Device**. Under
 **Analog Sticks**, each stick has a **Deadzone** (round, so a push keeps its direction), a **Range** (how far is all
 the way, for a stick that never reaches its edge), a **Curve**, a **Minimum** (an anti-deadzone) and a
 **Sensitivity**, and can be turned a quarter (for a controller held sideways) or have its axes inverted; the right

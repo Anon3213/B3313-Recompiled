@@ -297,7 +297,8 @@
     void build_options(Panel& panel) {
         begin(panel, "Options");
         button(panel, "Controls", []() {
-            keyboard_binds = !recompui::get_cont_active();
+            keyboard_binds = recompinput::last_input_device() == recompinput::InputDevice::Keyboard;
+            binds_device_chosen = false;
             push(build_controls);
         });
         button(panel, "Display", []() { push(build_display); });
