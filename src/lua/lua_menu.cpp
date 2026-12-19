@@ -22,6 +22,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -337,10 +338,13 @@ namespace {
 
     // The contents shown from now on: the panels are built again where what they are built from changed, so that
     // otherwise the cursor and what is being typed stay.
-    void apply(const Contents& contents) {
+    void apply(const Contents& sent) {
+        Contents contents = sent;
+        keep_held(contents);
+        keep_queued_changes(contents);
         std::string shape = shape_of(contents);
         const bool same = shape == view.shape;
-        view.contents = contents;
+        view.contents = std::move(contents);
         view.shape = std::move(shape);
         if (!same) {
             make_all_stale();

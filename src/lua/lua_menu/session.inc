@@ -11,6 +11,34 @@
         return view.contents.session.has_value() ? &*view.contents.session : nullptr;
     }
 
+    // Values the player just set that the bridge has not said back yet, as the server answers first for many. The
+    // bridge sends the session anew for other reasons too (a player's ping), and what it sent before it had a value
+    // would show the one before, and a slider's next step would start from there. So each is kept over what comes
+    // until it has it, or for `held_for` where it was refused.
+    struct Held {
+        std::function<bool(Contents&)> keep; // puts the value in, and says whether it was there already
+        Clock::time_point until;
+    };
+    std::map<std::string, Held> held_values;
+    constexpr auto held_for = std::chrono::seconds(3);
+
+    void keep_held(Contents& contents) {
+        const Clock::time_point now = Clock::now();
+        std::erase_if(held_values, [&contents, now](auto& entry) { return now >= entry.second.until || entry.second.keep(contents); });
+    }
+
+    // A byte of the session's state or settings, shown as `value` at once and held, by a name that a later value of
+    // the same byte replaces.
+    using SessionByte = std::function<uint8_t&(a2ae_lua::menu::Session&)>;
+
+    void show_set(const std::string& name, const SessionByte& byte, uint8_t value) {
+        const auto keep = [byte, value](Contents& contents) {
+            return !contents.session.has_value() || std::exchange(byte(*contents.session), value) == value;
+        };
+        keep(view.contents);
+        held_values[name] = { keep, Clock::now() + held_for };
+    }
+
     // Says a line to the session. `closes` for one whose answer is worth seeing at once: it is in the chat, which the
     // menu hides.
     void say(std::string line, bool closes = true) {
@@ -80,9 +108,9 @@
             };
             choices.allowed = [](size_t) { return true; };
             Item* colors = selection(panel, "Colors", choices, [](size_t which) {
-                if (auto& held = view.contents.session; held.has_value() && which < held->lists.outfits.size()) {
-                    held->state.outfit = static_cast<uint8_t>(which); // until the server lists it
-                    say("/color " + held->lists.outfits[which].name, false);
+                if (const auto* const now = session(); now != nullptr && which < now->lists.outfits.size()) {
+                    say("/color " + now->lists.outfits[which].name, false);
+                    show_set("outfit", [](auto& seen) -> uint8_t& { return seen.state.outfit; }, static_cast<uint8_t>(which));
                 }
             });
             colors->about = []() { return std::string{ "What your Mario wears, for everyone in the session. A game that dresses its sides has its own for as long as it runs." }; };
@@ -370,8 +398,9 @@
             const auto bit = static_cast<uint8_t>(1U << at);
             const auto allowed = [bit]() { return session() != nullptr && (session()->state.rules_off & bit) == 0; };
             Item* item = checkbox(panel, name, allowed, [bit, word = rule.word](bool on) {
-                if (auto& held = view.contents.session; held.has_value()) {
-                    held->state.rules_off = static_cast<uint8_t>(on ? held->state.rules_off & ~bit : held->state.rules_off | bit); // until the server says
+                if (const auto* const now = session(); now != nullptr) {
+                    const uint8_t off = now->state.rules_off;
+                    show_set("rules", [](auto& seen) -> uint8_t& { return seen.state.rules_off; }, static_cast<uint8_t>(on ? off & ~bit : off | bit));
                 }
                 say((on ? "/allow " : "/forbid ") + word, false);
             });
@@ -407,9 +436,11 @@
                 return set == flag.set_is_on;
             };
             Item* item = checkbox(panel, flag.name, on, [&flag](bool now) {
-                if (auto& held = view.contents.session; held.has_value()) { // until the bridge writes it
+                if (const auto* const seen = session(); seen != nullptr) {
                     const bool set = now == flag.set_is_on;
-                    held->settings[0] = static_cast<uint8_t>(set ? held->settings[0] | flag.bit : held->settings[0] & ~flag.bit);
+                    const uint8_t flags = seen->settings[0];
+                    show_set("game flags", [](auto& held) -> uint8_t& { return held.settings[0]; },
+                             static_cast<uint8_t>(set ? flags | flag.bit : flags & ~flag.bit));
                 }
                 say(std::string{ "/setting " } + flag.word + " " + (now ? flag.on : flag.off), false);
             });
@@ -429,8 +460,8 @@
         strength.name = [](size_t which) { return std::string{ which == 0 ? "Weak" : which == 1 ? "Normal" : "Strong" }; };
         strength.allowed = [](size_t) { return true; };
         Item* knockback = selection(panel, "Knockback", strength, [](size_t which) {
-            if (auto& held = view.contents.session; held.has_value() && which < kept.size()) {
-                held->settings[1] = kept.at(which);
+            if (session() != nullptr && which < kept.size()) {
+                show_set("knockback", [](auto& held) -> uint8_t& { return held.settings[1]; }, kept.at(which));
                 say(std::string{ "/setting knockback " } + words.at(which), false);
             }
         });
@@ -486,9 +517,9 @@
             const auto* const seen = session();
             return keys[at] == 0 || seen == nullptr || seen->state.*other != keys[at];
         };
-        selection(panel, name, choices, [keys, which, setting](size_t at) {
-            if (auto& held = view.contents.session; held.has_value()) {
-                held->state.*which = keys[at];
+        selection(panel, name, choices, [name, keys, which, setting](size_t at) {
+            if (session() != nullptr) {
+                show_set(name, [which](auto& held) -> uint8_t& { return held.state.*which; }, keys[at]);
                 set_personal(setting, keys[at]);
             }
         })->about = [about]() { return std::string{ about }; };
@@ -504,8 +535,9 @@
         }
         const auto flag = [&panel](const char* name, const char* about, uint8_t setting, uint8_t bit) {
             checkbox(panel, name, [bit]() { return session() != nullptr && (session()->state.flags & bit) != 0; }, [setting, bit](bool on) {
-                if (auto& held = view.contents.session; held.has_value()) {
-                    held->state.flags = static_cast<uint8_t>(on ? held->state.flags | bit : held->state.flags & ~bit);
+                if (const auto* const now = session(); now != nullptr) {
+                    const uint8_t flags = now->state.flags;
+                    show_set("flags", [](auto& held) -> uint8_t& { return held.state.flags; }, static_cast<uint8_t>(on ? flags | bit : flags & ~bit));
                     set_personal(setting, on ? 1 : 0);
                 }
             })->about = [about]() { return std::string{ about }; };
@@ -513,9 +545,9 @@
         const auto count = [&panel](const char* name, const char* about, uint8_t setting, uint8_t net::MenuState::* which, uint8_t low, uint8_t high) {
             slider(panel, name, { static_cast<double>(low), static_cast<double>(high), 1 },
                    [which]() { return session() == nullptr ? 0.0 : static_cast<double>(session()->state.*which); }, [](double value) { return number(value); },
-                   [setting, which](double value) {
-                       if (auto& held = view.contents.session; held.has_value()) {
-                           held->state.*which = static_cast<uint8_t>(value);
+                   [name, setting, which](double value) {
+                       if (session() != nullptr) {
+                           show_set(name, [which](auto& held) -> uint8_t& { return held.state.*which; }, static_cast<uint8_t>(value));
                            set_personal(setting, static_cast<uint8_t>(value));
                        }
                    })

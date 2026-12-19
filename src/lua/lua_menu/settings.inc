@@ -106,6 +106,12 @@
         const auto change = [tab, here, id, then](settings::ConfigValueVariant value) {
             const std::string seen = seen_of(*tab);
             tab->update_option_value(id, std::move(value));
+            // RecompFrontend's Display tab waits for its Apply button, keeping a change apart from the value read
+            // back until then: so the box would show the value before, and a second press would start from it. Here
+            // a change counts at once, as in every other tab, and takes effect as the tab is written.
+            if (tab->requires_confirmation) {
+                tab->apply_option_value(id);
+            }
             save_later(tab);
             if (then) {
                 then(tab->get_option(id), tab->get_option_value(id));

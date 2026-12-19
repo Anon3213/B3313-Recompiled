@@ -13,6 +13,24 @@
         act({ Action::What::Sound, {}, {}, {}, which });
     }
 
+    // Changes to mods' elements that the game's thread has not taken yet, over contents it made before it took them.
+    // One it took is in what it sends, with whatever the mod made of it.
+    void keep_queued_changes(Contents& contents) {
+        const std::scoped_lock guard{ actions_lock };
+        for (const Action& action : actions) {
+            if (action.what != Action::What::Change) {
+                continue;
+            }
+            for (auto& element : contents.elements) {
+                if (element.index == action.element.index) {
+                    element.checked = action.element.checked;
+                    element.value = action.element.value;
+                    element.text = action.element.text;
+                }
+            }
+        }
+    }
+
     // A mod's own words, as the menu shows them: without sm64coopdx's colour marks, and with the `\n` a header's line
     // holds as two characters read as a line break, as sm64coopdx reads it.
     std::string shown(const std::string& text) {
