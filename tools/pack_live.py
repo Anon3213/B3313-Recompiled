@@ -238,7 +238,7 @@ COMPONENTS = [
     Component(
         "SDL2",
         "Zlib",
-        ["build-live-release/_deps/sdl2-src/COPYING.txt"],
+        ["build-live-release/_deps/sdl2-src/LICENSE.txt"],
         "SDL2.dll is SDL 2.32.10's; rt64 is compiled with the headers of SDL 2.26.3 (mupen64plus-win32-deps)",
     ),
     Component("SPIRV-Cross", "Apache-2.0", [RT + "spirv-cross/LICENSE"]),
