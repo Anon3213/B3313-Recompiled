@@ -214,7 +214,7 @@ namespace {
             themes.emplace_back(at, theme::themes.at(at).key, theme::themes.at(at).name);
         }
         general.add_enum_option(theme::theme_option, "Menu Theme",
-                                "The colours of the menu over the game (F2, or L while paused) and of the list of players.", themes, uint32_t{ 0 });
+                                "The colours of the menu over the game (F2, or L while paused) and of the list of players.", themes, theme::first_theme);
         general.add_option_change_callback(theme::theme_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set(std::get<uint32_t>(now));
         });
@@ -232,7 +232,7 @@ namespace {
         general.add_option_change_callback(theme::gradients_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_gradients(std::get<bool>(now));
         });
-        general.add_bool_option(theme::centered_option, "Center Menu", "The menu over the game stands in the middle of the screen, not at its left.", true);
+        general.add_bool_option(theme::centered_option, "Center Menu", "The menu over the game stands in the middle of the screen, not at its left.", false);
         general.add_option_change_callback(theme::centered_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_centered(std::get<bool>(now));
         });

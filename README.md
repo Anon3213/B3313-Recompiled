@@ -111,7 +111,7 @@ alike, and the panel at the right says what each setting does. A change counts t
 is no Apply button). **Options** has the controls, the display, the sound, the
 texture packs (`.rtz` files), the camera and **Misc**. A setting that can make the game look or play wrong asks before you
 first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Misc**, **Menu Options** has the menu's theme, its scale, its
-gradients and whether it stands in the middle (it does at first, as in sm64coopdx), and the key left of 1 opens the **Console** at once. In a session of Extended
+gradients and whether it stands in the middle (it starts at the left, in the Dark theme), and the key left of 1 opens the **Console** at once. In a session of Extended
 Multiplayer newer than 0.7.0 the menu also has your name and colours, the other players, the games, warps, the rules and
 the timer, and **Chat and Map** under **Options**. Under **Display**:
 
@@ -144,7 +144,8 @@ file's), and **Mute in Background** silences the game while its window is not in
 collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** (25%) and **Stick Press Point** (50%) set how far
 a trigger, or a stick bound to buttons such as the right stick's C buttons, must go to press them, and **Button Glyphs**
 pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose.
-The lists of binds show the keyboard's or the controller's, whichever you used last, and switch as you switch,
+The lists of binds show the keyboard's (the mouse counts as the keyboard's side) or the controller's, whichever you
+used last, and switch as you switch,
 unless you pick one under **Device**. Under
 **Analog Sticks**, each stick has a **Deadzone** (16%, sm64coopdx's; round, so a push keeps its direction), a **Range** (how far is all
 the way, for a stick that never reaches its edge), a **Curve**, a **Minimum** (an anti-deadzone) and a

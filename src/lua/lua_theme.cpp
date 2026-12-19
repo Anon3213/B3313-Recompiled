@@ -19,7 +19,7 @@ namespace {
     constexpr Color hover_ice{ 229, 241, 251, 255 };
     constexpr Color down_ice{ 204, 228, 247, 255 };
 
-    std::atomic<size_t> chosen{ 0 };
+    std::atomic<size_t> chosen{ a2ae_lua::theme::first_theme };
     std::atomic<bool> in_the_middle{ false };
     std::atomic<bool> no_popups{ false };
     std::atomic<bool> fps_shown = false;

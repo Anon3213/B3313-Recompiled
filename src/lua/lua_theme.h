@@ -58,6 +58,7 @@ namespace a2ae_lua::theme {
 
     // The settings these are kept as, in the program's General tab.
     constexpr const char* theme_option = "menu_theme";
+    constexpr uint32_t first_theme = 1; // Dark, as sm64coopdx starts
     constexpr const char* centered_option = "menu_centered";
     constexpr const char* popups_off_option = "disable_popups";
     constexpr const char* show_fps_option = "show_fps";
