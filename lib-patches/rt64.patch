@@ -152,6 +152,63 @@ index ec0ee19..d9702e5 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index e8fa300..94d59df 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -4,6 +4,10 @@
+ 
+ #include "rt64_present_queue.h"
+ 
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++
+ #include "common/rt64_thread.h"
+ #include "rhi/rt64_render_hooks.h"
+ 
+@@ -14,6 +18,16 @@
+ #include "rt64_workload_queue.h"
+ 
+ namespace RT64 {
++    // RECOMP_LATENCY_LOG: a line as each frame goes to the swap chain (present) and as the swap chain's wait for an
++    // earlier one to be shown returns (shown, with how long it waited), in microseconds of the steady clock, which
++    // N64ModernRuntime's poll and display list lines share (ultramodern/src/input.cpp). Nothing is printed without the
++    // variable.
++    static const bool latencyLog = (std::getenv("RECOMP_LATENCY_LOG") != nullptr);
++
++    static int64_t latencyMicros() {
++        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++    }
++
+     // PresentQueue
+ 
+     PresentQueue::PresentQueue() {
+@@ -506,7 +520,13 @@ namespace RT64 {
+ 
+                 if (presentWaitEnabled) {
+                     PhaseTimer phaseTimer(this, PhaseWait);
++                    const int64_t waitStart = latencyLog ? latencyMicros() : 0;
+                     ext.swapChain->wait();
++                    if (latencyLog) {
++                        const int64_t now = latencyMicros();
++                        printf("latency: shown t=%lld waited=%lld\n", (long long)(now), (long long)(now - waitStart));
++                        fflush(stdout);
++                    }
+                 }
+ 
+                 RenderCommandSemaphore *waitSemaphore = drawSemaphores[swapChainIndex].get();
+@@ -516,6 +536,10 @@ namespace RT64 {
+                 presentTimestamp = Timer::current();
+                 PhaseTimer phaseTimer(this, PhasePresent);
+                 swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
++                if (latencyLog) {
++                    printf("latency: present t=%lld\n", (long long)(latencyMicros()));
++                    fflush(stdout);
++                }
+                 presentProfiler.logAndRestart();
+             }
+         }
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
 index 23d9cb7..0a84a64 100644
 --- a/src/hle/rt64_workload_queue.cpp

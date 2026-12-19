@@ -37,3 +37,55 @@ index 2f22456..2bbbfc0 100644
  
              virtual ~GraphicsConfig() = default;
  
+diff --git a/ultramodern/src/input.cpp b/ultramodern/src/input.cpp
+index 23228c7..e80fcda 100644
+--- a/ultramodern/src/input.cpp
++++ b/ultramodern/src/input.cpp
+@@ -1,5 +1,9 @@
++#include <atomic>
+ #include <cassert>
++#include <chrono>
+ #include <cmath>
++#include <cstdio>
++#include <cstdlib>
+ 
+ #include "ultramodern/input.hpp"
+ #include "ultramodern/ultra64.h"
+@@ -22,16 +26,32 @@ void ultramodern::input::set_callbacks(const callbacks_t& callbacks) {
+     input_callbacks = callbacks;
+ }
+ 
+-static std::chrono::high_resolution_clock::time_point input_poll_time;
++// RECOMP_LATENCY_LOG: a line at each controller poll and each graphics task sent to the renderer, stamped in
++// microseconds of the steady clock, which RT64's present lines share (its rt64_present_queue.cpp), so a test lines a
++// poll up with the frame that shows it. Nothing is printed without the variable.
++static const bool latency_log = std::getenv("RECOMP_LATENCY_LOG") != nullptr;
++// The last poll's time, set on the game's thread and read on the renderer's.
++static std::atomic<int64_t> input_poll_micros{ 0 };
++
++static int64_t steady_micros() {
++    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
+ 
+ static void update_poll_time() {
+-    input_poll_time = std::chrono::high_resolution_clock::now();
++    const int64_t now = steady_micros();
++    input_poll_micros.store(now);
++    if (latency_log) {
++        printf("latency: poll t=%lld\n", (long long)now);
++        fflush(stdout);
++    }
+ }
+ 
+ void ultramodern::measure_input_latency() {
+-#if 0
+-    printf("Delta: %ld micros\n", std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::high_resolution_clock::now() - input_poll_time));
+-#endif
++    if (latency_log) {
++        const int64_t now = steady_micros();
++        printf("latency: dl t=%lld after-poll=%lld\n", (long long)now, (long long)(now - input_poll_micros.load()));
++        fflush(stdout);
++    }
+ }
+ 
+ #define MAXCONTROLLERS 4

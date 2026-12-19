@@ -9,7 +9,12 @@
 // has, are left out or hidden: Input Lag, Level of Detail, Draw Distance, HUD Placement, Rumble Strength, Gyro
 // Sensitivity and Mouse Sensitivity. Hi-res Font is src/game/hires_font.cpp, Original by default (the game's own pixel
 // art). The program that plays the multiplayer ROMs also has Lua Mods Menu there, the look of the Lua mods' menu
-// (src/lua/lua_theme.h).
+// (src/lua/lua_theme.h). Input Lag is not missed: with Framerate at Original RT64 shows each frame about 3 ms after the
+// game reads the controller (RECOMP_LATENCY_LOG, lib-patches/README.md), so swapping to a newer framebuffer would gain
+// nothing.
+//
+// Every build has the gamepad's settings on the General tab (add_pad_options): each stick's response, the press points
+// of a trigger and a stick, and the button glyphs.
 
 #include <array>
 #include <filesystem>
@@ -62,6 +67,98 @@ namespace {
     constexpr const char* effects_volume_option = "effects_volume";
     constexpr const char* mute_option = "mute_in_background";
     constexpr const char* sound_output_option = "sound_output";
+
+    // How the gamepad reads, in every build (RecompFrontend's recompinput applies it): each stick's response
+    // (recompinput/stick_response.h says what each part does), and how far a trigger or a stick's axis must go to press
+    // a button bound to it. The left stick's deadzone is RecompFrontend's own option, kept under its id
+    // (joystick_deadzone) so a value saved before stays; the right stick's reaches the free camera only, the C buttons
+    // going by the stick's press point.
+    struct StickResponseIds {
+        const char* deadzone;
+        const char* range;
+        const char* curve;
+        const char* anti_deadzone;
+        const char* sensitivity;
+    };
+    constexpr std::array<StickResponseIds, 2> stick_response_options{ {
+        { "joystick_deadzone", "left_stick_range", "left_stick_curve", "left_stick_anti_deadzone", "left_stick_sensitivity" },
+        { "right_stick_deadzone", "right_stick_range", "right_stick_curve", "right_stick_anti_deadzone", "right_stick_sensitivity" },
+    } };
+    constexpr const char* trigger_press_option = "trigger_press_point";
+    constexpr const char* stick_press_option = "stick_press_point";
+    constexpr const char* glyphs_option = "button_glyphs";
+
+    void tell_pad_response() {
+        recomp::config::Config& general = recompui::config::get_general_config();
+        const auto share = [&general](const char* id) { return static_cast<float>(std::get<double>(general.get_option_value(id)) / 100); };
+        for (int stick = 0; stick < 2; stick++) {
+            const StickResponseIds& ids = stick_response_options.at(stick);
+            recompinput::set_stick_response(stick, { .deadzone = share(ids.deadzone),
+                                                     .range = share(ids.range),
+                                                     .anti_deadzone = share(ids.anti_deadzone),
+                                                     .curve = share(ids.curve),
+                                                     .sensitivity = share(ids.sensitivity) });
+        }
+        recompinput::set_press_thresholds(share(trigger_press_option), share(stick_press_option));
+    }
+
+    // After RecompFrontend's general tab, whose Left Stick: Deadzone this follows too.
+    void add_pad_options(recomp::config::Config& general) {
+        using recomp::config::ConfigValueVariant;
+        using recomp::config::OptionChangeContext;
+        general.add_number_option(stick_response_options[1].deadzone, "Right Stick: Deadzone",
+                                  "How far the right stick must be pushed from the middle before it turns the free camera at all. "
+                                  "It is measured round the middle, so a push keeps its direction.",
+                                  0, 50, 1, 0, true, 5);
+        for (int stick = 0; stick < 2; stick++) {
+            const StickResponseIds& ids = stick_response_options.at(stick);
+            const std::string side = stick == 0 ? "Left Stick: " : "Right Stick: ";
+            general.add_number_option(ids.range, side + "Range",
+                                      "How far the stick must be pushed to read as pushed all the way. Lower it for a stick that "
+                                      "never quite reaches its edge.",
+                                      50, 100, 1, 0, true, 100);
+            general.add_number_option(ids.curve, side + "Curve",
+                                      "How a push grows from the deadzone to full. 100% grows evenly; more is gentler near the "
+                                      "middle, for finer small pushes, and less is quicker there.",
+                                      50, 300, 5, 0, true, 100);
+            general.add_number_option(ids.anti_deadzone, side + "Minimum",
+                                      "The smallest push past the deadzone already reads this much, to step over a deadzone of "
+                                      "the game's own (an anti-deadzone).",
+                                      0, 50, 1, 0, true, 0);
+            general.add_number_option(ids.sensitivity, side + "Sensitivity",
+                                      "Scales what the stick reads. Above 100% it reads full before it is pushed all the way; "
+                                      "below, it never reads full, for a lower top speed.",
+                                      25, 200, 5, 0, true, 100);
+        }
+        general.add_number_option(trigger_press_option, "Trigger Press Point",
+                                  "How far a trigger must be pulled to press the button bound to it (Z, by default).", 10, 90, 5, 0,
+                                  true, 50);
+        general.add_number_option(stick_press_option, "Stick Press Point",
+                                  "How far a stick must be pushed along an axis to press a button bound to it (the right stick's "
+                                  "C buttons, by default).",
+                                  10, 90, 5, 0, true, 50);
+        for (const StickResponseIds& ids : stick_response_options) {
+            for (const char* id : { ids.deadzone, ids.range, ids.curve, ids.anti_deadzone, ids.sensitivity }) {
+                general.add_option_change_callback(id, [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_pad_response(); });
+            }
+        }
+        for (const char* id : { trigger_press_option, stick_press_option }) {
+            general.add_option_change_callback(id, [](ConfigValueVariant, ConfigValueVariant, OptionChangeContext) { tell_pad_response(); });
+        }
+        using recompinput::GlyphStyle;
+        general.add_enum_option(glyphs_option, "Button Glyphs",
+                                "How the controller's buttons are pictured in the menus. Auto pictures them as the controller "
+                                "last connected or pressed labels them, where it knows the kind.",
+                                std::vector<recomp::config::ConfigOptionEnumOption>{ { GlyphStyle::Auto, "Auto", "Auto" },
+                                                                                     { GlyphStyle::Xbox, "Xbox", "Xbox" },
+                                                                                     { GlyphStyle::PlayStation, "PlayStation", "PlayStation" },
+                                                                                     { GlyphStyle::Nintendo, "Nintendo", "Nintendo" },
+                                                                                     { GlyphStyle::Plain, "Plain", "Plain" } },
+                                GlyphStyle::Auto);
+        general.add_option_change_callback(glyphs_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
+            recompinput::set_glyph_style(static_cast<GlyphStyle>(std::get<uint32_t>(now)));
+        });
+    }
 
 #ifdef A2AE_LIVE
     constexpr const char* camera_option = "free_camera";
@@ -208,6 +305,7 @@ void sm64::init_config() {
     general_options.has_gyro_sensitivity = false;
     general_options.has_mouse_sensitivity = false;
     recomp::config::Config& general = recompui::config::create_general_tab(general_options);
+    add_pad_options(general);
 #ifdef A2AE_LIVE
     add_menu_options(general);
 #else

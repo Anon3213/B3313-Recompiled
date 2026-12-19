@@ -116,7 +116,9 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
 
 - **Framerate** starts at **Original**: the game's own 30 frames a second. **Display** and **Manual** draw extra frames
   in between for smoother motion. Only the text boxes, menus and screen transitions are marked up for that, so some
-  things, such as parts of Mario, the sky and snow, may jump between frames.
+  things, such as parts of Mario, the sky and snow, may jump between frames. Original also has the least input lag:
+  each frame is shown about 3 ms after the game reads the controller, where the frames drawn in between show what
+  you press about 15 to 30 ms later.
 - **Aspect Ratio** starts at **Expand**, which fills a widescreen window with the 3D world. The game's 2D drawing,
   such as the HUD, stays 4:3 in the middle. **Original** keeps the whole picture 4:3.
 - **Hi-res Font** (off by default) smooths the HUD, the power meter and the letters of dialogs and menus, upscaled from
@@ -138,8 +140,15 @@ Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share 
 sound counts as an effect), **Sound Output** sets the game's own Stereo, Mono or Headset (Original keeps the save
 file's), and **Mute in Background** silences the game while its window is not in front. Under
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
-collects a star or is near an explosion; 0 turns it off. **Analog Sticks** turns either stick a quarter (for a controller
-held sideways) or inverts its axes, and **Disable Gamepads** has the game read the keyboard alone. Under **Camera**, **Free Camera** (off by default) lets the right
+collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** and **Stick Press Point** set how far
+a trigger, or a stick bound to buttons such as the right stick's C buttons, must go to press them, and **Button Glyphs**
+pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose. Under
+**Analog Sticks**, each stick has a **Deadzone** (round, so a push keeps its direction), a **Range** (how far is all
+the way, for a stick that never reaches its edge), a **Curve**, a **Minimum** (an anti-deadzone) and a
+**Sensitivity**, and can be turned a quarter (for a controller held sideways) or have its axes inverted; the right
+stick's response is the free camera's. **Disable Gamepads** has the game read the keyboard alone. A controller the game
+doesn't know can be given a mapping in SDL's format: put a `gamecontrollerdb.txt` (from SDL_GameControllerDB, or a
+mapping tool) beside your settings. Under **Camera**, **Free Camera** (off by default) lets the right
 stick turn the view around Mario, except in cutscenes, dialogs, C-up and rooms with a fixed camera; it has turning and
 tilting speeds, and either can be inverted, and **Mouse Look** lets the mouse turn it too, holding the cursor while it
 does. It keeps out of walls, the ground and ceilings (unless **Collision** is off); where there is no room for it the

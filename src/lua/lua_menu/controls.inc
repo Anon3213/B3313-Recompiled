@@ -243,16 +243,33 @@
         back_button(panel);
     }
 
-    // The sticks turned a quarter or inverted, as sm64coopdx's Analog Stick Options, and the gamepads left unread.
-    void build_sticks(Panel& panel) {
-        begin(panel, "Analog Sticks");
+    // One stick's response (src/game/config.cpp, recompinput's stick_response.h), and the stick turned a quarter or
+    // inverted, as sm64coopdx's Analog Stick Options.
+    void build_stick(Panel& panel, const std::string& title, const std::string& side) {
+        begin(panel, title);
         begin_side(panel);
-        const std::vector<std::string> ids{ "left_stick_rotate", "left_stick_invert_x", "left_stick_invert_y", "right_stick_rotate",
-                                            "right_stick_invert_x", "right_stick_invert_y", "disable_gamepads" };
+        const std::vector<std::string> ids{ side == "left" ? std::string{ recompui::config::general::options::joystick_deadzone } : "right_stick_deadzone",
+                                            side + "_stick_range",
+                                            side + "_stick_curve",
+                                            side + "_stick_anti_deadzone",
+                                            side + "_stick_sensitivity",
+                                            side + "_stick_rotate",
+                                            side + "_stick_invert_x",
+                                            side + "_stick_invert_y" };
         for (const std::string& id : ids) {
             add_general(panel, id);
         }
-        reset_general_button(panel, "Analog Sticks", ids);
+        reset_general_button(panel, title, ids);
+        back_button(panel);
+    }
+
+    // Each stick's own panel, and the gamepads left unread.
+    void build_sticks(Panel& panel) {
+        begin(panel, "Analog Sticks");
+        begin_side(panel);
+        button(panel, "Left Stick", []() { push([](Panel& stick) { build_stick(stick, "Left Stick", "left"); }); });
+        button(panel, "Right Stick", []() { push([](Panel& stick) { build_stick(stick, "Right Stick", "right"); }); });
+        add_general(panel, "disable_gamepads");
         back_button(panel);
     }
 
@@ -262,11 +279,13 @@
         button(panel, "N64 Binds", []() { push([](Panel& binds) { build_binds(binds, "N64 Binds", n64_binds); }); });
         button(panel, "Extra Binds", []() { push([](Panel& binds) { build_binds(binds, "Extra Binds", pad_binds, menu_binds); }); });
         button(panel, "Analog Sticks", []() { push(build_sticks); });
-        add_general(panel, recompui::config::general::options::joystick_deadzone);
+        add_general(panel, "trigger_press_point");
+        add_general(panel, "stick_press_point");
+        add_general(panel, "button_glyphs");
         add_general(panel, recompui::config::general::options::background_input_mode);
         add_general(panel, recompui::config::general::options::rumble_strength);
         reset_general_button(panel, "Controls",
-                             { recompui::config::general::options::joystick_deadzone, recompui::config::general::options::background_input_mode,
+                             { "trigger_press_point", "stick_press_point", "button_glyphs", recompui::config::general::options::background_input_mode,
                                recompui::config::general::options::rumble_strength });
         back_button(panel);
     }

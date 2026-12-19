@@ -90,6 +90,10 @@ ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    // SDL's own thread takes the Raw Input messages wired Xbox pads send, as they come, so their state is new at the
+    // game's poll and not as old as the main thread's last event pump (recompinput's poll_inputs reads the other pads
+    // there itself).
+    SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
 
     // Emscripten's SDL2 is built without haptics, and asking for them there fails the whole call, gamepads with it.
 #ifdef __EMSCRIPTEN__
@@ -717,6 +721,19 @@ int main(int argc, char** argv) {
     std::u8string controller_db_path = (recompui::file::get_program_path() / "recompcontrollerdb.txt").u8string();
     if (SDL_GameControllerAddMappingsFromFile(reinterpret_cast<const char*>(controller_db_path.c_str())) < 0) {
         fprintf(stderr, "Failed to load controller mappings: %s\n", SDL_GetError());
+    }
+    // A player's own mappings, in SDL's format (SDL_GameControllerDB's gamecontrollerdb.txt, or lines from a mapping
+    // tool), from gamecontrollerdb.txt in the folder the settings are kept in: read after the program's, so a pad both
+    // map takes the player's.
+    const std::filesystem::path own_mappings = recompui::file::get_app_folder_path() / "gamecontrollerdb.txt";
+    if (std::filesystem::exists(own_mappings)) {
+        const std::u8string own_path = own_mappings.u8string();
+        const int added = SDL_GameControllerAddMappingsFromFile(reinterpret_cast<const char*>(own_path.c_str()));
+        if (added < 0) {
+            fprintf(stderr, "Failed to load %s: %s\n", reinterpret_cast<const char*>(own_path.c_str()), SDL_GetError());
+        } else {
+            printf("Controller mappings from %s: %d\n", reinterpret_cast<const char*>(own_path.c_str()), added);
+        }
     }
 
     // Lato, under the SIL Open Font License like Noto Emoji (assets/FONTS-LICENSE.txt, RmlUi's copy of both), in place
