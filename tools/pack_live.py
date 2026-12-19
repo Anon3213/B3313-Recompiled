@@ -118,10 +118,10 @@ class Source:
 
 SOURCES = [
     Source(
-        "SDL2 2.30.3, whose SDL2.dll the program carries (CMake fetches SDL2-devel-2.30.3-VC.zip)",
-        "SDL2-2.30.3.tar.gz",
-        "https://github.com/libsdl-org/SDL/releases/download/release-2.30.3/SDL2-2.30.3.tar.gz",
-        "820440072f8f5b50188c1dae104f2ad25984de268785be40c41a099a510f0aec",
+        "SDL2 2.32.10, whose SDL2.dll the program carries (CMake fetches SDL2-devel-2.32.10-VC.zip)",
+        "SDL2-2.32.10.tar.gz",
+        "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
+        "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
     ),
     Source(
         "FreeType 2.14.1, whose freetype.lib (RecompFrontend's freetype-windows-binaries) is linked in",
@@ -239,7 +239,7 @@ COMPONENTS = [
         "SDL2",
         "Zlib",
         ["build-live-release/_deps/sdl2-src/COPYING.txt"],
-        "SDL2.dll is SDL 2.30.3's; rt64 is compiled with the headers of SDL 2.26.3 (mupen64plus-win32-deps)",
+        "SDL2.dll is SDL 2.32.10's; rt64 is compiled with the headers of SDL 2.26.3 (mupen64plus-win32-deps)",
     ),
     Component("SPIRV-Cross", "Apache-2.0", [RT + "spirv-cross/LICENSE"]),
     Component("Vulkan-Headers", "Apache-2.0 or MIT", [RT + "plume/contrib/Vulkan-Headers/LICENSE.md"]),

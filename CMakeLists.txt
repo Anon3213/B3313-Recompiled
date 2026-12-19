@@ -374,15 +374,19 @@ endif()
 if (WIN32)
     include(FetchContent)
 
+    # The release's SHA-256 as GitHub publishes it, checked for the default version alone.
     if (DEFINED ENV{SDL2_VERSION})
         set(SDL2_VERSION $ENV{SDL2_VERSION})
+        set(SDL2_HASH "")
     else()
-        set(SDL2_VERSION "2.30.3")
+        set(SDL2_VERSION "2.32.10")
+        set(SDL2_HASH URL_HASH SHA256=af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e)
     endif()
 
     FetchContent_Declare(
         sdl2
         URL https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-devel-${SDL2_VERSION}-VC.zip
+        ${SDL2_HASH}
     )
     FetchContent_MakeAvailable(sdl2)
     target_include_directories(SuperMario64Recompiled PRIVATE

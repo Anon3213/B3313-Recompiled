@@ -1,5 +1,5 @@
 # Game Controller DB for SDL in 2.0.16 format
-# Source: https://github.com/mdqinc/SDL_GameControllerDB, commit 4e87e3c6c2574f49e1cdf8526b6f829b61e5ccb3
+# Source: https://github.com/mdqinc/SDL_GameControllerDB, commit 3fcd764d7663159540146fc2840e044938581c1e (checked 2026-12-19: no mapping here changed, none to add)
 
 # Its N64, GameCube and Switch Online pads, and the others this file maps, refreshed from that database.
 
