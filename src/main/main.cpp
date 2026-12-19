@@ -74,7 +74,7 @@
 #endif
 
 // B3313 Recompiled's own version (Semantic Versioning), apart from upstream's 0.1.x releases.
-const std::string version_string = "0.5.0";
+const std::string version_string = "0.6.0";
 
 template<typename... Ts>
 void exit_error(const char* str, Ts ...args) {
