@@ -18,6 +18,8 @@
 #include "SDL2/SDL.h"
 #endif
 
+#include "recompui/recompui.h"
+
 #include "lua_draw.h"
 #include "lua_menu.h"
 #include "lua_theme.h"
@@ -228,6 +230,8 @@ namespace {
 
     bool open = false;
     bool settling = false; // closed, and a key or button is still down that the game would take as its own
+    // Frames in a row with no menu taking the input, which RecompFrontend's pad read gives the game nothing during.
+    int frames_free = 0;
     bool paused = false;
     bool changed = false;    // the model changed since the menu was last told
     std::array<uint8_t, 2> session_settings{}; // the session's settings as the mailbox has them
@@ -1079,7 +1083,13 @@ bool a2ae_lua::overlay::input(const Pad& pad, const Handlers& handlers) {
         changed = false;
         menu::update(contents());
     }
-    settling = settling && !open && (any_key_down() || pad.down != 0);
+    // The game's buttons are read empty while a menu takes the input, so the A that pressed Resume, still held as the
+    // menu closes, is seen only from the first read after: it would be a press of the game's own (a choice in its
+    // pause screen). So the buttons are kept from the game until a read made with the menu gone shows none held. A
+    // read is made before this is called each frame, so the second frame free is the first with such a read.
+    constexpr int free_to_read = 2;
+    frames_free = recompui::is_context_capturing_input() ? 0 : std::min(frames_free + 1, free_to_read);
+    settling = settling && !open && (frames_free < free_to_read || any_key_down() || pad.down != 0);
     return open || settling;
 }
 
