@@ -107,10 +107,11 @@ On a controller, Xbox A, X, the right trigger and the stick clicks are left free
 ## Settings
 
 Press Esc, or Back on a controller, to open the menu. Everything is in it, for the mouse, the keyboard and a controller
-alike, and the panel at the right says what each setting does. **Options** has the controls, the display, the sound, the
+alike, and the panel at the right says what each setting does. A change counts the moment you make it and stays (there
+is no Apply button). **Options** has the controls, the display, the sound, the
 texture packs (`.rtz` files), the camera and **Misc**. A setting that can make the game look or play wrong asks before you
-first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Misc**, **Menu Options** has the menu's theme, its scale and its
-gradients, and the key left of 1 opens the **Console** at once. In a session of Extended
+first change it, and is marked **(!)** while it is changed; **Reset** puts a list back as it was. Under **Misc**, **Menu Options** has the menu's theme, its scale, its
+gradients and whether it stands in the middle (it does at first, as in sm64coopdx), and the key left of 1 opens the **Console** at once. In a session of Extended
 Multiplayer newer than 0.7.0 the menu also has your name and colours, the other players, the games, warps, the rules and
 the timer, and **Chat and Map** under **Options**. Under **Display**:
 
@@ -133,19 +134,19 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
   trip to the server, at the lower left.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
-- **Resolution**, **MS Anti-Aliasing** and **Window Mode** work as you'd expect. F11 or Alt+Enter switches between a
-  window and full screen.
+- **Resolution**, **MS Anti-Aliasing** (off by default, as in sm64coopdx) and **Window Mode** work as you'd expect.
+  F11 or Alt+Enter switches between a window and full screen.
 
 Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share of the main volume (a level's ambient
 sound counts as an effect), **Sound Output** sets the game's own Stereo, Mono or Headset (Original keeps the save
 file's), and **Mute in Background** silences the game while its window is not in front. Under
 **Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
-collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** and **Stick Press Point** set how far
+collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** (25%) and **Stick Press Point** (50%) set how far
 a trigger, or a stick bound to buttons such as the right stick's C buttons, must go to press them, and **Button Glyphs**
 pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose.
 The lists of binds show the keyboard's or the controller's, whichever you used last, and switch as you switch,
 unless you pick one under **Device**. Under
-**Analog Sticks**, each stick has a **Deadzone** (round, so a push keeps its direction), a **Range** (how far is all
+**Analog Sticks**, each stick has a **Deadzone** (16%, sm64coopdx's; round, so a push keeps its direction), a **Range** (how far is all
 the way, for a stick that never reaches its edge), a **Curve**, a **Minimum** (an anti-deadzone) and a
 **Sensitivity**, and can be turned a quarter (for a controller held sideways) or have its axes inverted; the right
 stick's response is the free camera's. **Disable Gamepads** has the game read the keyboard alone. A controller the game

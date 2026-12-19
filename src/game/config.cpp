@@ -109,7 +109,7 @@ namespace {
         general.add_number_option(stick_response_options[1].deadzone, "Right Stick: Deadzone",
                                   "How far the right stick must be pushed from the middle before it turns the free camera at all. "
                                   "It is measured round the middle, so a push keeps its direction.",
-                                  0, 50, 1, 0, true, 5);
+                                  0, 50, 1, 0, true, 16);
         for (int stick = 0; stick < 2; stick++) {
             const StickResponseIds& ids = stick_response_options.at(stick);
             const std::string side = stick == 0 ? "Left Stick: " : "Right Stick: ";
@@ -132,7 +132,7 @@ namespace {
         }
         general.add_number_option(trigger_press_option, "Trigger Press Point",
                                   "How far a trigger must be pulled to press the button bound to it (Z, by default).", 10, 90, 5, 0,
-                                  true, 50);
+                                  true, 25);
         general.add_number_option(stick_press_option, "Stick Press Point",
                                   "How far a stick must be pushed along an axis to press a button bound to it (the right stick's "
                                   "C buttons, by default).",
@@ -232,7 +232,7 @@ namespace {
         general.add_option_change_callback(theme::gradients_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_gradients(std::get<bool>(now));
         });
-        general.add_bool_option(theme::centered_option, "Center Menu", "The menu over the game stands in the middle of the screen, not at its left.");
+        general.add_bool_option(theme::centered_option, "Center Menu", "The menu over the game stands in the middle of the screen, not at its left.", true);
         general.add_option_change_callback(theme::centered_option, [](ConfigValueVariant now, ConfigValueVariant, OptionChangeContext) {
             a2ae_lua::theme::set_centered(std::get<bool>(now));
         });
@@ -444,19 +444,32 @@ void sm64::init_config() {
     // does not do, so between frames Mario's parts, the sky's wrap and snow may jump. A
     // player may still choose Display or Manual. RecompFrontend's default can only be set where it adds the option,
     // so it is set here instead, on a first start alone: with no graphics.json (nor its backup), loading saves the
-    // defaults, and this saves Original over them, which applies it to the renderer (the tab's save callback).
+    // defaults, and this saves Original over them below, which applies it to the renderer (the tab's save callback).
     // Afterwards the saved file is the player's choice.
-    const std::filesystem::path graphics_file =
-        recomp::get_config_path() / (recompui::config::graphics::id + ".json");
-    const bool first_start =
-        !std::filesystem::exists(graphics_file) && !recomp::open_input_backup_file(graphics_file).good();
+    const auto never_saved = [](const std::string& id) {
+        const std::filesystem::path file = recomp::get_config_path() / (id + ".json");
+        return !std::filesystem::exists(file) && !recomp::open_input_backup_file(file).good();
+    };
+    const bool first_start = never_saved(recompui::config::graphics::id);
+    const bool general_new = never_saved(recompui::config::general::id);
+    const bool sound_new = never_saved(recompui::config::sound::id);
 
     recompui::config::finalize();
 
+    // A tab with no file yet is saved with its defaults, but the options' change callbacks are not called as they are
+    // when a file is read, so what they set up (the free camera, the sticks, the menu's look, the volume) would keep
+    // the program's own starting values until the next start. Reading the file just saved calls them.
+    // Each tab is asked for again: `graphics` above is an element of RecompFrontend's vector of tabs, which adding the
+    // Sound and Mods tabs may have moved, so it may point at freed memory now.
+    if (general_new) {
+        recompui::config::get_general_config().load_config();
+    }
+    if (sound_new) {
+        recompui::config::get_sound_config().load_config();
+    }
     if (first_start) {
-        // Asked for again: `graphics` above is an element of RecompFrontend's vector of tabs, which adding the Sound
-        // and Mods tabs may have moved, so it may point at freed memory now.
         recomp::config::Config& loaded_graphics = recompui::config::get_graphics_config();
+        loaded_graphics.load_config();
         loaded_graphics.set_option_value(recompui::config::graphics::options::rr_option,
             static_cast<uint32_t>(ultramodern::renderer::RefreshRate::Original));
         loaded_graphics.save_config();

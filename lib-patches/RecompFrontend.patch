@@ -888,23 +888,34 @@ index 1e857c3..a24afb9 100644
              throw std::runtime_error("Config modal has not been initialized.");
          }
 diff --git a/recompui/src/config/ui_config_tab_general.cpp b/recompui/src/config/ui_config_tab_general.cpp
-index 296ce0e..c54e6b6 100644
+index 296ce0e..6f91268 100644
 --- a/recompui/src/config/ui_config_tab_general.cpp
 +++ b/recompui/src/config/ui_config_tab_general.cpp
-@@ -124,8 +124,9 @@ namespace config {
+@@ -93,7 +93,7 @@ namespace config {
+                 "Rumble Strength",
+                 "Controls the strength of rumble when using a controller that supports it. "
+                 "<b>Setting this to zero will disable rumble.</b>",
+-                25.0
++                50.0 // sm64coopdx's
+             );
+         }
+ 
+@@ -124,9 +124,10 @@ namespace config {
  
          config.add_percent_number_option(
              general::options::joystick_deadzone,
 -            "Joystick Deadzone",
 -            "Applies a deadzone to joystick inputs.",
+-            5.0
 +            "Left Stick: Deadzone",
 +            "How far the left stick must be pushed from the middle before it reads at all. It is measured round the "
 +            "middle, so a push keeps its direction.",
-             5.0
++            16.0 // sm64coopdx's
          );
  
+         config.add_enum_option(
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
-index 4fdf81f..57a401d 100644
+index 4fdf81f..703fd8b 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/recompui/src/config/ui_config_tab_graphics.cpp
 @@ -2,6 +2,9 @@
@@ -970,21 +981,23 @@ index 4fdf81f..57a401d 100644
  
              ultramodern::renderer::set_graphics_config(new_config);
          }
-@@ -333,6 +350,14 @@ namespace recompui {
-                 ultramodern::renderer::Antialiasing::MSAA2X
-             );
- 
+@@ -330,7 +347,15 @@ namespace recompui {
+                 "<br />"
+                 "<recomp-color primary>Note: This option won't be available if your GPU does not support programmable MSAA sample positions, as it is currently required to avoid rendering glitches.</recomp-color>",
+                 antialiasing_options,
+-                ultramodern::renderer::Antialiasing::MSAA2X
++                ultramodern::renderer::Antialiasing::None // sm64coopdx's, and the least asked of a GPU
++            );
++
 +            config.add_enum_option(
 +                graphics::options::filtering_option,
 +                "Texture Filtering",
 +                "How the game's textures are smoothed. <recomp-color primary>Three-Point</recomp-color> is the N64's own, which the game's art was made for; <recomp-color primary>Linear</recomp-color> is a PC's usual, a little softer.",
 +                std::vector<recomp::config::ConfigOptionEnumOption>{ { 0u, "ThreePoint", "Three-Point" }, { 1u, "Linear", "Linear" } },
 +                0u
-+            );
-+
+             );
+ 
              config.add_enum_option(
-                 graphics::options::hr_option,
-                 "HUD Placement",
 @@ -345,7 +370,7 @@ namespace recompui {
                  graphics::options::api_option,
                  "Graphics API",
@@ -994,6 +1007,19 @@ index 4fdf81f..57a401d 100644
                  ultramodern::renderer::GraphicsApi::Auto,
                  true
              );
+diff --git a/recompui/src/config/ui_config_tab_sound.cpp b/recompui/src/config/ui_config_tab_sound.cpp
+index ecdd7cc..a710e32 100644
+--- a/recompui/src/config/ui_config_tab_sound.cpp
++++ b/recompui/src/config/ui_config_tab_sound.cpp
+@@ -30,7 +30,7 @@ namespace config {
+             sound::options::main_volume,
+             "Main Volume",
+             "Controls the main volume of the game.",
+-            100.0
++            63.0 // sm64coopdx's master volume, 80 of 127
+         );
+ 
+         return config;
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
 index f69d66e..5b798cc 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp

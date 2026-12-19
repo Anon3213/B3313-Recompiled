@@ -45,7 +45,9 @@ RecompFrontend.patch    recompinput/src/profiles.cpp: RECOMP_INPUT_SCRIPT, playe
                         the kind of controller last connected or used (set_glyph_style, note_controller_type,
                         current_glyph_style, input_types.cpp); and the device last used, the keyboard or a
                         controller (note_input_device, last_input_device), which the menu's lists of binds follow.
-                        recompui/src/config/ui_config_tab_general.cpp: joystick_deadzone named Left Stick: Deadzone
+                        recompui/src/config/ui_config_tab_general.cpp, ui_config_tab_sound.cpp, ui_config_tab_graphics.cpp:
+                        sm64coopdx's defaults for the deadzone (16%), rumble (50%), main volume (63%) and MSAA (off);
+                        joystick_deadzone named Left Stick: Deadzone
 rt64.patch              src/hle/rt64_game_frame.cpp, rt64_workload_queue.cpp and .h: RT64_FRAME_STATS, the share of
                         transforms paired and the frames drawn a second, printed for tests; does nothing without the
                         variable. src/common/rt64_dynamic_libraries.cpp and .h, src/hle/rt64_application.cpp:
