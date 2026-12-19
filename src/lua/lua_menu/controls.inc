@@ -17,7 +17,7 @@
     // input last used (follow_input).
     bool binds_device_chosen = false;
 
-    // At each frame: the binds shown are the device's last used, the keyboard or a controller (the mouse is neither),
+    // At each frame: the binds shown are the device's last used, the keyboard and mouse or a controller,
     // unless the player chose one, and every item is repainted when that or the buttons' pictures change (recompinput's
     // Auto glyph style follows the kind of controller last used), so a list switches as the player switches.
     void follow_input() {

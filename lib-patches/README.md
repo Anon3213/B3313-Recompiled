@@ -43,8 +43,8 @@ RecompFrontend.patch    recompinput/src/profiles.cpp: RECOMP_INPUT_SCRIPT, playe
                         the game and the right's for get_right_analog; a trigger's and a stick's own press point
                         (set_press_thresholds) in place of the fixed axis_digital_threshold; and button glyphs by
                         the kind of controller last connected or used (set_glyph_style, note_controller_type,
-                        current_glyph_style, input_types.cpp); and the device last used, the keyboard or a
-                        controller (note_input_device, last_input_device), which the menu's lists of binds follow.
+                        current_glyph_style, input_types.cpp); and the device last used, the keyboard (a key, or
+                        the mouse moved, clicked or scrolled) or a controller (note_input_device, last_input_device), which the menu's lists of binds follow.
                         recompui/src/config/ui_config_tab_general.cpp, ui_config_tab_sound.cpp, ui_config_tab_graphics.cpp:
                         sm64coopdx's defaults for the deadzone (16%), rumble (50%), main volume (63%) and MSAA (off);
                         joystick_deadzone named Left Stick: Deadzone
