@@ -45,10 +45,11 @@ finding that explains the game's code goes here or beside that code.
   `tools/save_plan.txt` (the file select's sound mode set to Headset, which the game writes to EEPROM) and
   `tools/load_plan.txt` (Headset read back in RAM at the next start's file select, then Mono saved); their headers
   say how each step is judged.
-- **Input.** RecompFrontend's default bindings, nothing of the game's own. Keyboard: WASD the stick, Space A, Left
-  Shift B, Q Z, R R, E L, Enter Start, the arrows the C buttons. A gamepad: the left stick, the south button A, the
-  west one B, the left trigger Z, the right trigger R, the left bumper L, Start, and the right stick for the C
-  buttons (or north, east, the right stick's click and the right bumper for C left, right, up and down). The game
+- **Input.** Keyboard: RecompFrontend's default bindings, WASD the stick, Space A, Left Shift B, Q Z, R R, E L, Enter
+  Start, the arrows the C buttons. A gamepad: this program's own (`set_xbox_layout` in `main.cpp`), the left stick,
+  Y A, B B, the left trigger Z, the bumpers L and R, Start, and the right stick for the C buttons; Xbox A, X, the right
+  trigger and the stick clicks are left free. The pad is read at the game's poll, each stick through its own response
+  (deadzone, range, curve, minimum, sensitivity), and the buttons are pictured by the kind of pad last used. The game
   is played by one player: Mario reads the first controller found, and the second that `init_controllers` fills
   (`gPlayer2Controller`) is read by nothing, so there is no second port to give a pad to.
 - **Testing without the speakers.** `main.cpp` asks SDL for WASAPI only when `SDL_AUDIODRIVER` isn't set, so a test

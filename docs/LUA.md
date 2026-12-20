@@ -43,7 +43,8 @@ The stick, the D-pad or the arrow keys move the cursor, and Left and Right chang
 Space chooses; B or Escape goes back a panel, and out of the menu from the first; Start, Back (View) or F2 closes it. The mouse
 points and clicks. A command chosen with the controller is run as it is; chosen with the keyboard or the mouse, it is
 put in the line, where what follows its name is typed before Enter. While the menu is open the game reads its
-controller as untouched. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer 0.7.0
+controller as untouched, and once it closes, the game reads no button until every one held is let go, so the button
+that closed the menu does nothing in the game. Typing takes text as the keyboard's own layout gives it. With Extended Multiplayer 0.7.0
 its own keys still work while the menu is open: T and / open its chat, so there a command's name is better chosen than
 typed. A newer one leaves the keys to the menu.
 

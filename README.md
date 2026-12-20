@@ -134,13 +134,13 @@ the timer, and **Chat and Map** under **Options**. Under **Display**:
   trip to the server, at the lower left.
 - **Copy Frames to RAM** (off by default) copies every frame back into the console's memory, as the N64 does. The game
   doesn't need it; it is there in case something does.
-- **Resolution**, **MS Anti-Aliasing** (off by default, as in sm64coopdx) and **Window Mode** work as you'd expect.
-  F11 or Alt+Enter switches between a window and full screen.
+- **Resolution** (Auto by default, the window's own), **MS Anti-Aliasing** (off by default, as in sm64coopdx) and
+  **Window Mode** work as you'd expect. F11 or Alt+Enter switches between a window and full screen.
 
-Under **Sound**, **Music Volume** and **Sound Effects Volume** are each a share of the main volume (a level's ambient
+Under **Sound**, **Main Volume** starts at 63% (sm64coopdx's), and **Music Volume** and **Sound Effects Volume** are each a share of the main volume (a level's ambient
 sound counts as an effect), **Sound Output** sets the game's own Stereo, Mono or Headset (Original keeps the save
 file's), and **Mute in Background** silences the game while its window is not in front. Under
-**Controls**, **Rumble Strength** sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
+**Controls**, **Rumble Strength** (50% at first) sets how strongly a controller rumbles when Mario is hurt, lands hard, ground-pounds,
 collects a star or is near an explosion; 0 turns it off. **Trigger Press Point** (25%) and **Stick Press Point** (50%) set how far
 a trigger, or a stick bound to buttons such as the right stick's C buttons, must go to press them, and **Button Glyphs**
 pictures the buttons as the controller last used labels them (Xbox, PlayStation or Nintendo), or as you choose.
@@ -210,12 +210,17 @@ from the old program's folder into the new one.
   - A person played a version of the program with the game's code converted ahead of time: sound, doors, a painting
     and a warp, and a star collected and saved that was still counted after a restart.
   - The 0.1.0 release zip (A2AE alone), unpacked on its own, played the same scripted route.
+  - A person played release 0.6.0's program in A2AE with an 8BitDo Ultimate 3C+ controller (on its 2.4 GHz dongle, as
+    an Xbox controller): the menu by controller and mouse, its button pictures and lists of binds switching between
+    them, rumble, and the button that closes the menu staying out of the game. From a button read to the picture on
+    screen took about 2 ms at Framerate Original.
 - **B3313's own traps stop it, as they stop an emulator:** the 1-up that crashes the game on purpose (the chasing
   Luigi of Inside the Walls is one), and anything else that makes the game use a pointer to nothing. An emulator
   freezes there; this program closes.
 - **Not tested yet:** a person playing the 1.0.2 versions, a session together with emulator players (whether objects
   and the world stay in sync between the two), typing in the chat from this program's window, other PCs and graphics
-  cards, and long play sessions.
+  cards, PlayStation, Nintendo and other controllers, a controller plugged in while the game runs, and long play
+  sessions.
 
 ## How it works, in more detail
 
